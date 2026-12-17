@@ -17,4 +17,5 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 mkdir -p "$app/Contents/Resources"
 cp Assets/Runner.glb "$app/Contents/Resources/"
+cp Assets/Rooftop/*.jpg "$app/Contents/Resources/"
 codesign --force --sign - "$app"

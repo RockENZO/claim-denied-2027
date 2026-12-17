@@ -1,0 +1,161 @@
+// Rooftop stage. All lengths in metres. The panorama only supplies distant scenery.
+static SCNNode *sky,*keyLight;
+static NSImage *surface(NSString *name){
+    NSURL *file=[NSBundle.mainBundle URLForResource:name withExtension:@"jpg"];
+    NSImage *img=[[NSImage alloc]initWithContentsOfURL:file];
+    if(!img)abort();
+    return img;
+}
+static void repeatMap(SCNMaterialProperty *map,NSImage *image,double x,double y){
+    map.contents=image;map.wrapS=map.wrapT=SCNWrapModeRepeat;
+    map.contentsTransform=SCNMatrix4MakeScale(x,y,1);
+    map.mipFilter=SCNFilterModeLinear;map.maxAnisotropy=8;
+}
+static SCNMaterial *cement(double x,double y,int tint){
+    static NSImage *stone=surface(@"Slab"),*normal=surface(@"Normal"),*rough=surface(@"Rough");
+    SCNMaterial *mat=[SCNMaterial material];
+    repeatMap(mat.diffuse,stone,x,y);
+    repeatMap(mat.normal,normal,x,y);
+    repeatMap(mat.specular,rough,x,y);
+    mat.lightingModelName=SCNLightingModelBlinn;
+    mat.specular.intensity=.085;mat.shininess=.16;
+    mat.multiply.contents=rgb(tint);mat.normal.intensity=.8;
+    return mat;
+}
+static void inkRect(double x,double y,double w,double h,int col,double alpha=1){
+    [[rgb(col) colorWithAlphaComponent:alpha] setFill];NSRectFill(NSMakeRect(x,y,w,h));
+}
+static NSImage *packageArt(int variant){
+    NSImage *img=[[NSImage alloc]initWithSize:NSMakeSize(512,512)];
+    [img lockFocus];
+    inkRect(0,0,512,512,variant?0xb08a5e:0xbe986e);
+    [surface(@"Slab") drawInRect:NSMakeRect(0,0,512,512) fromRect:NSZeroRect operation:NSCompositingOperationMultiply fraction:.32];
+    inkRect(0,0,512,12,0x482e1e,.25);inkRect(0,0,5,512,0x482e1e,.25);
+    inkRect(226,0,60,512,0xe2bb7c,.56);inkRect(255,0,2,512,0x7e6140,.58);
+    inkRect(32,281,160,179,0xf2efe3);
+    for(int i=0;i<48;i++)inkRect(46+i*2.7,304,1+i*37%2,40,0x121211);
+    for(int i=0;i<4;i++)inkRect(46,365+i*9,67+i*13,3,0x35332f);
+    [@"RUSH" drawAtPoint:NSMakePoint(44,407) withAttributes:@{NSFontAttributeName:[NSFont boldSystemFontOfSize:36],NSForegroundColorAttributeName:rgb(0x262320)}];
+    [[NSString stringWithFormat:@"LOT  %02d",variant+17] drawAtPoint:NSMakePoint(315,48) withAttributes:@{NSFontAttributeName:[NSFont fontWithName:@"Menlo-Bold" size:28],NSForegroundColorAttributeName:rgb(0x433326)}];
+    [img unlockFocus];return img;
+}
+static void utilities(double side,double z){
+    SCNNode *unit=node(root,nil,{side*9.5,-.24,z},0);
+    auto pad=box(unit,{0,-15,0},{3.2,30,4.2},0x777675);
+    pad.geometry.firstMaterial=cement(1,9,0xe0dacf);
+    int metal=0x898e8a;
+    for(double d:{-.85,.85})box(unit,{0,.09,d},{1.34,.18,.17},0x404549);
+    box(unit,{0,.78,0},{1.22,1.24,2.09},metal,.035);
+    box(unit,{0,1.42,0},{1.27,.07,2.16},0xb8b6aa,.02);
+    for(double d:{-.53,.53}){
+        box(unit,{-side*.615,.79,d},{.025,.96,.87},0x222931);
+        for(int j=0;j<14;j++)box(unit,{-side*.64,.35+j*.067,d},{.056,.023,.86},0x636766);
+        pipe3(unit,{0,1.46,d},{0,1.51,d},.42,0x222932);
+        for(int j=-4;j<=4;j++)box(unit,{j*.085,1.525,d},{.014,.014,2*sqrt(.17-j*j*.0073)},0x828484);
+    }
+    for(double x:{-.23,.23}){
+        pipe3(unit,{x,.4,1},{x,.4,1.55},.055,metal);
+        pipe3(unit,{x,.4,1.55},{x,0,1.55},.055,metal);
+    }
+    [root addChildNode:unit.flattenedClone];[unit removeFromParentNode];
+}
+static void loft(double side,double z,double top,double distance){
+    auto facade=node(root,nil,{side*distance,top,z},0);
+    auto block=box(facade,{0,-22,0},{15,44,16},0x77594e);
+    static NSImage *brick=surface(@"Brick");
+    repeatMap(block.geometry.firstMaterial.diffuse,brick,6,16);
+    block.geometry.firstMaterial.multiply.contents=rgb(0x9d9589);
+    for(double x:{-7.35,7.35})for(double d:{-8.08,8.08})
+        pipe3(facade,{x,-35,d},{x,0,d},.12,0x373a3d);
+    for(int i=0;i<10;i++){
+        double y=-2.3-i*3.45;
+        box(facade,{0,y-1.35,0},{15.32,.22,16.32},0x8f8980);
+        for(int j=0;j<6;j++){
+            double w=-6.35+2.54*j;
+            for(int face=0;face<3;face++){
+                SCNNode *frame=node(facade,nil,face?V{w,y,(face==1?8.:-8.)}:V{-side*7.5,y,w},0);
+                frame.eulerAngles=xyz({0,face?(face==1?0.:M_PI):-side*M_PI_2,0});
+                box(frame,{0,0,.035},{1.86,2.28,.13},0x292d32);
+                int c=(i*31+j*7+face*9)%19==1?0xc99761:((i+j)%3?0x455362:0x35414e);
+                auto window=box(frame,{0,0,.12},{1.7,2.09,.035},c);
+                auto glass=window.geometry.firstMaterial;
+                glass.lightingModelName=SCNLightingModelPhysicallyBased;
+                glass.metalness.contents=@.68;glass.roughness.contents=@.18;
+                int seed=(i*17+j*11+face)%13;
+                if(seed<6){
+                    double height=.25+.245*seed;
+                    box(frame,{0,1.03-height/2,.14},{1.68,height,.009},seed%2?0x727c80:0x9a9689);
+                    box(frame,{0,1.03-height,.14},{1.68,.04,.01},0x474848);
+                }
+                box(frame,{0,0,.15},{.056,2.18,.04},0x24282d);
+                box(frame,{0,.42,.15},{1.76,.06,.045},0x24282d);
+                box(frame,{0,-1.16,.08},{2,.12,.46},0xada698);
+            }
+        }
+    }
+    box(facade,{0,0,0},{15.6,.35,16.6},0xb0a799);
+    box(facade,{0,1,0},{5,2,6},0x736f69);
+    pipe3(facade,{1,2,0},{1,6,0},.042,0x474c50);
+    [root addChildNode:facade.flattenedClone];[facade removeFromParentNode];
+}
+static void rooftop(SCNScene *scene){
+    NSImage *city=surface(@"Sky");
+    sky=node(root,[SCNSphere sphereWithRadius:105],{},white);
+    sky.scale=xyz({-1,1.58,1});sky.eulerAngles=xyz({0,.1,0});
+    SCNMaterial *dome=sky.geometry.firstMaterial;
+    dome.doubleSided=YES;dome.lightingModelName=SCNLightingModelConstant;
+    dome.diffuse.contents=city;dome.writesToDepthBuffer=NO;
+    sky.castsShadow=NO;sky.renderingOrder=-100;
+    scene.fogColor=rgb(0x94a1ae);scene.fogStartDistance=14;scene.fogEndDistance=375;
+    scene.lightingEnvironment.contents=city;scene.lightingEnvironment.intensity=.55;
+    keyLight=node(root,nil,{},0);keyLight.light=[SCNLight light];
+    SCNLight *sun=keyLight.light;sun.type=SCNLightTypeDirectional;
+    sun.castsShadow=YES;sun.shadowMapSize=CGSizeMake(2048,2048);sun.orthographicScale=10;
+    sun.shadowRadius=3;sun.shadowSampleCount=8;sun.shadowColor=[NSColor colorWithWhite:0 alpha:.68];
+    sun.intensity=1120;sun.color=rgb(0xffd7aa);
+    keyLight.position=xyz({-12,12,-7});[keyLight lookAt:xyz({0,0,0})];
+    SCNNode *fill=node(root,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;
+    fill.light.color=rgb(0xc3d6fa);fill.light.intensity=640;
+    auto roof=box(root,{0,-.61,-29},{16,1.2,74},0x353638);
+    roof.geometry.firstMaterial=cement(4,18,0xffffff);
+    auto deck=node(root,[SCNPlane planeWithWidth:16 height:74],{0,0,-29},white);
+    deck.eulerAngles=xyz({-M_PI_2,0,0});deck.geometry.firstMaterial=cement(4.2,19.4,0xfff6ed);
+    for(int i=-3;i<=3;i++)box(root,{2.*i,.001,-29},{.013,.002,74},0x424043);
+    for(int i=-65;i<8;i+=2)box(root,{0,.001,double(i)},{16,.002,.013},0x424043);
+    for(double s:{-1.,1.}){
+        auto wall=box(root,{s*7.93,.29,-29},{.25,.58,74},white);
+        wall.geometry.firstMaterial=cement(28,.3,0xc5c2bb);
+        box(root,{s*7.93,.6,-29},{.34,.045,74},0x585f63);
+        for(double z:{-3.,-16.,-29.,-43.}){
+            pipe3(root,{s*7.67,.13,z},{s*7.67,.13,z-12.94},.049,0x575c5f);
+            for(int k=0;k<6;k++)box(root,{s*7.67,.09,z-2*k},{.16,.19,.06},0x888680);
+        }
+        for(int i=0;i<36;i++){
+            double z=6.-i*2;
+            box(root,{s*7.77,.26,z},{.065,.55,.043},0x414348);
+            if(i%5==0){
+                box(root,{s*7.71,.48,z},{.065,.14,.26},0x452e24,.01);
+                box(root,{s*7.66,.48,z},{.035,.08,.195},0xd59c55,.008);
+            }
+        }
+        // A continuous strip of worn paint delineates the crew's safe side.
+        box(root,{s*4.8,.004,-29},{.075,.006,73},0xa49572);
+        for(double z:{-15.,-22.}){
+            box(root,{s*2.36,.005,z},{4.65,.006,.095},0xa05834);
+        }
+    }
+    loft(1,9,6,31);loft(1,-38,8,36);loft(-1,-13,3,31);
+    utilities(1,-5);utilities(1,-23);utilities(-1,-36);utilities(1,-49);
+    for(int i=0;i<3;i++)for(double s:{-1.,1.})
+        box(root,{s*.55,.006,-16.5-i*2.1},{.15,.004,1.47},0xc2b595).eulerAngles=xyz({0,s*.84,0});
+    box(root,{0,.21,-26},{16,.42,.4},0x25252a);
+    for(int i=-7;i<=7;i++)
+        box(root,{double(i),.22,-25.78},{.38,.4,.05},0xc59d56).eulerAngles=xyz({0,0,-.3});
+    NSImage *print[]={packageArt(0),packageArt(1)};
+    for(int i=0;i<30;i++){
+        cargo[i]=box(root,{}, {1,1,1},white,.012);
+        auto material=cargo[i].geometry.firstMaterial;
+        material.diffuse.contents=print[i%2];
+        material.multiply.contents=rgb(i%3==0?0xe5dece:0xffffff);
+    }
+}

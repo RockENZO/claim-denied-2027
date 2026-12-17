@@ -28,11 +28,11 @@ static void makeModels(){
             pipe3(cart,{x,.55,t*1.09-.58},{s*.48,1.03,t*1.29-.7},.006,trim);
         }
         for(double t:{0.,.45,.86,1.}){
-            double a=s*(.41+.07*t),y=.55+t*.48,b=s*(.51+.08*t);
+            double a=s*(.41+.07*t),y=.55+t*.48,b=s>0?.51+.08*t:-.58-.12*t;
             pipe3(cart,{a,y,-.58-.12*t},{a,y,.51+.08*t},t==1?.019:.01,t==1?red:steel);
             pipe3(cart,{-std::abs(a),y,b},{std::abs(a),y,b},.009,steel);
         }
-        for(int i=-7;i<=7;i++)pipe3(cart,{i*.054,.55,.51*s},{i*.063,1.03,.59*s},.006,steel);
+        for(int i=-7;i<=7;i++)pipe3(cart,{i*.054,.55,s>0?.51:-.58},{i*.063,1.03,s>0?.59:-.70},.006,steel);
     }
     for(double z:{-.55,.5})pipe3(cart,{-.41,.29,z},{.41,.29,z},.026,steel);
     for(int i=-6;i<=6;i++)pipe3(cart,{i*.065,.55,-.58},{i*.065,.55,.51},.01,steel);
@@ -40,6 +40,21 @@ static void makeModels(){
     for(double x:{-.51,.51})oval(cart,{x,1.22,.71},{.044,.043,.045},leather);
     box(cart,{0,.8,.57},{.55,.19,.023},red,.01);
     for(int i=-2;i<=2;i++)box(cart,{i*.078,.8,.588},{.044,.115,.006},cream).eulerAngles=xyz({0,0,-.4});
+    for(SCNNode *part in cart.childNodes){
+        SCNMaterial *m=part.geometry.firstMaterial;
+        NSColor *color=m.diffuse.contents;
+        if([color isEqual:rgb(steel)]||[color isEqual:rgb(trim)]){
+            m.lightingModelName=SCNLightingModelPhysicallyBased;
+            m.metalness.contents=@.77;m.roughness.contents=@.28;
+        }
+    }
+    // Soft contact patches at the caster footprints. Sun shadows handle the tall frame.
+    for(double x:{-.41,.41})for(double z:{-.53,.48}){
+        for(int i=0;i<3;i++){
+            auto contact=oval(cart,{x,.012+.001*i,z},{.08+.045*i,.002,.056+.04*i},0x100e0b);
+            contact.opacity=.25-.065*i;contact.castsShadow=NO;
+        }
+    }
     cart.scale=xyz({.84,.84,.84});
     loadRunner();
 }

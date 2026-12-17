@@ -28,57 +28,12 @@ static int best;
 static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 #include "Runner.h"
 #include "Models.h"
+#include "Rooftop.h"
 static void makeWorld(SCNView *view){
     SCNScene *scene=[SCNScene scene];root=scene.rootNode;
-    scene.background.contents=rgb(0x96cbe7);
-    scene.fogColor=rgb(0xffdec1);scene.fogStartDistance=25;scene.fogEndDistance=115;
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
     cam=node(root,nil,{},0);cam.camera=[SCNCamera camera];cam.camera.fieldOfView=61;cam.camera.zFar=180;view.pointOfView=cam;
-    SCNNode *sun=node(root,nil,{-10,13,6},0);sun.light=[SCNLight light];sun.light.type=SCNLightTypeDirectional;
-    sun.light.castsShadow=YES;sun.light.shadowMapSize=CGSizeMake(2048,2048);sun.light.orthographicScale=12;sun.light.shadowRadius=3;sun.light.shadowSampleCount=8;sun.light.shadowColor=[NSColor colorWithWhite:0 alpha:.55];sun.light.intensity=1050;sun.light.color=rgb(0xffe1ba);[sun lookAt:xyz({0,0,0})];
-    SCNNode *fill=node(root,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;
-    fill.light.color=rgb(0xe0e8f3);fill.light.intensity=710;
-    box(root,{0,-.6,-29},{16,1.2,74},0x8b8a87);
-    for(int i=-7;i<=7;i++)box(root,{double(i),.002,-29},{.009,.003,74},0x656563);
-    for(int i=-65;i<8;i++)box(root,{0,.002,double(i)},{16,.003,.01},0x656563);
-    for(int side:{-1,1}){
-        double s=side;
-        box(root,{s*7.95,.26,-29},{.22,.52,74},0xcbd0c8);
-        box(root,{s*6.95,.01,-29},{.13,.02,73},white);
-        for(int i=0;i<24;i++){
-            box(root,{s*3,.014,5.-3*i},{.11,.02,1.5},white);
-            box(root,{s*7.9,.55,5.-3*i},{.32,.08,1.5},flame);
-        }
-        for(int i=0;i<25;i++){
-            double h=3+(i*19+side*4+47)%27;
-            V base={s*(15.+i*13%17),h/2-12,5.-i*4.};
-            int c=i%3?0x938f82:0xb2876e;
-            box(root,base,{8,h+24,7.9},c);
-            for(int j=0;j<h+7;j+=2)
-                box(root,{base.x,-6.+j,base.z},{8.04,.93,7.93},j%6?0x425368:0x748998);
-            for(int k=-3;k<=3;k+=2)
-                box(root,{base.x,base.y,base.z+k},{8.11,h+24,.19},c);
-            box(root,{base.x,h+1,base.z},{4,2,4},0x455162);
-        }
-        for(double z:{-8.,-24.,-44.}){
-            box(root,{s*7.6,2,z},{.1,4,.1},dark);
-            box(root,{s*7.6,3.2,z},{.14,1.5,3.5},flame);
-            for(int i=-1;i<=1;i++)box(root,{s*7.6,3.2,z+i},{.17,1.45,.32},white,.02).eulerAngles=xyz({.45,0,0});
-        }
-    }
-    for(int i=0;i<15;i++){
-        box(root,{0,.018,-15.-i*.52},{13,.025,.49},0x6b7b6e);
-    }
-    for(int i=0;i<3;i++)for(int side:{-1,1})
-        box(root,{side*.73,.042,-16.5-i*2.3},{.38,.025,2},0xd9d8ca).eulerAngles=xyz({0,side*.84,0});
-    box(root,{0,.21,-26},{16,.42,.4},dark);
-    for(int i=-7;i<=7;i++)
-        box(root,{double(i),.22,-25.78},{.45,.4,.05},0xffb525).eulerAngles=xyz({0,0,-.3});
-    for(int i=0;i<30;i++){
-        cargo[i]=box(root,{}, {1,1,1},i<15?0xe57939:0x26c6b4,.04);
-        box(cargo[i],{0,0,0},{.19,1.01,1.01},0xffdc91);
-        box(cargo[i],{-.25,.12,.51},{.22,.26,.01},white);
-    }
+    rooftop(scene);
     makeModels();
     for(auto &n:shadows){n=node(root,[SCNSphere sphereWithRadius:.22],{},dark);n.scale=xyz({1,.018,1});n.opacity=.25;}
 }
@@ -97,10 +52,18 @@ static void syncScene(const Game &g){
     V p=g.body[0];
     double a=std::min(1.,g.fall*2.6);a=a*a*(3-2*a);
     double side=replay?1.:-1.;
-    cam.position=xyz({p.x+side*(4.5+1.6*a),1.56+a*(2.15+.48*p.y),p.z-1.68+3.4*a});
-    [cam lookAt:xyz({p.x,.93+(p.y-.8)*a,p.z-.99+.99*a}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    double edge=std::clamp((side*p.x-1.8)/4.8,0.,1.);
+    double lift=edge*edge*(3-2*edge);
+    double distance=4.5+1.6*a;
+    double orbit=lift*1.92;
+    cam.position=xyz({p.x+side*distance*cos(orbit),1.56+a*(2.15+.48*p.y)+1.35*lift,
+                      p.z-1.68+3.4*a+distance*sin(orbit)});
+    [cam lookAt:xyz({p.x,.93+(p.y-.8)*a,p.z-.99+.99*a+.76*lift}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     cam.camera.fieldOfView=34+7*a;
     V eye={cam.position.x,cam.position.y,cam.position.z};
+    sky.position=cam.position;
+    keyLight.position=xyz(p+V{-12,12,-7});
+    // Keep the runner visible if the tracking camera moves behind a service unit.
     V line=p-eye;
     for(int i=0;i<30;i++){
         V offset=g.crates[i].p-eye;
@@ -211,10 +174,10 @@ int main(int argc,char**argv){@autoreleasepool{
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
     if(argc>1&&strcmp(argv[1],"--preview")==0){
-        for(int frame:{0,215,290,355,900}){
+        for(int frame:{0,215,290,355,900,-215,-290,-355}){
             game=Game();
             if(frame)game.phase=Game::Drive;
-            for(int i=0;i<frame;i++){if(i==230)game.eject(true);game.step(0,false);}
+            for(int i=0;i<std::abs(frame);i++){if(i==230)game.eject(true);game.step(frame<0?-1:0,false);}
             syncScene(game);
             [SCNTransaction flush];(void)view.snapshot; NSImage *pic=view.snapshot;
             [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
