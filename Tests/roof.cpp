@@ -2,23 +2,50 @@
 #include <cassert>
 #include <cstdio>
 using namespace Roof;
+
 int main(){
-    int maxHits=0;
-    for(int launch=0;launch<=360;launch+=6) for(int steer=-1;steer<=1;steer++){
-        Game g; g.phase=Game::Drive;
+    int wins=0, runs=0, plants=0, maxHits=0;
+    double slip=0, peak=0;
+    for(int launch=0;launch<=600;launch+=4)for(int steer=-1;steer<=1;steer++){
+        Game g;g.phase=Game::Drive;
+        int counted=0;
         for(int i=0;i<2200&&g.phase!=Game::Result;i++){
-            if(i==launch)g.eject(true);
+            if(i==launch){
+                auto poseBefore=g.body;
+                g.eject(true);
+                for(int j=0;j<11;j++)assert((g.body[j]-poseBefore[j]).len()==0);
+            }
+            V left=g.body[8],right=g.body[10];
+            bool anchored[]={g.feet[0].planted,g.feet[1].planted};
+            bool moving=g.vel.len()>=2;
             g.step(i<60?steer:0,false);
-            for(auto b:bones)assert((g.body[b.a]-g.body[b.b]).len()<1);
+            if(g.phase==Game::Drive&&moving&&g.vel.len()>=2){
+                for(int k=0;k<2;k++)if(anchored[k]&&g.feet[k].planted){
+                    plants++;
+                    slip=std::max(slip,(g.body[8+k*2]-(k?right:left)).len());
+                }
+            }
+            for(auto b:bones){
+                auto l=(g.body[b.a]-g.body[b.b]).len();
+                assert(std::isfinite(l)&&l<1);
+            }
+            int hit=0;
+            for(auto &c:g.crates){hit+=c.hit;assert(std::isfinite(c.p.len()));}
+            assert(hit==g.hits&&hit>=counted);
+            counted=hit;
+            peak=std::max(peak,g.impact);
         }
         assert(g.phase==Game::Result);
-        if(launch==360)assert(!g.manual);
-        if(g.manual)maxHits=std::max(maxHits,g.hits);
-        if(!steer&&launch%24==0)printf("%d %.2f %d\n",launch,-g.cart.z,g.hits);
+        if(launch==600)assert(!g.manual&&g.rebounded&&!g.won());
+        if(launch==516&&steer==0)assert(g.won()&&g.rebounded);
+        if(g.won())wins++;
+        maxHits=std::max(maxHits,g.hits);
+        runs++;
     }
-    assert(maxHits>=3);
+    assert(plants>5000&&slip<1e-6&&wins>0&&peak<30);
     Game g;g.phase=Game::Drive;
     for(int i=0;i<2200;i++)g.step(0,true);
-    assert(g.phase==Game::Result);
-    printf("184 runs passed, best %d boxes\n",maxHits);
+    assert(g.phase==Game::Result&&!g.won());
+    printf("%d runs passed, %d wins, max %d boxes, peak %.2f m/s\n",runs+1,wins,maxHits,peak);
+    printf("%d full-speed planted ankle checks, max displacement %.6f m\n",plants,slip);
 }

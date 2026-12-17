@@ -9,7 +9,7 @@ static NSData *sourceData;
 static SCNGeometryElement *element;
 static SCNMaterial *fabric;
 static SCNGeometrySource *texcoords;
-static void deform(){
+static void deform(SCNNode *target,SCNMaterial *material){
     Mat m[24];
     for(int j=0;j<24;j++)m[j]=rig[j].simdTransform;
     int count=int(sourceData.length/52);
@@ -30,7 +30,7 @@ static void deform(){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
     };
     auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),texcoords] elements:@[element]];
-    geo.firstMaterial=fabric;actor.geometry=geo;
+    geo.firstMaterial=material;target.geometry=geo;
 }
 static F3 point(V p){return F3{float(p.x),float(p.y),float(p.z)};}
 static void loadRunner(){
@@ -82,19 +82,19 @@ static void loadRunner(){
         }
     }
 }
-static void animateRunner(const Game &g){
+static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric){
     const F3 up={0,1,0};
     auto turn=simd_quaternion(float(M_PI),up);
     auto lean=simd_mul(simd_quaternion(-.59f,F3{1,0,0}),turn);
     bool run=g.phase==Game::Drive&&g.vel.len()>.15;
-    float cycle=run?fmod(g.time*1.8,1.)*frames:0;
+    float cycle=run?std::min(double(frames)-.0001,fmod(g.travel/stride,1.)*frames):0;
     int f=int(cycle);
     F3 legs[9];
     for(int i=0;i<9;i++)legs[i]=simd_mix(stridePose[f][i],stridePose[f+1][i],cycle-f);
-    F3 hip=point(g.cart)+F3{0,run?legs[0].y:.96f,1.26f};
+    F3 hip=point(g.body[0]);
     bool loose=g.phase==Game::Fall||g.phase==Game::Result;
     if(loose){
-        hip=point(g.body[0]);
+
         lean=simd_mul(simd_quaternion(up,simd_normalize(point(g.body[1])-hip)),turn);
     }
     auto set=[&](int i,F3 p,simd_quatf q){
@@ -112,17 +112,11 @@ static void animateRunner(const Game &g){
         int a=1+4*s,b=13+8*s;
         float sign=s?1:-1;
         F3 thigh=hip+simd_act(turn,restPos[a]-restPos[0]);
-        F3 knee,ankle,toe;
-        if(loose){
-            knee=point(g.body[7+2*s]);ankle=point(g.body[8+2*s]);toe=ankle+F3{0,-.05f,-.13f};
-        }else if(run){
-            thigh=hip+simd_act(turn,legs[a]-legs[0]);
-            knee=hip+simd_act(turn,legs[a+1]-legs[0]);
-            ankle=hip+simd_act(turn,legs[a+2]-legs[0]);
-            toe=hip+simd_act(turn,legs[a+3]-legs[0]);
-        }else{
-            knee=hip+F3{sign*.14f,-.46f,-.08f};
-            ankle=hip+F3{sign*.16f,-.81f,sign*.13f};toe=ankle+F3{0,-.11f,-.1f};
+        F3 knee=point(g.body[7+2*s]),ankle=point(g.body[8+2*s]);
+        F3 toe=ankle+F3{0,-.115f,-.1f};
+        if(run&&!g.feet[s].planted){
+            float lift=std::clamp((ankle.y-.15f)*5.f,0.f,1.f);
+            toe=simd_mix(toe,ankle+simd_act(turn,legs[a+3]-legs[a+2]),lift);
         }
         link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);
         auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
@@ -131,5 +125,5 @@ static void animateRunner(const Game &g){
         F3 elbow=loose?point(g.body[3+s*2]):(shoulder+wrist)*.5f+F3{sign*.08f,-.078f,.065f};
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
     }
-    deform();
+    deform(target,material);
 }

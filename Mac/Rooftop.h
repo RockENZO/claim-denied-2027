@@ -140,14 +140,14 @@ static void rooftop(SCNScene *scene){
         }
         // A continuous strip of worn paint delineates the crew's safe side.
         box(root,{s*4.8,.004,-29},{.075,.006,73},0xa49572);
-        for(double z:{-15.,-22.}){
+        for(double z:{-21.5,-24.8}){
             box(root,{s*2.36,.005,z},{4.65,.006,.095},0xa05834);
         }
     }
     loft(1,9,6,31);loft(1,-38,8,36);loft(-1,-13,3,31);
     utilities(1,-5);utilities(1,-23);utilities(-1,-36);utilities(1,-49);
     for(int i=0;i<3;i++)for(double s:{-1.,1.})
-        box(root,{s*.55,.006,-16.5-i*2.1},{.15,.004,1.47},0xc2b595).eulerAngles=xyz({0,s*.84,0});
+        box(root,{s*.55,.006,-20.5-i*1.6},{.15,.004,1.47},0xc2b595).eulerAngles=xyz({0,s*.84,0});
     box(root,{0,.21,-26},{16,.42,.4},0x25252a);
     for(int i=-7;i<=7;i++)
         box(root,{double(i),.22,-25.78},{.38,.4,.05},0xc59d56).eulerAngles=xyz({0,0,-.3});

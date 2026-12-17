@@ -4,3 +4,5 @@ cd "$(dirname "$0")"
 mkdir -p .build
 clang++ -O2 -std=c++17 Tests/roof.cpp -o .build/check
 .build/check
+clang++ -O2 -std=c++17 Tests/duel.cpp -o .build/duel
+.build/duel

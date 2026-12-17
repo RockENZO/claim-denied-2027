@@ -16,29 +16,77 @@ constexpr Joint bones[]={{0,1},{1,2},{1,3},{3,4},{1,5},{5,6},{0,7},{7,8},{0,9},{
 constexpr Joint braces[]={{0,2},{3,5},{7,9},{1,7},{1,9},{0,3},{0,5}};
 constexpr V pose[]={{0,.96,1.26},{0,1.29,1.03},{0,1.54,.93},{-.36,1.1,.9},{-.29,1.055,.64},{.36,1.1,.9},{.29,1.055,.64},{-.14,.5,1.18},{-.16,.15,1.39},{.14,.5,1.18},{.16,.15,1.13}};
 constexpr double dt=1./120;
+constexpr double gravity=9.81;
+constexpr double stride=2.82;
+constexpr double wheelRadius=.114*.84;
+inline double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+inline V unit(V a){return a*(1/std::max(1e-8,a.len()));}
+struct Foot { V anchor; bool planted=false; };
 struct Crate { V p,v; bool hit=false; double spin=0; };
 struct Game {
     enum Phase { Ready, Drive, Fall, Result } phase=Ready;
     V cart{}, vel{};
     std::array<V,11> body{},prev{};
     std::array<Crate,30> crates{};
+    Foot feet[2];
+    double travel=0, wheelAngle=0, pitch=0, pitchRate=0;
+    bool rebounded=false;
     double time=0,fall=0,rest=0,impact=0;
     int hits=0, worst=0;
     bool manual=false;
     bool won()const{return manual&&hits>=5;}
-    Game(){
+    double lane;
+    Game(double center=0):lane(center){
+        cart.x=lane;
         seat();
         for(int i=0;i<30;i++){
             int j=i%15;
-            crates[i].p={double(j%5-2)*1.07+(i<15?0:2.5),.51+1.02*(j/5),i<15?-31.:-40.};
+            crates[i].p={lane+double(j%5-2)*1.07+(i<15?0:(lane==0?2.5:.25)),.51+1.02*(j/5),i<15?-29.:-33.};
         }
     }
-    void seat(){for(int i=0;i<11;i++) body[i]=cart+pose[i];}
+    // A planted foot stays in world space. During swing, bring it forward
+    // before the next stance. Keep joint targets in the replay, not the renderer.
+    void seat(){
+        for(int i=0;i<11;i++)body[i]=cart+pose[i];
+        double weight=std::clamp(vel.len()/2.,0.,1.);
+        double cycle=travel/stride;
+        body[0].y-=weight*(.018+.029*std::cos(4*3.14159265*(cycle-.12)));
+        body[1].y+=(body[0].y-.96)*.65;
+        for(int i=0;i<2;i++){
+            auto &foot=feet[i];
+            double u=std::fmod(cycle+i*.5,1.);
+            double sign=i?1:-1;
+            V ankle=cart+pose[8+2*i];
+            if(weight>.01){
+                V dir=unit(vel);
+                V base=cart+V{sign*.14,.145,1.26};
+                if(u<.24){
+                    if(!foot.planted)foot.anchor=base+dir*((.12-u)*stride);
+                    foot.planted=true;
+                    ankle=foot.anchor;
+                }else{
+                    foot.planted=false;
+                    double t=(u-.24)/.76;
+                    double arc=std::sin(3.14159265*t);
+                    double off=-.12+.24*t*t*(3-2*t)-.76*t*(1-t)*(1-2*t);
+                    ankle=base+dir*(stride*off)+V{0,.34*arc*arc*(1.4-.8*t),0};
+                }
+                ankle=(cart+pose[8+2*i])*(1-weight)+ankle*weight;
+            }else foot.planted=false;
+            V thigh=body[0]+V{sign*.1,-.09,0};
+            V leg=ankle-thigh;
+            V forward={0,0,-1};
+            V bend=unit(forward-unit(leg)*dot(forward,unit(leg)));
+            double reach=std::sqrt(std::max(.001,.395*.395-dot(leg,leg)*.25));
+            body[7+2*i]=(thigh+ankle)*.5+bend*reach;
+            body[8+2*i]=ankle;
+        }
+    }
     void eject(bool voluntary){
         if(phase!=Drive) return;
         phase=Fall; manual=voluntary;
         for(int i=0;i<11;i++)
-            prev[i]=body[i]-(vel+V{(i%2?.4:-.4),voluntary?6.7:3.9,-1.8-pose[i].y*2.4})*dt;
+            prev[i]=body[i]-(vel+V{(i%2?.4:-.4),voluntary?4.35:1.25,-.25-pose[i].y*1.65})*dt;
     }
     int score()const{return hits*500+int(impact*45)+(manual&&hits?750:0);}
     void constrain(Joint j,double strength){
@@ -46,44 +94,87 @@ struct Game {
         V adjust=d*((1-(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
         body[j.a]=body[j.a]+adjust; body[j.b]=body[j.b]-adjust;
     }
+    V basketOrigin()const{return cart+V{0,-.53*.84*std::sin(pitch),0};}
+    static V rotate(V v,double radians){
+        double c=std::cos(radians),s=std::sin(radians);
+        return {v.x,c*v.y-s*v.z,s*v.y+c*v.z};
+    }
+    // Resolve against the tipped basket in cart space and the fixed stop bar.
+    // Corrections move the previous position too, avoiding spurious launch energy.
+    void solid(int i,V origin,V half,double angle,V surfaceVelocity){
+        V local=rotate(body[i]-origin,-angle);
+        double r=i==2?.17:(i<2?.14:.075);
+        V depth={half.x+r-std::abs(local.x),half.y+r-std::abs(local.y),half.z+r-std::abs(local.z)};
+        double d=std::min({depth.x,depth.y,depth.z});
+        if(d<=0)return;
+        V n=rotate(d==depth.x?V{std::copysign(1.,local.x),0,0}:
+                   d==depth.y?V{0,std::copysign(1.,local.y),0}:V{0,0,std::copysign(1.,local.z)},angle);
+        V v=body[i]-prev[i];
+        double speed=std::max(0.,dot(surfaceVelocity*dt-v,n));
+        body[i]=body[i]+n*d;
+        prev[i]=body[i]-v-n*(speed*1.12);
+        if(speed/dt>impact){impact=speed/dt;worst=i;}
+    }
     void step(double axis,bool brake){
         if(phase==Ready||phase==Result)return;
         time+=dt;
         if(phase==Drive){
-            vel.x+=(axis*24-vel.x*3.8)*dt;
-            vel.z=std::clamp(vel.z+(brake?16.:-9.)*dt,-21.,0.);
+            vel.x+=(axis*11-vel.x*4.)*dt;
+            vel.z=std::clamp(vel.z+(brake?7.5:-4.6)*dt,-6.45,0.);
         }
+        travel+=vel.len()*dt;
+        wheelAngle+=vel.z*dt/wheelRadius;
         cart=cart+vel*dt;
-        if(std::abs(cart.x)>7.4){cart.x=std::copysign(7.4,cart.x);vel.x*=-.5;}
+        double limit=lane==0?7.4:2.65;
+        if(std::abs(cart.x-lane)>limit){cart.x=lane+std::copysign(limit,cart.x-lane);vel.x*=-.5;}
         if(phase==Drive){
             seat();
-            if(cart.z<=-25 || time>12) eject(false);
+            if(cart.z<=-25.1 || time>12) eject(false);
         }
         if(phase!=Fall)return;
         fall+=dt;
         // Wheels keep rolling after the rider leaves. Only the stop bar reverses them.
         vel=vel*.998;
-        if(cart.z< -25.1){cart.z=-25.1;vel.z=std::abs(vel.z)*.18;}
+        if(cart.z<=-25.1&&!rebounded){
+            rebounded=true;
+            pitchRate=vel.z*1.15;cart.z=-25.1;vel.z=std::abs(vel.z)*.22;
+        }
+        pitchRate+=(-90*pitch-5*pitchRate)*dt;
+        pitch+=pitchRate*dt;
+        if(pitch>0){pitch=0;pitchRate*=-.28;}
         if(vel.z>0)vel=vel*.975;
         for(int i=0;i<11;i++){
             V p=body[i],v=(p-prev[i])*.999;
             prev[i]=p;
-            body[i]=p+v+V{0,-13*dt*dt,0};
+            body[i]=p+v+V{0,-gravity*dt*dt,0};
             for(auto& c:crates){
-                if(c.hit)continue;
+                // Sphere against box. A hit earns points once but remains solid.
                 V d=body[i]-c.p;
-                if(std::abs(d.x)<.68&&std::abs(d.y)<.68&&std::abs(d.z)<.68){
-                    c.hit=true; hits++;
-                    c.v=v*(.52/dt)+V{-d.x*6,3.+hits%4,0};
-                    prev[i]=body[i]-v*.54;
-                    if(v.len()/dt>impact){impact=v.len()/dt;worst=i;}
-                }
+                V delta=d-V{std::clamp(d.x,-.5,.5),std::clamp(d.y,-.5,.5),std::clamp(d.z,-.5,.5)};
+                double radius=i==2?.19:(i<2?.18:.105);
+                if(dot(delta,delta)>=radius*radius)continue;
+                V n=unit(delta);
+                if(delta.len()<1e-6)n=unit(d);
+                double depth=radius-delta.len();
+                V speed=(body[i]-prev[i])*(1/dt);
+                double closing=dot(c.v-speed,n);
+                // Effective body segment mass 6 kg, empty carton 2 kg.
+                double push=1.18*std::max(0.,closing);
+                body[i]=body[i]+n*(depth*.25);
+                c.p=c.p-n*(depth*.75);
+                prev[i]=body[i]-(speed+n*(push*.25))*dt;
+                c.v=c.v-n*(push*.75);
+                if(closing>.65&&!c.hit){c.hit=true;hits++;}
+                if(closing>impact){impact=closing;worst=i;}
             }
         }
+        V basket=basketOrigin()+rotate({0,.66,-.035},pitch);
         for(int k=0;k<7;k++){
             for(auto j:bones)constrain(j,1);
             for(auto j:braces)constrain(j,.22);
             for(int i=0;i<11;i++){
+                solid(i,basket,{.39,.21,.49},pitch,vel);
+                solid(i,{0,.21,-26},{8,.21,.20},0,{});
                 auto& p=body[i];
                 double floor=i==2?.21:.115;
                 if(p.y<floor){
@@ -92,12 +183,12 @@ struct Game {
                     p.y=floor;
                     prev[i]=p-V{v.x*.88,std::abs(v.y)*.23,v.z*.88};
                 }
-                p.x=std::clamp(p.x,-7.8,7.8);
+                p.x=std::clamp(p.x,lane-limit-.4,lane+limit+.4);
                 p.z=std::max(-63.,p.z);
             }
         }
         for(auto& c:crates){
-            c.v.y-=13*dt; c.p=c.p+c.v*dt;
+            c.v.y-=gravity*dt; c.p=c.p+c.v*dt;
             if(c.hit)c.spin+=dt*std::min(7.,c.v.len()*.62);
             if(c.p.y<.51){c.p.y=.51;c.v={c.v.x*.9,std::abs(c.v.y)*.34,c.v.z*.9};}
         }

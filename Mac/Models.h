@@ -5,7 +5,9 @@ static SCNNode *pipe3(SCNNode *parent,V a,V b,double r,int c){
     SCNCylinder *g=[SCNCylinder cylinderWithRadius:r height:(b-a).len()];g.radialSegmentCount=10;
     SCNNode *n=node(parent,g,{},c);aim(n,a,b);return n;
 }
+static SCNNode *wheels[4];
 static void makeModels(){
+    int wheel=0;
     constexpr int steel=0x91a5ae,trim=0xdee7e9,leather=0x182130,red=0xcf291b,cream=0xffe7bf;
     cart=node(root,nil,{},0);
     for(double s:{-1.,1.}){
@@ -14,7 +16,10 @@ static void makeModels(){
         pipe3(cart,{x,.29,-.32},{x,.64,.42},.026,steel);
         pipe3(cart,{x,.29,.55},{s*.485,1.22,.71},.029,trim);
         for(double z:{-.53,.48}){
-            auto w=pipe3(cart,{x-.044,.114,z},{x+.044,.114,z},.114,leather);
+            auto assembly=wheels[wheel++]=node(cart,nil,{x,.114,z},0);
+            assembly.name=[NSString stringWithFormat:@"wheel%d",wheel];
+            auto w=pipe3(assembly,{-.044,0,0},{.044,0,0},.114,leather);
+            box(assembly,{s*.046,.084,0},{.007,.044,.018},cream);
             ((SCNCylinder*)w.geometry).radialSegmentCount=32;
             for(double k:{-1.,1.}){
                 pipe3(cart,{x,.114,z},{x+.048*k,.114,z},.076,steel);
