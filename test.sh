@@ -2,5 +2,5 @@
 set -eu
 cd "$(dirname "$0")"
 mkdir -p .build
-xcrun swiftc -module-cache-path .build/modules Sources/Model.swift Tests/main.swift -o .build/tests
-.build/tests
+clang++ -O2 -std=c++17 Tests/roof.cpp -o .build/check
+.build/check
