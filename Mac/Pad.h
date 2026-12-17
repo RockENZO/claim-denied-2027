@@ -1,7 +1,7 @@
 #import <GameController/GameController.h>
 struct Pad {
     double x=0,y=0;
-    bool a=false,b=false,xButton=false,yButton=false,brake=false,menuButton=false;
+    bool a=false,b=false,xButton=false,yButton=false,brake=false,menuButton=false,release=false;
     static double dead(double value){
         return std::copysign(std::max(0.,(std::abs(value)-.16)/.84),value);
     }
@@ -11,7 +11,7 @@ struct Pad {
         return {axis(g.leftThumbstick.xAxis.value,g.dpad.xAxis.value),
                 axis(g.leftThumbstick.yAxis.value,g.dpad.yAxis.value),
                 bool(g.buttonA.pressed),bool(g.buttonB.pressed),bool(g.buttonX.pressed),
-                bool(g.buttonY.pressed),bool(g.leftTrigger.value>.18),bool(g.buttonMenu.pressed)};
+                bool(g.buttonY.pressed),bool(g.leftTrigger.value>.18),bool(g.buttonMenu.pressed),bool(g.rightShoulder.pressed)};
     }
 };
 static Pad pad;

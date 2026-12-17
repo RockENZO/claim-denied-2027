@@ -1,26 +1,26 @@
-// All three events use the same controller actions and contextual hints.
+// All events use the same controller actions and contextual hints.
 static void showMenu(){
-    static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail")];
+    static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour")];
     panel(0,0,1280,720,0x121416);
     title(@"CLAIM DENIED",66,35,72,0xfff6db);
     title(@"STUNT SHOW    /    2027",922,83,22,0xffca36);
-    NSArray *names=@[@"Rooftop checkout",@"Downhill deductible",@"Air mail"];
-    NSArray *notes=@[@"Shopping carts  /  solo + duel",@"Canyon tumble  /  X-ray combo",@"Slingshot  /  thread two rings"];
-    for(int i=0;i<3;i++){
-        double x=64+i*389, y=202-(i==selection?16:0);
+    NSArray *names=@[@"Rooftop checkout",@"Downhill deductible",@"Air mail",@"Rush hour"];
+    NSArray *notes=@[@"Carts  /  solo + duel",@"Tumble  /  X-ray combos",@"Slingshot  /  two rings",@"Tow skate  /  180 m"];
+    for(int i=0;i<4;i++){
+        double x=64+i*291, y=202-(i==selection?16:0);
         int accent=i==selection?0xffca36:0x282c30;
-        panel(x,y,373,334,accent);
+        panel(x,y,279,315,accent);
         NSImage *cover=covers[i];
         NSSize sz=cover.size;
-        [cover drawInRect:NSMakeRect(x+5,y+5,363,213) fromRect:NSMakeRect(sz.width*.115,sz.height*.14,sz.width*.77,sz.height*.74) operation:NSCompositingOperationSourceOver fraction:i==selection?1:.72 respectFlipped:YES hints:nil];
+        [cover drawInRect:NSMakeRect(x+5,y+5,269,202) fromRect:NSMakeRect(sz.width*.19,sz.height*.14,sz.width*.62,sz.height*.74) operation:NSCompositingOperationSourceOver fraction:i==selection?1:.72 respectFlipped:YES hints:nil];
         panel(x+16,y+15,52,36,0x101214);
         title([NSString stringWithFormat:@"0%d",i+1],x+28,y+18,21,0xfff6db);
-        NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:29 weight:NSFontWeightHeavy],NSForegroundColorAttributeName:rgb(i==selection?0x151619:0xffffff)};
-        [names[i] drawAtPoint:NSMakePoint(x+19,y+234) withAttributes:attrs];
-        [notes[i] drawAtPoint:NSMakePoint(x+19,y+282) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:19 weight:NSFontWeightMedium],NSForegroundColorAttributeName:rgb(i==selection?0x262523:0xced0d1)}];
+        NSDictionary *attrs=@{NSFontAttributeName:[NSFont systemFontOfSize:23 weight:NSFontWeightHeavy],NSForegroundColorAttributeName:rgb(i==selection?0x151619:0xffffff)};
+        [names[i] drawAtPoint:NSMakePoint(x+13,y+225) withAttributes:attrs];
+        [notes[i] drawAtPoint:NSMakePoint(x+13,y+269) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:17 weight:NSFontWeightMedium],NSForegroundColorAttributeName:rgb(i==selection?0x262523:0xced0d1)}];
     }
     panel(65,598,1150,1,0x535353);
-    title(padUI?@"← →    select           A    start           X    rooftop duel":@"← →    select         space    start          1    solo        2    duel        3    downhill        4    air mail",68,631,21,0xffffff);
+    title(padUI?@"← →    select           A    start           X    rooftop duel":@"← →    select         space    start          1    solo        2    duel        3    downhill        4    air mail        5    rush hour",68,631,21,0xffffff);
 }
 static void radiograph(int id){
     // Stylized diagnostic film. The brightest bone indicates the scoring region.

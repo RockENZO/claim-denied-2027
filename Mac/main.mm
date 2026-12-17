@@ -127,13 +127,16 @@ static void title(NSString *s,double x,double y,double size,int c){
     [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(c),NSShadowAttributeName:shadow}];
 }
 #include "Show.h"
+#include "Street.h"
 @implementation HUD
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)rect{
-    const Game &g=replay?tape[cursor]:game;
+
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
     if(menu){showMenu();return;}
+    if(street){drawTow();return;}
     if(outdoors){drawHill();return;}
+    const Game &g=replay?tape[cursor]:game;
     if(replay||!match.done(g)){
         if(match.enabled)title([NSString stringWithFormat:@"max   %d   –   %d   ed",match.playerWins,match.rivalWins],48,32,24,0xffffff);
         title(replay?@"replay    ½×":[NSString stringWithFormat:@"round  %d",match.round],578,29,30,0xffffff);
@@ -191,9 +194,15 @@ static void title(NSString *s,double x,double y,double size,int c){
 -(void)selectEvent:(int)key{
     replay=false;cursor=0;menu=false;
     tape.clear();rivalTape.clear();hillTape.clear();
+    streetTape.clear();street=key==23;
     outdoors=key==20||key==21;
-    selection=outdoors?key-19:0;
-    if(outdoors){
+    selection=street?3:outdoors?key-19:0;
+    if(street){
+        if(!avenue)makeStreet();
+        tow=Tow();self.scene=avenue;self.pointOfView=chase;
+        streetBest=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"towBest"];
+        syncTow();
+    }else if(outdoors){
         bool flat=key==21;
         if(!valley||hill.sling!=flat)makeValley(flat);
         hill=Canyon(flat);self.scene=valley;self.pointOfView=lens;
@@ -209,11 +218,20 @@ static void title(NSString *s,double x,double y,double size,int c){
     if(k<128)keys[k]=true;
     self.hud.needsDisplay=YES;
     if(k==53){menu=true;replay=false;return;}
-    if(k>=18&&k<=21){[self selectEvent:k];return;}
+    if((k>=18&&k<=21)||k==23){[self selectEvent:k];return;}
     if(menu){
-        if(k==126||k==13||k==123||k==0)selection=(selection+2)%3;
-        if(k==125||k==1||k==124||k==2)selection=(selection+1)%3;
-        if(k==49||k==36)[self selectEvent:selection==0?18:selection+19];
+        if(k==126||k==13||k==123||k==0)selection=(selection+3)%4;
+        if(k==125||k==1||k==124||k==2)selection=(selection+1)%4;
+        if(k==49||k==36)[self selectEvent:selection==3?23:selection==0?18:selection+19];
+        return;
+    }
+    if(street){
+        if(k==15||(k==49&&tow.phase==Tow::Done&&!replay)){
+            replay=false;tow=Tow();streetTape.clear();syncTow();
+        }else if(k==35&&tow.phase==Tow::Done&&!streetTape.empty()){
+            replay=!replay;cursor=0;syncTow();
+        }else if(!replay&&k==49)tow.jump();
+        else if(!replay&&k==14)tow.spill(true);
         return;
     }
     if(outdoors){
@@ -254,7 +272,7 @@ static void title(NSString *s,double x,double y,double size,int c){
     }
     pad=next;
     if(!profile)return;
-    if(next.x||next.y||next.brake||next.a||next.b||next.xButton||next.yButton||next.menuButton){
+    if(next.x||next.y||next.brake||next.a||next.b||next.xButton||next.yButton||next.menuButton||next.release){
         if(!padUI){padUI=true;self.hud.needsDisplay=YES;}
     }
     if(menu&&next.x>.6&&old.x<=.6){[self action:124];keys[124]=false;}
@@ -265,6 +283,7 @@ static void title(NSString *s,double x,double y,double size,int c){
     else if(next.a&&!old.a)[self action:49];
     else if(next.xButton&&!old.xButton)[self action:menu?19:15];
     else if(next.yButton&&!old.yButton)[self action:35];
+    else if(next.release&&!old.release&&!menu&&street)[self action:14];
     if(!next.a&&old.a)[self releaseKey:49];
 }
 -(void)tick:(NSTimer*)timer{
@@ -275,6 +294,29 @@ static void title(NSString *s,double x,double y,double size,int c){
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     [self poll:profile];
     if(menu){acc=0;return;}
+    if(street){
+        bool changed=replay||tow.phase==Tow::Ride||tow.phase==Tow::Spill;
+        while(acc>=dt){
+            if(replay){
+                if(acc<2*dt)break;
+                acc-=2*dt;if(++cursor>=streetTape.size())replay=false;
+            }else{
+                acc-=dt;
+                if(tow.phase==Tow::Ride||tow.phase==Tow::Spill){
+                    int prior=tow.cleared;
+                    tow.step(horizontal());streetTape.push_back(tow);
+                    if(prior!=tow.cleared)[[NSSound soundNamed:@"Pop"] play];
+                    if(tow.phase==Tow::Done){
+                        streetBest=std::max(streetBest,tow.score());
+                        [NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
+                        [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
+                    }
+                }
+            }
+        }
+        if(changed){syncTow();self.hud.needsDisplay=YES;}
+        return;
+    }
     if(outdoors){
         bool changed=replay||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&vertical()!=0);
         while(acc>=dt){
@@ -374,8 +416,35 @@ int main(int argc,char**argv){@autoreleasepool{
         tap(g.buttonX);assert(hill.state==Canyon::Ready);
         [g.buttonA setValue:1];[view poll:g];[view poll:nil];
         assert(hill.state==Canyon::Ready&&!pad.a);
+        [g.buttonA setValue:0];[view poll:g];tap(g.buttonB);
+        [g.dpad setValueForXAxis:1 yAxis:0];[view poll:g];
+        [g.dpad setValueForXAxis:0 yAxis:0];[view poll:g];
+        tap(g.buttonA);assert(street&&tow.phase==Tow::Ready);
+        tap(g.buttonA);tap(g.buttonA);assert(tow.velocity.y>0);
+        tap(g.rightShoulder);assert(tow.phase==Tow::Spill&&tow.released);
+        while(tow.phase!=Tow::Done){tow.step(0);streetTape.push_back(tow);}
+        tap(g.buttonY);assert(replay);tap(g.buttonY);assert(!replay);
+        tap(g.buttonX);assert(tow.phase==Tow::Ready);
+        tap(g.buttonB);assert(menu);
         puts("Native GameController snapshot test passed");
         return 0;
+    }
+    if(argc>1&&strcmp(argv[1],"--street")==0){
+        [view selectEvent:23];streetBest=0;
+        for(int i=0;i<=1920;i++){
+            if(i==1)tow.jump();
+            for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+            tow.step(0);
+            if(i==0||i==180||i==330||i==371||i==880||i==1920){
+                streetBest=tow.won()?tow.score():0;syncTow();
+                [SCNTransaction flush];(void)view.snapshot;
+                NSImage *pic=view.snapshot;
+                [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/street%d.jpg",i] atomically:YES];
+            }
+        }
+        return tow.won()?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
         [view selectEvent:20];[view action:49];

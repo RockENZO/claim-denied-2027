@@ -2,13 +2,18 @@
 
 ![选集](Events.jpg)
 
-## 三个项目，四种玩法
+## 四个项目，五种玩法
 
 | 项目 | 玩法 | 键盘直达 |
 | --- | --- | --- |
 | Rooftop checkout | 推购物车，主动弃车撞箱。单人或三回合电脑对决 | 1 或 2 |
 | Downhill deductible | 左右倾斜，30 秒内滚过 124 米终点旗。路线决定撞击和连击 | 3 |
 | Air mail | 上下调角度，按住蓄力再松手，空中左右修正，穿过至少两个环 | 4 |
+| Rush hour | 汽车牵引滑板。避开车流，在黄色标线处跳过路障，滑完 180 米 | 5 |
+
+![牵引滑板](RushHour.jpg)
+
+滑板赛每米 10 分，每次越障加 600 分，擦身而过加 400 分，完赛再加 2,000 分。绳索松弛时不提供牵引力。主动松绳可提前结束，保留已得积分。
 
 ![下山连击](Downhill.jpg)
 
@@ -21,6 +26,7 @@
 | 切换项目、确认 | 左右、A | 左右、空格 |
 | 起跑、弃车、跳下山 | A | 空格 |
 | 横向移动、倾斜 | 左摇杆或方向键左右 | A / D 或左右键 |
+| 滑板出发、跳跃、松绳 | A / A / RB | 空格 / 空格 / E |
 | 购物车刹车 | LT | S |
 | 弹弓仰角 | 左摇杆或方向键上下 | W / S 或上下键 |
 | 蓄力发射 | 按住 A 再松手 | 按住空格再松手 |
@@ -52,6 +58,7 @@ open "Claim Denied 2027 - Rooftop.app"
 app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --pad-test
 "$app" --events
+"$app" --street
 mkdir -p .build/descent
 "$app" --hill-take
 ```
