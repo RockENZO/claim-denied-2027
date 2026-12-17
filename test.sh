@@ -6,3 +6,5 @@ clang++ -O2 -std=c++17 Tests/roof.cpp -o .build/check
 .build/check
 clang++ -O2 -std=c++17 Tests/duel.cpp -o .build/duel
 .build/duel
+clang++ -O2 -std=c++17 Tests/canyon.cpp -o .build/canyon
+.build/canyon

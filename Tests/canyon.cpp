@@ -1,0 +1,39 @@
+#include "../Unreal/Source/Claims/Canyon.h"
+#include <cstdio>
+#include <cassert>
+using namespace Roof;
+int main(){
+    Canyon score;
+    score.award(2,4);
+    score.time=.16;score.award(2,6);
+    assert(score.hits==1);
+    score.time=.25;score.award(3,3);
+    assert(score.streak==2&&score.bonus>0);
+    score.time=2.1;score.award(4,3);
+    assert(score.streak==1&&score.best==2);
+    int finishes=0,perfect=0,miss=0;
+    for(int i=-8;i<=8;i++){
+        Canyon h;
+        h.press();
+        for(int f=0;f<3600;f++){
+            h.step(std::sin(i*h.time),0);
+            for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.36);
+        }
+        assert(h.state==Canyon::Done&&h.hits>0&&h.abrasion>0&&h.peak<50);
+        finishes+=h.win();
+        int total=h.score();h.step(1,0);assert(total==h.score());
+    }
+    for(int angle:{18,30,38,47,65})for(int ticks=10;ticks<=120;ticks+=10){
+        Canyon h(true);h.angle=angle;h.press();
+        for(int t=0;t<ticks;t++)h.step(0,0);
+        assert(h.state==Canyon::Charging&&h.power>=0&&h.power<=1);
+        h.launch();
+        for(int f=0;f<700;f++)h.step(0,0);
+        assert(h.state==Canyon::Done&&h.style==h.rings()*3500);
+        if(angle==38&&ticks==80)assert(h.rings()==3);
+        perfect+=h.rings()==3;
+        miss+=!h.win();
+    }
+    assert(finishes>0&&miss>0&&perfect>0);
+    printf("17 downhill routes (%d finishes), 60 launches (%d perfect), combo and cooldown checks passed\n",finishes,perfect);
+}

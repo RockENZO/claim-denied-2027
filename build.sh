@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 app="Claim Denied 2027 - Rooftop.app"
 mkdir -p "$app/Contents/MacOS" .build
-xcrun clang++ -std=c++17 -fobjc-arc -O2 -Wno-deprecated-declarations -framework Cocoa -framework SceneKit -framework QuartzCore Mac/main.mm -o "$app/Contents/MacOS/Claims"
+xcrun clang++ -std=c++17 -fobjc-arc -O2 -Wno-deprecated-declarations -framework GameController -framework Cocoa -framework SceneKit -framework QuartzCore Mac/main.mm -o "$app/Contents/MacOS/Claims"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -18,4 +18,6 @@ PLIST
 mkdir -p "$app/Contents/Resources"
 cp Assets/Runner.glb "$app/Contents/Resources/"
 cp Assets/Rooftop/*.jpg "$app/Contents/Resources/"
+cp Assets/Canyon/*.jpg "$app/Contents/Resources/"
+cp Assets/Show/*.jpg "$app/Contents/Resources/"
 codesign --force --sign - "$app"

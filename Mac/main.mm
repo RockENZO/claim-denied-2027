@@ -34,8 +34,10 @@ static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 #include "Runner.h"
 #include "Models.h"
 #include "Rooftop.h"
+#include "CanyonScene.h"
+#include "Pad.h"
 static void makeWorld(SCNView *view){
-    SCNScene *scene=[SCNScene scene];root=scene.rootNode;
+    SCNScene *scene=[SCNScene scene];root=scene.rootNode;roofScene=scene;
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
     cam=node(root,nil,{},0);cam.camera=[SCNCamera camera];cam.camera.fieldOfView=61;cam.camera.zFar=180;view.pointOfView=cam;
     rooftop(scene);
@@ -124,11 +126,14 @@ static void title(NSString *s,double x,double y,double size,int c){
     NSShadow *shadow=[NSShadow new];shadow.shadowColor=NSColor.blackColor;shadow.shadowOffset=NSMakeSize(1,-2);shadow.shadowBlurRadius=3;
     [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(c),NSShadowAttributeName:shadow}];
 }
+#include "Show.h"
 @implementation HUD
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)rect{
     const Game &g=replay?tape[cursor]:game;
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
+    if(menu){showMenu();return;}
+    if(outdoors){drawHill();return;}
     if(replay||!match.done(g)){
         if(match.enabled)title([NSString stringWithFormat:@"max   %d   –   %d   ed",match.playerWins,match.rivalWins],48,32,24,0xffffff);
         title(replay?@"replay    ½×":[NSString stringWithFormat:@"round  %d",match.round],578,29,30,0xffffff);
@@ -139,11 +144,11 @@ static void title(NSString *s,double x,double y,double size,int c){
         title(@"max  bell",1105,35,28,0xffffff);
         if(g.phase==Game::Ready){
             title(match.enabled?@"duel    /    jump & hit 5 to qualify":@"smash 5 boxes after jumping off",41,635,24,0xffffff);
-            title(match.enabled?@"solo   [1]":@"3-round duel   [2]",42,672,20,0xffffff);
-            title(@"push    [space]",1030,636,25,0xffffff);
+            title(padUI?@"B   events       X   reset":match.enabled?@"solo   [1]      esc   events":@"duel   [2]      esc   events",42,672,20,0xffffff);
+            title(padUI?@"push    [A]":@"push    [space]",1030,636,25,0xffffff);
         }else if(g.phase==Game::Drive){
-            title(@"steer   [a / d]    brake   [s]",899,591,22,0xffffff);
-            title(@"bail out    [space]",992,630,25,g.cart.z< -21.5?0xffe992:0xffffff);
+            title(padUI?@"steer   [LS]    brake   [LT]":@"steer   [a / d]    brake   [s]",899,591,22,0xffffff);
+            title(padUI?@"bail out    [A]":@"bail out    [space]",992,630,25,g.cart.z< -21.5?0xffe992:0xffffff);
         }else if(!replay&&g.phase==Game::Result){
             title(@"waiting for ed",965,630,25,0xffffff);
         }else if(g.impact>.65){
@@ -159,7 +164,7 @@ static void title(NSString *s,double x,double y,double size,int c){
             title([NSString stringWithFormat:@"max   %d   –   %d   ed",match.playerWins,match.rivalWins],59,240,27,white);
             title([NSString stringWithFormat:@"max    %d boxes      $%d",g.hits,Duel::points(g)],59,292,21,white);
             title([NSString stringWithFormat:@"ed       %d boxes      $%d",match.rival.hits,Duel::points(match.rival)],59,328,21,white);
-            title(match.round==3?@"new match  [space]      replay  [p]":@"next round  [space]      replay  [p]",59,416,21,white);
+            title(padUI?@"A   continue     Y   replay     B   events":match.round==3?@"new match  [space]      replay  [p]":@"next round  [space]      replay  [p]",59,416,21,white);
             return;
         }
         bool win=g.won();
@@ -168,7 +173,7 @@ static void title(NSString *s,double x,double y,double size,int c){
         title(!g.manual?@"The cart did the stunt. We paid the cart.":win?(g.worst==2?@"We got the shot. You got the invoice.":@"The boxes have filed a joint complaint."):@"Cardboard wins this round.",64,245,18,white);
         title([NSString stringWithFormat:@"BOXES    %d       IMPACT    %.1f m/s",g.hits,g.impact],64,299,18,white);
         title([NSString stringWithFormat:@"total     $ %d",g.score()],64,336,31,white);
-        title(@"R   TRY AGAIN       /       P   REPLAY",64,419,19,white);
+        title(padUI?@"X   RETRY     Y   REPLAY     B   EVENTS":@"R   RETRY     P   REPLAY     ESC   EVENTS",64,419,19,white);
     }
 }
 @end
@@ -179,12 +184,51 @@ static void title(NSString *s,double x,double y,double size,int c){
 -(BOOL)acceptsFirstResponder{return YES;}
 -(void)keyDown:(NSEvent*)e{
     if(e.isARepeat)return;
-    int k=e.keyCode;
+    padUI=false;self.hud.needsDisplay=YES;
+    if(e.keyCode==12&&(e.modifierFlags&NSEventModifierFlagCommand))[NSApp terminate:nil];
+    [self action:e.keyCode];
+}
+-(void)selectEvent:(int)key{
+    replay=false;cursor=0;menu=false;
+    tape.clear();rivalTape.clear();hillTape.clear();
+    outdoors=key==20||key==21;
+    selection=outdoors?key-19:0;
+    if(outdoors){
+        bool flat=key==21;
+        if(!valley||hill.sling!=flat)makeValley(flat);
+        hill=Canyon(flat);self.scene=valley;self.pointOfView=lens;
+        hillHigh=(int)[NSUserDefaults.standardUserDefaults integerForKey:flat?@"airBest":@"hillBest"];
+        syncHill();
+    }else{
+        self.scene=roofScene;self.pointOfView=cam;
+        match.reset(game,key==19);syncScene(game);
+    }
+    self.hud.needsDisplay=YES;
+}
+-(void)action:(int)k{
     if(k<128)keys[k]=true;
-    if(k==12&&(e.modifierFlags&NSEventModifierFlagCommand))[NSApp terminate:nil];
-    if(k==15||k==18||k==19){
-        if(k==15&&match.enabled&&!match.settled)match.setup(game);
-        else match.reset(game,k==15?match.enabled:k==19);
+    self.hud.needsDisplay=YES;
+    if(k==53){menu=true;replay=false;return;}
+    if(k>=18&&k<=21){[self selectEvent:k];return;}
+    if(menu){
+        if(k==126||k==13||k==123||k==0)selection=(selection+2)%3;
+        if(k==125||k==1||k==124||k==2)selection=(selection+1)%3;
+        if(k==49||k==36)[self selectEvent:selection==0?18:selection+19];
+        return;
+    }
+    if(outdoors){
+        if(k==15||(k==49&&hill.state==Canyon::Done&&!replay)){
+            replay=false;hill=Canyon(hill.sling);hillTape.clear();syncHill();return;
+        }
+        if(k==35&&hill.state==Canyon::Done&&!hillTape.empty()){
+            replay=!replay;cursor=0;syncHill();
+        }
+        if(k==49&&!replay)hill.press();
+        return;
+    }
+    if(k==15){
+        if(match.enabled&&!match.settled)match.setup(game);
+        else match.reset(game,match.enabled);
         tape.clear();rivalTape.clear();replay=false;
         syncScene(game);self.hud.needsDisplay=YES;
     }
@@ -196,10 +240,65 @@ static void title(NSString *s,double x,double y,double size,int c){
         else game.eject(true);
     }
 }
--(void)keyUp:(NSEvent*)e{if(e.keyCode<128)keys[e.keyCode]=false;}
+-(void)releaseKey:(int)k{
+    if(k<128)keys[k]=false;
+    if(!menu&&outdoors&&k==49&&hill.state==Canyon::Charging)hill.launch();
+}
+-(void)keyUp:(NSEvent*)e{[self releaseKey:e.keyCode];}
+-(void)poll:(GCExtendedGamepad*)profile{
+    Pad next=Pad::read(profile),old=pad;
+    if(connected!=profile){
+        if(connected&&outdoors&&hill.state==Canyon::Charging){hill=Canyon(true);syncHill();}
+        connected=profile;padUI=profile!=nil;self.hud.needsDisplay=YES;
+        pad=next;return;
+    }
+    pad=next;
+    if(!profile)return;
+    if(next.x||next.y||next.brake||next.a||next.b||next.xButton||next.yButton||next.menuButton){
+        if(!padUI){padUI=true;self.hud.needsDisplay=YES;}
+    }
+    if(menu&&next.x>.6&&old.x<=.6){[self action:124];keys[124]=false;}
+    else if(menu&&next.x<-.6&&old.x>=-.6){[self action:123];keys[123]=false;}
+    else if(next.y>.6&&old.y<=.6&&menu){[self action:126];keys[126]=false;}
+    else if(next.y<-.6&&old.y>=-.6&&menu){[self action:125];keys[125]=false;}
+    if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
+    else if(next.a&&!old.a)[self action:49];
+    else if(next.xButton&&!old.xButton)[self action:menu?19:15];
+    else if(next.yButton&&!old.yButton)[self action:35];
+    if(!next.a&&old.a)[self releaseKey:49];
+}
 -(void)tick:(NSTimer*)timer{
     static double last=CACurrentMediaTime(),acc=0;
     double now=CACurrentMediaTime();acc+=std::min(.06,now-last);last=now;
+    if(!NSApp.isActive||!self.window.isKeyWindow){acc=0;return;}
+    GCExtendedGamepad *profile=GCController.current.extendedGamepad;
+    if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
+    [self poll:profile];
+    if(menu){acc=0;return;}
+    if(outdoors){
+        bool changed=replay||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&vertical()!=0);
+        while(acc>=dt){
+            if(replay){
+                if(acc<2*dt)break;
+                acc-=2*dt;if(++cursor>=hillTape.size())replay=false;
+            }else{
+                acc-=dt;
+                if(hill.state!=Canyon::Done){
+                    int prior=hill.hits;
+                    hill.step(horizontal(),vertical());
+                    if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
+                    if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
+                    if(hill.state==Canyon::Done){
+                        hillHigh=std::max(hillHigh,hill.score());
+                        [NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
+                        [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
+                    }
+                }
+            }
+        }
+        if(changed){syncHill();self.hud.needsDisplay=YES;}
+        return;
+    }
     while(acc>=dt){
         acc-=dt;
         if(replay){
@@ -207,7 +306,7 @@ static void title(NSString *s,double x,double y,double size,int c){
             else {acc+=dt;break;}
         }else if(game.phase!=Game::Ready&&!match.settled){
             int old=game.hits;
-            match.step(game,int(keys[2]||keys[124])-int(keys[0]||keys[123]),keys[1]||keys[125]);
+            match.step(game,horizontal(),pad.brake||keys[1]||keys[125]);
             tape.push_back(game);if(match.enabled)rivalTape.push_back(match.rival);
             if(game.hits>old)[[NSSound soundNamed:@"Pop"] play];
             if(match.settled){
@@ -227,17 +326,97 @@ static void title(NSString *s,double x,double y,double size,int c){
 @end
 @implementation Delegate
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a{return YES;}
--(void)applicationDidResignActive:(NSNotification*)note{std::fill_n(keys,128,false);}
+-(void)applicationDidResignActive:(NSNotification*)note{std::fill_n(keys,128,false);pad={};connected=nil;if(outdoors&&hill.state==Canyon::Charging)hill=Canyon(true);}
 @end
 int main(int argc,char**argv){@autoreleasepool{
     auto app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];
     Delegate *delegate=[Delegate new];app.delegate=delegate;
     auto window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1152,648) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
-    window.title=@"Claim Denied 2027  •  Rooftop";window.contentAspectRatio=NSMakeSize(16,9);
+    window.title=@"Claim Denied 2027  •  Stunt Show";window.contentAspectRatio=NSMakeSize(16,9);
     Play *view=[[Play alloc]initWithFrame:window.contentView.bounds options:nil];window.contentView=view;
     makeWorld(view);syncScene(game);
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
+    if(argc>1&&strcmp(argv[1],"--pad-test")==0){
+        printf("Connected physical controllers: %lu\n",(unsigned long)GCController.controllers.count);
+        auto virtualPad=[GCController controllerWithExtendedGamepad];
+        auto g=virtualPad.extendedGamepad;
+        [view poll:g];
+        auto tap=[&](GCControllerButtonInput *button){
+            [button setValue:1];[view poll:g];
+            [button setValue:0];[view poll:g];
+        };
+        [g.dpad setValueForXAxis:0 yAxis:1];[view poll:g];assert(selection==0);
+        [g.dpad setValueForXAxis:0 yAxis:0];[view poll:g];
+        tap(g.buttonX);assert(match.enabled&&!menu);
+        tap(g.buttonA);assert(game.phase==Game::Drive);
+        [g.leftTrigger setValue:.85];[view poll:g];assert(pad.brake);
+        [g.leftTrigger setValue:0];[view poll:g];
+        tap(g.buttonA);assert(game.phase==Game::Fall);
+        tap(g.buttonX);assert(game.phase==Game::Ready);
+        tap(g.buttonB);assert(menu);
+        [g.leftThumbstick setValueForXAxis:0 yAxis:-1];[view poll:g];
+        [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
+        tap(g.buttonA);assert(outdoors&&!hill.sling&&!menu);
+        tap(g.buttonA);assert(hill.state==Canyon::Flying);
+        [g.leftThumbstick setValueForXAxis:.74 yAxis:0];[view poll:g];
+        assert(horizontal()>.6&&horizontal()<.8);
+        [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
+        while(hill.state!=Canyon::Done){hill.step(horizontal(),0);hillTape.push_back(hill);}
+        tap(g.buttonY);assert(replay);tap(g.buttonY);assert(!replay);
+        tap(g.buttonB);assert(menu);
+        [g.dpad setValueForXAxis:0 yAxis:-1];[view poll:g];
+        [g.dpad setValueForXAxis:0 yAxis:0];[view poll:g];
+        tap(g.buttonA);assert(hill.sling);
+        [g.buttonA setValue:1];[view poll:g];assert(hill.state==Canyon::Charging);
+        for(int i=0;i<80;i++)hill.step(0,0);
+        [g.buttonA setValue:0];[view poll:g];assert(hill.state==Canyon::Flying);
+        tap(g.buttonX);assert(hill.state==Canyon::Ready);
+        [g.buttonA setValue:1];[view poll:g];[view poll:nil];
+        assert(hill.state==Canyon::Ready&&!pad.a);
+        puts("Native GameController snapshot test passed");
+        return 0;
+    }
+    if(argc>1&&strcmp(argv[1],"--hill-take")==0){
+        [view selectEvent:20];[view action:49];
+        for(int tick=0;tick<3600;tick++){
+            hill.step(sin(-hill.time),0);
+            if(hill.state==Canyon::Done)hillHigh=hill.score();
+            if(tick%4==0||hill.state==Canyon::Done)@autoreleasepool {
+                syncHill();[SCNTransaction flush];NSImage *pic=view.snapshot;
+                [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.91}];
+                if(![jpg writeToFile:[NSString stringWithFormat:@".build/descent/%04d.jpg",tick/4] atomically:YES])return 1;
+            }
+            if(hill.state==Canyon::Done)break;
+        }
+        return 0;
+    }
+    if(argc>1&&strcmp(argv[1],"--events")==0){
+        auto grab=[&](NSString *name){
+            [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
+            [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+            auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+            [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES];
+        };
+        grab(@"events");
+        for(int k:{20,21}){
+            [view selectEvent:k];hillHigh=0;
+            grab(k==20?@"hill":@"air");
+            [view action:49];
+            if(k==21){for(int i=0;i<80;i++)hill.step(0,0);[view releaseKey:49];}
+            for(int i=0;i<3700&&hill.state!=Canyon::Done;i++){
+                hill.step(k==20?sin(hill.time*-1):0,0);
+                if(i==110||i==365||i==810||hill.state==Canyon::Done){
+                    if(hill.state==Canyon::Done)hillHigh=hill.score();
+                    syncHill();grab([NSString stringWithFormat:@"event%d-%d",k,hill.state==Canyon::Done?9999:i]);
+                }
+            }
+        }
+        return 0;
+    }
+    if(argc>1&&(!strcmp(argv[1],"--preview")||!strcmp(argv[1],"--take")))menu=false;
     bool versus=argc>2&&strcmp(argv[2],"duel")==0;
     if(argc>1&&strcmp(argv[1],"--take")==0){
         match.reset(game,versus);

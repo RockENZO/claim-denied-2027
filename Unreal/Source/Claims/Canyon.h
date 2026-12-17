@@ -1,0 +1,124 @@
+#pragma once
+#include "Stunt.h"
+namespace Roof {
+struct Boulder {double x,d,r;};
+constexpr Boulder rocks[]={
+    {-3,8,1.4},{2,13,1.3},{-.5,19,.82},{5,24,2},{-5,27,1.9},
+    {1,34,1.6},{-3,39,1.2},{4,44,1.4},{-5,53,2},{2,57,1.2},
+    {-1,63,.9},{5,72,2},{-4,77,1.55},{.6,83,1.3},{-6,92,1.9},
+    {4,98,1.6},{-2,104,1.15},{2,112,1.2},{-5,117,1.7}
+};
+struct Canyon {
+    enum State{Ready,Charging,Flying,Done} state=Ready;
+    bool sling=false;
+    static constexpr double finish=124;
+    double time=0, power=0, angle=38, distance=0, last=-9, abrasion=0, peak=0;
+    int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0, targets=0;
+    double stamp[6]={-9,-9,-9,-9,-9,-9};
+    Game man;
+    static double ground(double x,double z,bool flat=false){
+        if(flat)return -.012*x*x+.11*std::sin(z*.24);
+        double d=-z;
+        double edge=std::max(0.,std::abs(x)-6.);
+        return -.57*d+.5*std::sin(d*.45+x*.18)+.19*std::sin(d*1.15-x*.34)
+            +.28*std::cos(x*.85+d*.18)+.12*edge*edge;
+    }
+    static V center(Boulder b){return {b.x,ground(b.x,-b.d)+.08,-b.d};}
+    static V ring(int i){return {i==0?-1.:i==1?1.3:0.,i==0?4.7:i==1?6.:3.8,-7.-i*7.};}
+    explicit Canyon(bool launch=false):sling(launch){
+        for(int i=0;i<11;i++)man.body[i]=pose[i]+V{0,.32,-1.26};
+        man.phase=Game::Fall;
+    }
+    int score()const{return base+bonus+style+int(abrasion*38);}
+    int rings()const{return (targets&1)+((targets>>1)&1)+((targets>>2)&1);}
+    bool win()const{return sling?rings()>=2:distance>=finish;}
+    void press(){if(state==Ready){if(sling)state=Charging;else launch();}}
+    void launch(){
+        if(state!=(sling?Charging:Ready))return;
+        state=Flying;
+        double a=angle*.01745329252, s=8+power*11;
+        for(int i=0;i<11;i++){
+            V velocity=sling?V{0,s*std::sin(a),-s*std::cos(a)}:V{0,1.65,-4.8};
+            velocity.z-=(pose[i].y-.9)*(sling?.65:3.7);
+            man.prev[i]=man.body[i]-velocity*dt;
+        }
+        time=0;
+    }
+    void award(int part,double speed){
+        int id=part<=2?part:part<=4?3:part<=6?4:5;
+        if(speed<1.38||time-last<.14||time-stamp[id]<.51)return;
+        streak=time-last<1.7?streak+1:1;
+        last=stamp[id]=time;zone=id;
+        best=std::max(best,streak);hits++;
+        base+=int(speed*speed*28)+125;
+        bonus+=std::min(20,streak-1)*95;
+        peak=std::max(peak,speed);
+    }
+    void step(double steer,double pitch){
+        if(state==Done)return;
+        if(state==Charging||state==Ready){
+            if(sling)angle=std::clamp(angle+pitch*dt*42.,18.,65.);
+            if(state==Charging){time+=dt;power=.5-.5*std::cos(time*3.);}
+            return;
+        }
+        time+=dt;
+        auto &p=man.body,&old=man.prev;
+        double before=-p[0].z;
+        for(int i=0;i<11;i++){
+            V v=(p[i]-old[i])*(sling?.9998:.9984);
+            old[i]=p[i];
+            // Bias the shoulders more than the feet so tilt also rolls the body.
+            double lateral=steer*(sling?5.5:6.)*(i==2?1.9:i>=7?.6:1);
+            if(std::abs(p[i].x)>5.6)lateral-=std::copysign(14.*(std::abs(p[i].x)-5.6),p[i].x);
+            p[i]=p[i]+v+V{lateral,-gravity,0}*(dt*dt);
+        }
+        double speed=0,slide=0;
+        int part=0;
+        for(int pass=0;pass<6;pass++){
+            for(auto j:bones)man.constrain(j,1);
+            for(auto j:braces)man.constrain(j,.21);
+            for(int i=0;i<11;i++){
+                V &q=p[i];
+                double r=i==2?.22:i<2?.18:.105;
+                auto contact=[&](V n,double depth,double bounce){
+                    if(depth<=0)return;
+                    V v=q-old[i];
+                    double inward=std::max(0.,-dot(v,n));
+                    if(inward/dt>speed){part=i;speed=inward/dt;}
+                    V tangent=v+n*inward;
+                    slide=std::max(slide,tangent.len());
+                    q=q+n*depth;
+                    old[i]=q-(tangent*(1-std::min(.17,inward*.21/(1e-6+tangent.len())))+n*(bounce*inward));
+                };
+                double edge=7.35-r;
+                if(std::abs(q.x)>edge)contact({q.x>0?-1.:1.,0,0},std::abs(q.x)-edge,.5);
+                double h=ground(q.x,q.z,sling);
+                if(q.y<h+r*1.8){
+                    V n=unit({(h-ground(q.x+.02,q.z,sling))*50,1,(h-ground(q.x,q.z+.02,sling))*50});
+                    contact(n,r-(q.y-h)*n.y,.34);
+                }
+                if(!sling)for(auto b:rocks){
+                    if(std::abs(q.z+b.d)>b.r+r)continue;
+                    V d=q-center(b);contact(unit(d),r+b.r-d.len(),.55);
+                }
+            }
+        }
+        abrasion+=slide;
+        award(part,speed);
+        distance=std::max(distance,-p[0].z);
+        if(time-last>1.7)streak=0;
+        if(sling){
+            for(int i=0;i<3;i++){
+                V c=ring(i),d=p[0]-c;
+                if(before< -c.z&&-p[0].z>=-c.z&&d.x*d.x+d.y*d.y<1.85*1.85){
+                    targets|=1<<i;style+=3500;
+                }
+            }
+            if(time>=5.5)state=Done;
+        }else{
+            if(distance>=finish){style=2500+int((30-time)*100);state=Done;}
+            if(time>=30.-1e-8)state=Done;
+        }
+    }
+};
+}
