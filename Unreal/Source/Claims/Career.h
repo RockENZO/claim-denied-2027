@@ -34,9 +34,9 @@ struct Career {
     static int treatment(int points){return points*20+points*points*3/10;}
     // Popularity turns into a fee multiplier and a standing sponsor stipend.
     static double multiplier(double fans){return 1+.8*std::log2(1+fans/150);}
-    // The audience pays for visible pain. A clean take (under 12 points) has no
+    // The audience pays for visible pain. A clean take (under 15 points) has no
     // footage worth selling: half the fee, and the fans drift off faster.
-    static constexpr int painFee=30,boredBelow=12;
+    static constexpr int painFee=30,boredBelow=15;
     static constexpr double boredDecay=.7,decay=.9,cleanCut=.5;
     static int stipend(double fans){
         return fans>=1400?6000:fans>=700?2500:fans>=350?1000:fans>=150?300:0;

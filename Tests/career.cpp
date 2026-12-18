@@ -26,8 +26,8 @@ static void rules(){
     Career fan;fan.hype=400;int fee=fan.settle(1000,0,0);
     assert(fee==int(std::round(1000*Career::multiplier(400)*Career::cleanCut))+1000&&fan.last.total==fee&&fan.last.stipend==1000);
     assert(std::abs(fan.hype-(400*Career::boredDecay+std::min(4.,fan.worth()/250000.)))<1e-9);
-    Career hurt;hurt.hype=400;hurt.settle(0,10,0);
-    assert(hurt.last.pain==int(std::round(14*Career::painFee*Career::multiplier(400)))&&hurt.hype>400*Career::decay);
+    Career hurt;hurt.hype=400;hurt.settle(0,12,0);
+    assert(hurt.last.pain==int(std::round(17*Career::painFee*Career::multiplier(400)))&&hurt.hype>400*Career::decay);
 }
 struct Take{int pay;double speed;int contacts;};
 // Representative results from the event simulations, sorted from light to heavy injuries.
@@ -65,7 +65,7 @@ static void careers(){
     // Pace: every style can afford the villa inside eight hours of 20 takes,
     // and playing it safe is clearly slower than taking some hits.
     assert(safe.villa<8&&balanced.villa<8&&reckless.villa<8);
-    assert(safe.villa>balanced.villa*1.25&&reckless.villa<=balanced.villa);
+    assert(safe.villa>balanced.villa*1.35&&reckless.villa<=balanced.villa);
     // Risk: more falls mean more recasts and a larger share of income going to care.
     assert(reckless.retired>balanced.retired&&balanced.retired>safe.retired);
     double light=safe.care/safe.earned,mid=balanced.care/balanced.earned,heavy=reckless.care/reckless.earned;
