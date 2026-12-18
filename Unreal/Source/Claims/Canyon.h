@@ -16,6 +16,19 @@ struct Canyon {
     int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0, targets=0;
     double stamp[6]={-9,-9,-9,-9,-9,-9};
     Game man;
+    static constexpr double splits[]={22,60,101};
+    static constexpr int parcelCount=15;
+    int gateMask=0,gates=0, parcels=0, lastExtra=0;
+    double extraAt=-10;
+    int extra()const{return (sling?parcels*850:gates*1800);}
+    std::array<Crate,parcelCount> freight{};
+    static V drop(int index){
+        int row=index/5;
+        double x=(index%5-2)*1.18+(row==0?0:row==1?2.5:-2.5);
+        double z=-26.-row*7.;
+        return {x,ground(x,z,true)+.5,z};
+    }
+    static double lane(int i){return i==1?3.4:-3.4;}
     // Keep the precise joints in replay snapshots, separate from six scoring zones.
     int hitPart=-1, previousPart=-1, peakPart=-1;
     V hitLocation{};
@@ -23,7 +36,13 @@ struct Canyon {
         if(flat)return -.012*x*x+.11*std::sin(z*.24);
         double d=-z;
         double edge=std::max(0.,std::abs(x)-6.);
-        return -.57*d+.5*std::sin(d*.45+x*.18)+.19*std::sin(d*1.15-x*.34)
+        // A raised sandstone spine splits the slope into two playable channels.
+        double ridge=0;
+        for(double at:splits)if(std::abs(d-at)<8&&std::abs(x)<2.7){
+            double u=(d-at)/8,v=x/2.7;
+            ridge=1.45*std::pow((1-u*u)*(1-v*v),2);
+        }
+        return ridge-.57*d+.5*std::sin(d*.45+x*.18)+.19*std::sin(d*1.15-x*.34)
             +.28*std::cos(x*.85+d*.18)+.12*edge*edge;
     }
     static V center(Boulder b){return {b.x,ground(b.x,-b.d)+.08,-b.d};}
@@ -36,9 +55,10 @@ struct Canyon {
             ankle.y+=dy;
             man.body[i-1].y+=dy*.5;
         }
+        if(sling)for(int i=0;i<parcelCount;i++)freight[i].p=drop(i);
         man.phase=Game::Fall;
     }
-    int score()const{return base+bonus+style+int(abrasion*38);}
+    int score()const{return base+bonus+style+extra()+int(abrasion*38);}
     int rings()const{return (targets&1)+((targets>>1)&1)+((targets>>2)&1);}
     bool win()const{return sling?rings()>=2:distance>=finish;}
     void press(){if(state==Ready){if(sling)state=Charging;else launch();}}
@@ -66,6 +86,38 @@ struct Canyon {
         base+=int(speed*speed*28)+125;
         bonus+=std::min(20,streak-1)*95;
         peak=std::max(peak,speed);
+    }
+    void delivery(){
+        for(auto &box:freight){
+            if(!box.hit){
+                if(std::abs(box.p.z-man.body[0].z)>2.6)continue;
+                for(int j=0;j<11;j++){
+                    V &p=man.body[j],v=(p-man.prev[j])*(1/dt);
+                    V d=p-box.p;
+                    auto gap=[](double x){return x-std::clamp(x,-.5,.5);};
+                    V normal={gap(d.x),gap(d.y),gap(d.z)};
+                    double radius=j==2?.22:j<2?.18:.105;
+                    if(normal.len()>radius)continue;
+                    normal=unit(normal);
+                    double closing=-dot(v,normal);
+                    if(closing<.65)continue;
+                    // Lightweight breakaway parcels. Transfer the impulse once.
+                    V impulse=normal*(closing*.82);
+                    box.hit=true;box.v=impulse*(-1);
+                    man.prev[j]=p-(v+impulse*.22)*dt;
+                    parcels++;extraAt=time;lastExtra=850;
+                    break;
+                }
+            }
+            if(!box.hit)continue;
+            box.v.y-=gravity*dt;box.p=box.p+box.v*dt;
+            double floor=ground(box.p.x,box.p.z,true)+.5;
+            if(box.p.y<floor){
+                box.p.y=floor;box.v.y=std::abs(box.v.y)*.34;
+                box.v.x*=.965;box.v.z*=.965;
+            }
+            box.spin+=box.v.len()*dt*.85;
+        }
     }
     void step(double steer,double pitch){
         if(state==Done)return;
@@ -134,8 +186,13 @@ struct Canyon {
                     targets|=1<<i;style+=3500;
                 }
             }
+            delivery();
             if(time>=5.5)state=Done;
         }else{
+            for(int i=0;i<3;i++)if(distance>=splits[i]&&before<splits[i]&&-p[0].z>=splits[i]&&
+                !(gateMask&(1<<i))&&std::abs(p[0].x-lane(i))<2.1){
+                gateMask|=1<<i;gates++;extraAt=time;lastExtra=1800;
+            }
             if(distance>=finish){style=2500+int((30-time)*100);state=Done;}
             if(time>=30.-1e-8)state=Done;
         }

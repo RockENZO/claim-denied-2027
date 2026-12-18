@@ -34,7 +34,13 @@ struct Route {
     static double roadOffset(V b){
         return std::min({std::abs(b.x),std::abs(b.x-east),std::abs(b.z+north)});
     }
-    static double height(V b){return std::clamp((roadOffset(b)-5.)*.24,0.,.12);}
+    static constexpr double rampStart=77,rampEnd=82.5,rampSlope=.235;
+    static double ramp(V b){
+        double along=b.x-(rampStart-first-arc+radius);
+        if(along<0||along>rampEnd-rampStart||std::abs(b.z+north-1.65)>1.05)return 0;
+        return along*rampSlope;
+    }
+    static double height(V b){return std::max(ramp(b),std::clamp((roadOffset(b)-5.)*.24,0.,.12));}
 };
 struct Traffic { double x,start,speed; };
 constexpr Traffic traffic[]={{-3,34,4},{3,26,0},{-3,108,4},{3,95,0},{-3,202,5},{3,153,0},{-3,265,5},

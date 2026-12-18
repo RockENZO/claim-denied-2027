@@ -11,16 +11,26 @@ int main(){
         for(double side:{-9.,0.,9.})
             assert(std::abs(Route::project(r.p+r.right*side)-d)<1e-7);
     }
-    enum Strategy {Center,NoJump,LetGo,HardRight,HardLeft,NoSteer,Cut,Last};
+    for(double speed:{5.,12.}){
+        Tow t;t.jump();t.station=Route::rampEnd-.02;t.time=t.station/11.5;
+        t.board=Route(t.station).p+V{0,0,1.65};t.board.y=Route::height(t.board);
+        t.velocity={speed,speed*Route::rampSlope,0};t.step(0);
+        assert(t.launched&&std::abs(t.velocity.y-(speed*Route::rampSlope-gravity*dt))<1e-7);
+    }
+    Tow side;side.jump();side.station=81;side.time=81/11.5;
+    side.board=Route(81).p+V{0,0,.599};side.velocity={11,0,2};side.step(0);
+    assert(side.phase==Tow::Spill);
+    enum Strategy {Center,NoJump,LetGo,HardRight,HardLeft,NoSteer,Cut,Ramp,Last};
     for(int route=0;route<Last;route++){
         Tow t;t.jump();bool pulled=false,grass=false,eastbound=false;
         for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
-            if(route==Center||route==NoSteer||route==Cut)
-                for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance())t.jump();
+            if(route==Center||route==NoSteer||route==Cut||route==Ramp)
+                for(double d:hurdles)if(!(route==Ramp&&d==hurdles[1])&&d-t.distance()<=5.2&&d>t.distance())t.jump();
             if(route==LetGo&&i==140)t.spill(true);
             double steer=route==HardRight?1:route==HardLeft?-1:0;
-            if(route==Center||route==Cut){
+            if(route==Center||route==Cut||route==Ramp){
                 double curve=sin(2*Route(t.station).angle)*(t.station<78?.50:-.50);
+                if(route==Ramp&&t.station>60&&t.station<87)curve+=.51;
                 steer=std::clamp(curve-.37*t.lateral(),-1.,1.);
                 if(route==Cut&&t.station>30&&t.station<60)steer=1;
             }
@@ -37,9 +47,10 @@ int main(){
             pulled|=t.tension>0;
         }
         printf("%d %.1fm %.2fs %d cleared %d pts\n",route,t.distance(),t.time,t.cleared,t.score());
-        assert(t.phase==Tow::Done&&pulled&&t.won()==(route==Center||route==Cut));
+        assert(t.phase==Tow::Done&&pulled&&t.won()==(route==Center||route==Cut||route==Ramp));
         if(t.won()){
             assert(t.cleared==3&&eastbound&&t.board.x>70&&t.board.z< -116);
+            assert(t.launched==(route==Ramp));
             assert(grass==(route==Cut));
         }
         if(route==LetGo)assert(t.released);

@@ -6,6 +6,7 @@ static std::vector<Canyon> hillTape;
 static const Canyon& runNow(){return replay?hillTape[cursor]:hill;}
 static SCNScene *roofScene,*valley;
 static SCNNode *lens,*distant,*hero,*sunlight,*hoops[3],*bands[2];
+static SCNNode *packets[Canyon::parcelCount],*pennants[3][2];
 static SCNNode *obstacles[19],*pouch,*dust[18],*contactShade;
 static SCNGeometry *landscape(bool flat){
     std::vector<SCNVector3> pts,normals;
@@ -81,6 +82,22 @@ static void makeValley(bool flat){
     contactShade=oval(stage,{}, {1,.009,1},0x2f231c);contactShade.castsShadow=NO;
     for(auto &n:dust){n=oval(stage,{}, {.1,.1,.1},0xd7b389);n.castsShadow=NO;n.geometry.firstMaterial.writesToDepthBuffer=NO;}
     if(flat){
+        for(int i=0;i<Canyon::parcelCount;i++){
+            packets[i]=[cargo[i] clone];packets[i].opacity=1;[stage addChildNode:packets[i]];
+            box(packets[i],{0,.511,0},{.12,.014,1.01},i/5==0?flame:0x376898);
+        }
+        // The receiving yard sits beyond the hoops. Keep fixed props outside the flight corridor.
+        for(double side:{-1.,1.})for(int i=0;i<3;i++){
+            double z=-26.-7*i;
+            auto shed=node(stage,nil,{side*9.4,-1.35,z},0);
+            int paint=(i+(side>0))%2?0x953b24:0x395970;
+            box(shed,{0,1.34,0},{2.55,2.68,6.1},paint,.035);
+            for(int k=0;k<24;k++)box(shed,{-side*1.28,1.34,-2.87+.25*k},{.08,2.42,.086},paint);
+            for(double x:{-.59,.59}){
+                box(shed,{x,1.35,3.08},{1.12,2.38,.08},paint);
+                pipe3(shed,{x,.18,3.15},{x,2.52,3.15},.039,0x9e9a8c);
+            }
+        }
         pouch=box(stage,{}, {.71,.36,.17},0x653524,.065);
         for(double x:{-.28,.28})box(pouch,{x,0,.085},{.039,.35,.017},0xcfad77);
         for(int i=0;i<3;i++){
@@ -107,6 +124,14 @@ static void makeValley(bool flat){
             auto n=obstacles[i++]=prop(stage,@"Boulder",granite,Canyon::center(b));
             n.scale=xyz({b.r,b.r,b.r});n.eulerAngles=xyz({0,i*2.39,0});
         }
+        for(int gate=0;gate<3;gate++)for(int side=0;side<2;side++){
+            double x=Canyon::lane(gate)+(side?2.1:-2.1),z=-Canyon::splits[gate];
+            V p={x,Canyon::ground(x,z),z};
+            pipe3(stage,p,p+V{0,3.,0},.05,0x42372d);
+            auto banner=pennants[gate][side]=box(stage,p+V{side?.37:-.37,2.15,0},{.76,1.64,.055},0xfeb719);
+            for(double dy:{-.32,.32})for(double sign:{-1.,1.})
+                box(banner,{sign*.13,dy,.04},{.10,.4,.02},0x28201a).eulerAngles=xyz({0,0,sign*.82});
+        }
         for(double x:{-6.,6.}){
             V p={x,Canyon::ground(x,-Canyon::finish),-Canyon::finish};
             pipe3(stage,p,p+V{0,5,0},.09,white);
@@ -121,7 +146,17 @@ static void syncHill(){
     animateRunner(c.man,hero,fabric);
     V hip=c.man.body[0],p=hip;
     if(c.sling){
-        for(int i=0;i<3;i++)hoops[i].geometry.firstMaterial.diffuse.contents=rgb(c.targets&(1<<i)?lime:flame);
+        for(int i=0;i<3;i++){
+            hoops[i].geometry.firstMaterial.diffuse.contents=rgb(c.targets&(1<<i)?lime:flame);
+            double past=Canyon::ring(i).z-p.z;
+            hoops[i].opacity=std::clamp(1.-past*1.5,.08,1.);
+        }
+        for(int i=0;i<Canyon::parcelCount;i++){
+            const auto &crate=c.freight[i];
+            packets[i].position=xyz(crate.p);
+            packets[i].eulerAngles=xyz({0,crate.spin,0});
+            packets[i].opacity=crate.p.z>hip.z+.4&&std::abs(crate.p.x-hip.x)<1.2?.16:1;
+        }
         double release=c.state>=Canyon::Flying?c.time:0;
         V pocket=hip+V{0,-.055,.145};
         if(c.state>=Canyon::Flying){
@@ -152,6 +187,8 @@ static void syncHill(){
     double side=replay?3.2:.85;
     V eye={p.x+side,std::max(h+(c.sling?2.6:4.6),p.y+2.15),p.z+(c.sling?4.4+2.2*std::max(0.,1.-(c.state==Canyon::Flying||c.state==Canyon::Done?c.time:0.)*2):5.6)};
     if(!c.sling){
+        for(int i=0;i<3;i++)for(auto &flag:pennants[i])
+            flag.geometry.firstMaterial.diffuse.contents=rgb(c.gateMask&(1<<i)?lime:0xfeb719);
         eye.x=std::clamp(p.x*.75+side,-6.8,6.8);
         eye.y=std::max(eye.y,Canyon::ground(eye.x,eye.z)+2.45);
         for(int i=1;i<9;i++){

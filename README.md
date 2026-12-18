@@ -6,6 +6,24 @@
 
 选关支持方向键和手柄。比赛左上角显示时间，下山为倒计时，其余项目为计时。滑板赛右侧红点表示已完成的路程。[下山和弹弓的模拟 X 光片](Films.jpg)按实际得分部位切换，前片显示本次撞击，后片保留本次连击的上一击。结算展示冲击速度最高的计分部位。底片是预制的游戏插画，不模拟骨折形态。角色反应窗使用游戏内模型的静态特写，随转向、失衡或蓄力调整角度。
 
+## 新增路线与赞助
+
+[五种玩法和任务板实机图](Stunts.jpg) · [滑板贴身视角](RideCam.jpg) · [赞助任务板](Sponsors.jpg)
+
+滑板赛按 **C / Xbox LT** 切换镜头。第一处右转结束后向右偏约半个车道，沿黄色箭头从坡底驶入 77 至 82.5 米的跳台。保持速度即可飞越第二道栏杆。平路仍可手动起跳。从侧面撞上高坡会摔倒。回放和摔倒切回外部机位。
+
+下山 22、60、101 米处有地形分流，金门依次在左、右、左，每过一门加 $1,800。弹弓穿环后继续左右控制，三排包裹每件首次被撞飞加 $850。
+
+在街区按 **P / Xbox Y** 查看任务板，空格 / A 领取已完成的全部赞助，每个演员每项限领一次。未领取的奖金无法抵扣治疗费，换人后任务进度重置。
+
+| 任务 | 条件 | 赞助 |
+|---|---|---:|
+| 单人购物车 | 主动跳车并撞中至少五箱 | $2,500 |
+| 购物车对决 | 赢下一回合 | $4,500 |
+| 下山 | 穿过至少一扇金门并完赛 | $3,500 |
+| 弹弓 | 穿过至少两环并撞飞至少两件包裹 | $5,000 |
+| 滑板 | 完赛且跳过全部三道障碍 | $6,500 |
+
 ## 生涯与街区
 
 从选关或结算按 **Tab / Xbox LB** 进入街区。WASD、方向键或左摇杆移动。沿街向前依次是医院、车行、公寓和别墅。到达后按空格 / A 查看报价，再按一次付款。Esc / B 取消交易或退出街区。买车后 R / X 叫车或下车。对决回合之间可以就医后返回对决。在比赛进行中进入街区会放弃当前未结算的尝试。
@@ -84,6 +102,9 @@ app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --events
 "$app" --street
 "$app" --street cut
+mkdir -p .build/ride-reel
+"$app" --street ramp video
+ffmpeg -framerate 24 -i .build/ride-reel/%04d.jpg -vf scale=1152:648 -frames:v 385 -an -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart Ride-Cam.mp4
 mkdir -p .build/tow-reel
 "$app" --street cut video
 ffmpeg -framerate 24 -i .build/tow-reel/%04d.jpg -frames:v 385 -an -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart RushHour-Turns.mp4

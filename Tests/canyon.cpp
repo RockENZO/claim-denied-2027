@@ -19,7 +19,7 @@ int main(){
         score.time+=.6;score.award(i,8+i);
         assert(score.hitPart==i&&score.peakPart==i);
     }
-    int finishes=0,perfect=0,miss=0;
+    int finishes=0,perfect=0,miss=0,gold=0,delivery=0;
     for(int i=-8;i<=8;i++){
         Canyon h;
         for(int i:{8,10}){
@@ -32,6 +32,8 @@ int main(){
             for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.36);
         }
         assert(h.state==Canyon::Done&&h.hits>0&&h.abrasion>0&&h.peak<50);
+        assert(h.gates>=0&&h.gates<=3&&h.extra()==1800*h.gates);
+        if(h.win()&&h.gates)gold++;
         finishes+=h.win();
         int total=h.score();h.step(1,0);assert(total==h.score());
     }
@@ -45,10 +47,17 @@ int main(){
         assert((pocket-h.man.body[0]).len()<1e-8);
         for(int f=0;f<700;f++)h.step(0,0);
         assert(h.state==Canyon::Done&&h.style==h.rings()*3500);
-        if(angle==38&&ticks==80)assert(h.rings()==3);
+        int broken=0;
+        for(auto &parcel:h.freight){broken+=parcel.hit;assert(std::isfinite(parcel.p.len()));}
+        assert(broken==h.parcels&&h.extra()==broken*850);
+        if(h.win()&&broken>=2)delivery++;
+        if(angle==38&&ticks==80)assert(h.rings()==3&&broken>=2);
+        auto total=h.score();h.step(1,0);assert(h.score()==total);
         perfect+=h.rings()==3;
         miss+=!h.win();
     }
+    assert(gold>0&&gold<finishes&&delivery>0);
+    printf("Sponsor runs: %d gold finishes, %d freight finishes\n",gold,delivery);
     assert(finishes>0&&miss>0&&perfect>0);
     printf("17 downhill routes (%d finishes), 60 launches (%d perfect), combo and cooldown checks passed\n",finishes,perfect);
 }

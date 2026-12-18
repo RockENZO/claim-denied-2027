@@ -5,6 +5,18 @@
 
 namespace Roof {
 struct Career {
+    enum Job {Checkout,Versus,Descent,Delivery,Commute,JobCount};
+    static constexpr int fees[]={2500,4500,3500,5000,6500};
+    int completed=0,paid=0;
+    int ready()const{
+        int total=0;
+        for(int i=0;i<JobCount;i++)if((completed&~paid)&(1<<i))total+=fees[i];
+        return total;
+    }
+    int collect(){
+        if(unconscious())return 0;
+        int total=ready();cash+=total;paid=completed;return total;
+    }
     enum Place { Hospital, Dealer, Flats, Villa };
     static constexpr int prices[]={0,18000,2800,160000};
     static constexpr double blocks[]={14,50,86,122};
@@ -29,7 +41,7 @@ struct Career {
         if(p==Villa){home=true;lease=0;}
         return true;
     }
-    void settle(int payout,double speed,int contacts){
+    void settle(int payout,double speed,int contacts,int job=-1){
         if(unconscious()||grounded())return;
         int damage=speed>0?std::clamp(int(std::round(speed*1.25))+std::min(contacts,48),1,75):0;
         int recovery=home?12:lease?6:0;
@@ -37,6 +49,7 @@ struct Career {
         if(lease)--lease;
         cash+=std::max(0,payout);
         ++takes;
+        if(job>=0&&job<JobCount)completed|=1<<job;
     }
     void wake(){
         if(!unconscious())return;

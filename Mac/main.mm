@@ -34,6 +34,7 @@ static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 #include "Runner.h"
 #include "Scenery.h"
 #include "Models.h"
+#include "Crew.h"
 #include "Rooftop.h"
 #include "CanyonScene.h"
 #include "Pad.h"
@@ -42,7 +43,7 @@ static void makeWorld(SCNView *view){
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
     cam=node(root,nil,{},0);cam.camera=[SCNCamera camera];cam.camera.fieldOfView=61;cam.camera.zFar=180;view.pointOfView=cam;
     rooftop(scene);
-    makeModels();
+    makeModels();prepareCrew();
     rivalRoot=node(root,nil,{},0);
     rivalCart=[cart clone];[rivalRoot addChildNode:rivalCart];
     rivalActor=node(rivalRoot,nil,{},0);
@@ -60,6 +61,7 @@ static void makeWorld(SCNView *view){
 }
 static void syncScene(const Game &g){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+    cueStarter(g,match.enabled);
     cart.position=xyz(g.basketOrigin());
     cart.eulerAngles=xyz({g.pitch,0,0});
     for(auto w:wheels)w.eulerAngles=xyz({g.wheelAngle,0,0});
@@ -97,6 +99,14 @@ static void syncScene(const Game &g){
         double chase=(1-a)*(1-lift);
         cam.position=xyz({cam.position.x,cam.position.y+.54*chase,cam.position.z+3.3*chase});
         [cam lookAt:xyz({p.x,.93+(p.y-.8)*a,p.z-.99+.99*a-.32*chase+.76*lift}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    }
+    // Keep both performers in frame at the start, then track the selected cart.
+    if(match.enabled&&!replay&&g.time<2.6){
+        double t=std::clamp((g.time-1.1)/1.5,0.,1.);t=t*t*(3-2*t);
+        auto old=cam.position;
+        V wide={-1.2,2.8,p.z+8.5};
+        cam.position=xyz(wide*(1-t)+V{old.x,old.y,old.z}*t);
+        [cam lookAt:xyz(V{0,.85,p.z-1.1}*(1-t)+V{p.x,.93+(p.y-.8)*a,p.z-1.31}*t) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     cam.camera.fieldOfView=34+7*a;
     V eye={cam.position.x,cam.position.y,cam.position.z};
@@ -181,7 +191,7 @@ static void panel(double x,double y,double w,double h,int c){
 -(void)enterTown{
     resumeDuel=!menu&&!street&&!outdoors&&match.enabled&&match.settled&&match.round<3;
     menu=false;town=true;replay=false;street=outdoors=false;
-    confirmBuy=false;notice=nil;
+    confirmBuy=false;jobs=false;notice=nil;
     district=District{};
     if(!neighborhood)makeTown();
     self.scene=neighborhood;self.pointOfView=localCamera;syncTown();
@@ -216,6 +226,7 @@ static void panel(double x,double y,double w,double h,int c){
         return;
     }
     if(street){
+        if(k==8){helmet=!helmet;syncTow();return;}
         if(k==15||(k==49&&tow.phase==Tow::Done&&!replay)){
             replay=false;tow=Tow();streetTape.clear();syncTow();
         }else if(k==35&&tow.phase==Tow::Done&&!streetTape.empty()){
@@ -269,6 +280,7 @@ static void panel(double x,double y,double w,double h,int c){
     else if(menu&&next.x<-.6&&old.x>=-.6){[self action:123];keys[123]=false;}
     else if(next.y>.6&&old.y<=.6&&menu){[self action:126];keys[126]=false;}
     else if(next.y<-.6&&old.y>=-.6&&menu){[self action:125];keys[125]=false;}
+    if(next.brake&&!old.brake&&street&&!menu&&!town)[self action:8];
     if(next.districtButton&&!old.districtButton)[self action:48];
     else if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
     else if(next.a&&!old.a)[self action:49];
@@ -291,7 +303,7 @@ static void panel(double x,double y,double w,double h,int c){
         blackout+=acc;acc=0;self.hud.needsDisplay=YES;return acc;
     }
     if(town){
-        if(!confirmBuy){
+        if(!confirmBuy&&!jobs){
             double start=district.travel;
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
             if(district.travel!=start){notice=nil;syncTown();self.hud.needsDisplay=YES;}
@@ -312,7 +324,7 @@ static void panel(double x,double y,double w,double h,int c){
                     tow.step(horizontal());streetTape.push_back(tow);
                     if(prior!=tow.cleared)[[NSSound soundNamed:@"Pop"] play];
                     if(tow.phase==Tow::Done){
-                        payout(tow.score(),tow.damage,0);
+                        payout(tow.score(),tow.damage,0,tow.won()&&tow.cleared==3?Career::Commute:-1);
                         streetBest=std::max(streetBest,tow.score());
                         if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
@@ -337,7 +349,8 @@ static void panel(double x,double y,double w,double h,int c){
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
                     if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
-                        payout(hill.score(),hill.peak,hill.hits);
+                        bool booked=hill.win()&&(hill.sling?hill.parcels>=2:hill.gates>=1);
+                        payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1);
                         hillHigh=std::max(hillHigh,hill.score());
                         if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
                         [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
@@ -359,7 +372,9 @@ static void panel(double x,double y,double w,double h,int c){
             tape.push_back(game);if(match.enabled)rivalTape.push_back(match.rival);
             if(game.hits>old)[[NSSound soundNamed:@"Pop"] play];
             if(match.settled){
-                payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits);
+                bool booked=match.enabled?Duel::points(game)>Duel::points(match.rival):game.won();
+                payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits,
+                       booked?(match.enabled?Career::Versus:Career::Checkout):-1);
                 best=std::max(best,game.score());if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:best forKey:@"roofBest"];
                 [[NSSound soundNamed:game.won()?@"Glass":@"Basso"] play];
             }
@@ -448,6 +463,7 @@ int main(int argc,char**argv){@autoreleasepool{
         [g.dpad setValueForXAxis:1 yAxis:0];[view poll:g];
         [g.dpad setValueForXAxis:0 yAxis:0];[view poll:g];
         tap(g.buttonA);assert(street&&tow.phase==Tow::Ready);
+        tap(g.leftTrigger);assert(helmet);tap(g.leftTrigger);assert(!helmet);
         tap(g.buttonA);tap(g.buttonA);assert(tow.velocity.y>0);
         tap(g.rightShoulder);assert(tow.phase==Tow::Spill&&tow.released);
         while(tow.phase!=Tow::Done){tow.step(0);streetTape.push_back(tow);}
@@ -461,7 +477,7 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(!saveEnabled);
         auto shot=[&](NSString *name){
             [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
-            [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+            pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
             NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
             if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
@@ -487,6 +503,15 @@ int main(int argc,char**argv){@autoreleasepool{
             auto settled=record();
             tap(profile.buttonY);assert(replay);
             [view simulate:(frames+10)*dt*2];assert(!replay&&[record() isEqual:settled]);
+            if(mode==18){
+                assert(life.ready()==Career::fees[0]);
+                tap(profile.leftShoulder);tap(profile.buttonY);assert(jobs);shot(@"jobs");
+                tap(profile.buttonA);tap(profile.buttonA);
+                assert(life.cash==10000+money+Career::fees[0]&&!life.ready());
+                auto value=record();life=Career{};loadLife(value);assert(life.paid==1);
+                tap(profile.buttonB);tap(profile.buttonB);assert(menu);
+                continue;
+            }
             tap(profile.buttonX);assert([record() isEqual:settled]);
             if(mode==19){
                 life=Career{};life.cash=10000;
@@ -558,23 +583,25 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
         [view selectEvent:23];streetBest=0;
+        bool kicker=argc>2&&!strcmp(argv[2],"ramp");helmet=kicker;
         bool cut=argc>2&&!strcmp(argv[2],"cut");
         bool video=argc>3&&!strcmp(argv[3],"video");
         for(int i=0;i<=1920;i++)@autoreleasepool {
             if(i==1)tow.jump();
-            for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+            for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance()&&(!kicker||d!=hurdles[1]))tow.jump();
             // Demonstration driver only. Live steering comes from the controller.
             double curve=sin(2*Route(tow.station).angle)*(tow.station<78?.5:-.5);
+            if(kicker&&tow.station>60&&tow.station<87)curve+=.51;
             tow.step(cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
             if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,0);
-            if(video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==880||i==1090||i==1210||i==1300||i==1600||i==1920){
+            if(video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||i==1920){
                 streetBest=tow.won()?tow.score():0;syncTow();
                 [SCNTransaction flush];if(!video||!i)(void)view.snapshot;
                 NSImage *pic=view.snapshot;
-                [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
-                NSString *file=video?[NSString stringWithFormat:@".build/tow-reel/%04d.jpg",i/5]:
-                    [NSString stringWithFormat:@".build/%@%d.jpg",cut?@"cut":@"street",i];
+                NSString *file=video?[NSString stringWithFormat:@".build/%@/%04d.jpg",kicker?@"ride-reel":@"tow-reel",i/5]:
+                    [NSString stringWithFormat:@".build/%@%d.jpg",kicker?@"ramp":cut?@"cut":@"street",i];
                 if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:file atomically:YES])return 1;
             }
         }
@@ -587,7 +614,7 @@ int main(int argc,char**argv){@autoreleasepool{
             if(hill.state==Canyon::Done)hillHigh=hill.score();
             if(tick%4==0||hill.state==Canyon::Done)@autoreleasepool {
                 syncHill();[SCNTransaction flush];NSImage *pic=view.snapshot;
-                [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.91}];
                 if(![jpg writeToFile:[NSString stringWithFormat:@".build/descent/%04d.jpg",tick/4] atomically:YES])return 1;
@@ -599,7 +626,7 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&strcmp(argv[1],"--events")==0){
         auto grab=[&](NSString *name){
             [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
-            [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+            pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
             [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES];
         };
@@ -615,7 +642,7 @@ int main(int argc,char**argv){@autoreleasepool{
             if(k==21){for(int i=0;i<80;i++)hill.step(0,0);syncHill();grab(@"charge");[view releaseKey:49];}
             for(int i=0;i<3700&&hill.state!=Canyon::Done;i++){
                 hill.step(k==20?sin(hill.time*-1):0,0);
-                if(i==110||i==365||i==810||hill.state==Canyon::Done){
+                if(i==110||i==245||i==280||i==365||i==460||i==570||i==810||hill.state==Canyon::Done){
                     if(hill.state==Canyon::Done)hillHigh=hill.score();
                     syncHill();grab([NSString stringWithFormat:@"event%d-%d",k,hill.state==Canyon::Done?9999:i]);
                 }
@@ -635,7 +662,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 syncScene(game);
                 [SCNTransaction flush];
                 NSImage *pic=view.snapshot;
-                [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}];
                 if(![jpg writeToFile:[NSString stringWithFormat:@".build/take/%04d.jpg",tick/4] atomically:YES])return 1;
@@ -644,13 +671,13 @@ int main(int argc,char**argv){@autoreleasepool{
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--preview")==0){
-        for(int frame:{0,405,516,517,565,607,645,1200,-405,-565,-645}){
+        for(int frame:{0,46,180,405,516,517,565,607,645,1200,-405,-565,-645}){
             match.reset(game,versus);
             if(frame)game.phase=Game::Drive;
             for(int i=0;i<std::abs(frame);i++){if(i==516)game.eject(true);match.step(game,frame<0?-1:0,false);}
             syncScene(game);
             [SCNTransaction flush];(void)view.snapshot; NSImage *pic=view.snapshot;
-            [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+            pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
             [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/roof%d.png",frame] atomically:YES];
         }

@@ -19,6 +19,15 @@ int main(){
     assert(c.buy(Career::Hospital)&&!c.grounded());
     c.cash=0;c.settle(10,15,5);assert(c.unconscious());
     c.wake();c.wake();assert(c.cast==1&&!c.car&&!c.home&&c.cash==0&&!c.injury&&!c.takes);
+    Career jobs;
+    for(int i=0;i<Career::JobCount;i++){
+        jobs.settle(0,0,0,i);jobs.settle(0,0,0,i);
+        assert(jobs.ready()==Career::fees[i]);
+        int amount=jobs.collect();assert(amount==Career::fees[i]&&jobs.collect()==0);
+    }
+    assert(jobs.cash==22000);
+    jobs.cash=0;jobs.settle(0,10,1);jobs.wake();
+    assert(!jobs.completed&&!jobs.paid&&!jobs.ready());
     District d;assert(d.nearby()==0);
     for(int i=0;i<1080;i++)d.step(0,1,1./120);
     assert(d.nearby()==1);

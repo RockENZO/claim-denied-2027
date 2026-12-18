@@ -1,9 +1,11 @@
 #include "../Unreal/Source/Claims/Tow.h"
-static bool street=false;
+static bool street=false,helmet=false;
 static Tow tow;
 static std::vector<Tow> streetTape;
 static int streetBest;
 static SCNScene *avenue;
+static SCNNode *onlookers[5];
+static constexpr double crowdStops[]={12,38,68,105,143};
 static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[3],*roadLight,*skyline;
 static const Tow& currentTow(){return replay?streetTape[cursor]:tow;}
 static SCNNode *sedan(SCNNode *parent,int paint){
@@ -145,10 +147,45 @@ static void makeStreet(){
         auto sapling=[tree clone];[stage addChildNode:sapling];sapling.position=xyz(p+V{0,.55,0});
         sapling.scale=xyz({.86,.86,.86});
     }
+    // A plywood kicker beside the flat route, with visible bracing and a painted lip.
+    auto ramp=node(stage,nil,Route(Route::rampStart).p,0);
+    ramp.eulerAngles=xyz({0,-M_PI_2,0});
+    double run=Route::rampEnd-Route::rampStart,rise=run*Route::rampSlope;
+    auto surfaceNode=node(ramp,nil,{1.65,rise*.5,-run*.5},0);
+    surfaceNode.eulerAngles=xyz({atan(Route::rampSlope),0,0});
+    double length=hypot(run,rise);
+    box(surfaceNode,{0,-.054,0},{2.10,.108,length},0xba9260);
+    for(double sign:{-1.,1.}){
+        box(surfaceNode,{sign*.98,.007,0},{.095,.015,length},0xffcc35);
+        for(int j=1;j<=5;j++){
+            double f=j*.2;
+            box(ramp,{1.65+sign*.93,rise*f*.5,-run*f+.06},{.12,rise*f,.12},0x58412d);
+        }
+        for(double z:{-.9,.15,1.2})
+            box(surfaceNode,{sign*.32,.013,z},{.12,.018,.86},paper).eulerAngles=xyz({0,-sign*.83,0});
+    }
+    for(int i=0;i<12;i++)box(surfaceNode,{0,.006,(i-5.5)*length/12},{2,.008,.013},0x553f31);
+    // Trackside fabric banners on railings, outside the playable verge.
+    auto banner=[NSImage imageWithSize:NSMakeSize(640,144) flipped:YES drawingHandler:^BOOL(NSRect rect){
+        panel(0,0,640,144,paper);cut(0,0,139,144,redInk);
+        type(@"27",23,7,101,paper,0,@"Impact",false);
+        type(@"CLAIM DENIED",160,12,88,blackInk,0,@"Impact",false,460);
+        return YES;
+    }];
+    for(double station:{7.,68.,132.})for(double side:{-1.,1.})for(int i=0;i<6;i++){
+        Route r(station+i*4.6);
+        auto rail=node(sidewalks,nil,r.p+r.right*(side*10.74),0);
+        rail.eulerAngles=xyz({0,-r.angle-side*M_PI_2,0});
+        for(double x:{-2.22,2.22})pipe3(rail,{x,.12,0},{x,1.47,0},.04,0xa6a59d);
+        pipe3(rail,{-2.22,1.47,0},{2.22,1.47,0},.042,0xafada5);
+        auto ad=node(rail,[SCNPlane planeWithWidth:4.4 height:.99],{0,.89,.02},white);
+        ad.geometry.firstMaterial.diffuse.contents=banner;
+    }
     Route end(Tow::finish);
     for(int i=0;i<20;i++)for(int j=0;j<2;j++)
         box(sidewalks,end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
     [stage addChildNode:sidewalks.flattenedClone];[sidewalks removeFromParentNode];
+    for(auto &person:onlookers)person=node(stage,nil,{},0);
     tug=sedan(stage,0xb6321b);
     for(int i=0;i<trafficCount;i++){
         cars[i]=sedan(stage,i%3?0x2d697b:0xe2e1d2);
@@ -160,7 +197,11 @@ static void makeStreet(){
     for(double s:{-1.,1.})for(double z:{-.34,.34})
         pipe3(boardNode,{s*.095,.049,z},{s*.157,.049,z},.049,white);
     for(double z:{-.34,.34})pipe3(boardNode,{-.11,.047,z},{.11,.047,z},.017,0xbfc2ca);
-    handle=pipe3(stage,{-.18,0,0},{.18,0,0},.023,0x352820);
+    handle=pipe3(stage,{-.255,0,0},{.255,0,0},.021,0x1b2024);
+    for(double s:{-1.,1.}){
+        pipe3(handle,{0,s*.07,0},{0,s*.24,0},.029,0x313940);
+        for(double a:{.067,.236})pipe3(handle,{0,s*a,0},{0,s*(a+.016),0},.032,0xf6b92c);
+    }
     for(auto& n:cable)n=pipe3(stage,{0,0,0},{0,1,0},.024,0xffb12b);
     for(int i=0;i<3;i++){
         gates[i]=node(stage,nil,{},0);
@@ -173,6 +214,18 @@ static void makeStreet(){
 }
 static void syncTow(){
     const auto &t=currentTow();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+    for(int i=0;i<5;i++){
+        double s=crowdStops[i],side=i%2?-1:1;
+        Route sidewalk(s);
+        V verge=sidewalk.p+sidewalk.right*(side*6.32);
+        double pass=std::clamp((8.-(t.board-verge).len())/4.,0.,1.);
+        // The crew steps clear of the tow line before the skater reaches the curb.
+        double retreat=std::clamp((t.station-s+11.)/7.,0.,1.);
+        auto person=onlookers[i];
+        person.position=xyz(verge+sidewalk.right*(side*retreat*2.6)+V{0,.12,0});
+        person.eulerAngles=xyz({0,side*1.96-sidewalk.angle,0});
+        person.geometry=crewPose[1][int(pass*12)];
+    }
     Route route(t.station),tractor(t.towStation());
     Game local=t.man;
     for(auto &part:local.body){
@@ -194,7 +247,7 @@ static void syncTow(){
     }
     for(int i=0;i<3;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
     V wrist=(t.man.body[4]+t.man.body[6])*.5,prev=wrist;
-    handle.eulerAngles=xyz({0,-route.angle,0});
+    aim(handle,wrist-route.right*.255,wrist+route.right*.255);
     handle.position=xyz(wrist+route.world({0,-.034,-.055}));handle.hidden=t.fall>0||t.phase==Tow::Spill;
     prev=wrist=wrist+route.world({0,-.034,-.055});
     for(int i=0;i<10;i++){
@@ -211,8 +264,15 @@ static void syncTow(){
     eye.y=3.2+t.board.y*.35;
     V focus=subject-right*(t.lateral()*.18)-back*4.7;
     focus.y=.56+subject.y*.25;
-    chase.position=xyz(eye);chase.camera.fieldOfView=51;
+    bool pov=helmet&&!replay&&(t.phase==Tow::Ready||t.phase==Tow::Ride);
+    if(pov){
+        eye=subject+route.world({0,.465,-.235});
+        focus=eye-back*5.+V{0,-1.03+std::clamp(t.velocity.y*.13,-.65,.48),0};
+    }
+    chase.camera.zNear=pov?.205:.5;
+    chase.position=xyz(eye);chase.camera.fieldOfView=pov?73:51;
     [chase lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    if(pov)chase.simdOrientation=simd_mul(chase.simdOrientation,simd_quaternion(float(t.bank),F3{0,0,1}));
     roadLight.position=xyz(subject+V{-12,12,-7});skyline.position=chase.position;
     [SCNTransaction commit];
 }
@@ -235,14 +295,16 @@ static void drawTow(){
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
     disc(1210,marker,14,blackInk);disc(1210,marker,10,redInk);
-    headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.));
+    if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.));
     if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
+    if(!replay)prompt(helmet?@"chase cam":@"ride cam",padUI?@"LT":@"C",515);
+    if(t.station>61&&t.station<76)type(@"ramp on right",640,156,27,paper,.5);
     if(t.phase==Tow::Ready)type(@"jump at the gold lines",640,161,28,paper,.5);
     for(double start:{Route::first,Route::second})if(t.station>start-13&&t.station<start+Route::arc){
         cut(496,146,288,48,blackInk);
         type(start==Route::first?@"RIGHT   →":@"←   LEFT",640,150,31,0xffdc48,.5);
     }
-    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16){
+    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&!(d==hurdles[1]&&t.station<76)&&!((t.launched||Route::ramp(t.board)>0)&&d==hurdles[1])){
         cut(535,161,210,56,redInk);
         type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;
     }

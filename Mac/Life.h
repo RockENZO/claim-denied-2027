@@ -1,6 +1,7 @@
 #include "../Unreal/Source/Claims/Career.h"
 static Career life;
 static District district;
+static bool jobs=false;
 static bool resumeDuel=false,town=false,confirmBuy=false,saveEnabled=false;
 static double blackout=0;
 static NSString *notice=nil;
@@ -12,7 +13,7 @@ static NSString *wallet(){
     return [NSString stringWithFormat:@"%@    $%lld    /    injury %d%%",talent(),life.cash,life.injury];
 }
 static NSDictionary *record(){
-    return @{@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),
+    return @{@"completed":@(life.completed),@"paid":@(life.paid),@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),
              @"cast":@(life.cast),@"takes":@(life.takes),@"car":@(life.car),@"villa":@(life.home)};
 }
 static void saveLife(){
@@ -25,6 +26,8 @@ static void wardrobe(){
         [NSString stringWithFormat:@"#pragma body\nfloat3 col=_surface.diffuse.rgb; float tee=smoothstep(.0,.005,col.b-col.r); _surface.diffuse.rgb=mix(col,col.g*float3(%@),tee);",tints[life.cast%4]]}:nil;
 }
 static void loadLife(NSDictionary *d){
+    life.completed=[d[@"completed"] intValue]&((1<<Career::JobCount)-1);
+    life.paid=[d[@"paid"] intValue]&life.completed;
     life.cash=std::max(0LL,[d[@"cash"] longLongValue]);
     life.injury=std::clamp([d[@"injury"] intValue],0,100);
     life.lease=std::clamp([d[@"lease"] intValue],0,6);
@@ -32,8 +35,8 @@ static void loadLife(NSDictionary *d){
     life.takes=[d[@"takes"] intValue];life.car=[d[@"car"] boolValue];life.home=[d[@"villa"] boolValue];
     wardrobe();
 }
-static void payout(int money,double speed,int contacts){
-    life.settle(money,speed,contacts);
+static void payout(int money,double speed,int contacts,int job=-1){
+    life.settle(money,speed,contacts,job);
     saveLife();
     blackout=0;
 }
@@ -41,6 +44,7 @@ static void careerBar(){
     cut(28,23,1225,51,blackInk);
     type(wallet(),51,31,24);
     type([NSString stringWithFormat:@"hospital   $%d",life.cost()],644,31,24,life.grounded()?0xff7373:paper);
+    if(life.ready())type([NSString stringWithFormat:@"sponsor   +$%d   /   collect in district",life.ready()],1215,116,23,0xffcf5a,1);
     prompt(life.grounded()?@"treatment required":@"district",padUI?@"LB":@"TAB",31,1221);
 }
 static void drawBlackout(){

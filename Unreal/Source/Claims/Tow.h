@@ -11,7 +11,8 @@ struct Tow {
     double time=0,fall=0,tension=0,damage=0;
     int cleared=0,nearMiss=0,passed=0;
     bool released=false;
-    double station=0,cameraAngle=0;
+    double station=0,cameraAngle=0,compression=0,springSpeed=0,bank=0;
+    bool launched=false;
     double towStation()const{return 8+11.5*time;}
     double lateral()const{Route r(station);return dot(board-r.p,r.right);}
     double sideways()const{return dot(velocity,Route(station).right);}
@@ -24,7 +25,7 @@ struct Tow {
         Route lane(car.start);
         return lane.p+lane.right*car.x-lane.forward*(time*car.speed);
     }
-    double deckPitch()const{return velocity.y*.042;}
+    double deckPitch()const{return Route::ramp(board)>0&&board.y<=Route::height(board)+.002?std::atan(Route::rampSlope):velocity.y*.042;}
     double deckYaw()const{return -sideways()*.052+fall*1.5;}
     V deckPoint(V local)const{
         double angle=deckYaw();
@@ -34,13 +35,13 @@ struct Tow {
     void poseRider(){
         man.phase=Game::Fall;
         constexpr V riding[]={{0,.92,.05},{0,1.27,-.13},{0,1.53,-.23},
-            {-.23,1.12,-.34},{-.10,1.07,-.60},{.23,1.12,-.34},{.10,1.07,-.60},
+            {-.23,1.12,-.34},{-.205,1.07,-.60},{.23,1.12,-.34},{.205,1.07,-.60},
             {-.18,.58,-.28},{-.09,.26,-.29},{.18,.58,.05},{.09,.26,.30}};
         for(int i=0;i<11;i++){
             man.body[i]=riding[i];
             man.body[i].x+=riding[i].y*sideways()*.038;
             double tuck=std::clamp(board.y-Route::height(board),0.,1.);
-            if(i<7)man.body[i].y-=tuck*.19;
+            if(i<7)man.body[i].y-=tuck*.19+compression;
             if(i==7||i==9){man.body[i].z-=tuck*.133;man.body[i].y-=tuck*.068;}
             man.body[i]=board+Route(station).world(man.body[i]);
             if(i==8||i==10)man.body[i]=deckPoint(riding[i]);
@@ -100,13 +101,29 @@ struct Tow {
         velocity.z+=force.z*dt;
         velocity.y-=gravity*dt;
         double prior=station;
+        double previousRamp=Route::ramp(board);
+        bool supported=board.y<=previousRamp+.002&&previousRamp>0;
+        bank+=(std::clamp(-steer*.09+(tractor.angle-r.angle)*.21,-.19,.19)-bank)*dt*6;
         board=board+velocity*dt;
         station=Route::project(board);
         // A tight cut can rotate the local tangent faster than a chase camera should pan.
         double desired=Route(station+2.6).angle;
         cameraAngle+=std::clamp((desired-cameraAngle)*dt*10,-1.85*dt,1.85*dt);
         double ground=Route::height(board);
-        if(board.y<ground){board.y=ground;velocity.y=0;}
+        double ramp=Route::ramp(board);
+        // Vertical take-off speed comes from the incline and speed along the ramp.
+        if(supported&&station>=Route::rampEnd)launched=true;
+        if(ramp>0&&board.y<ramp-.12){spill(false);return;}
+        if(supported&&ramp>0){
+            velocity.x-=gravity*Route::rampSlope/(1+Route::rampSlope*Route::rampSlope)*dt;
+        }
+        if(board.y<=ground+.00001){
+            if(velocity.y< -1.5)springSpeed=std::min(4.,-velocity.y*.65);
+            board.y=ground;
+            velocity.y=ramp>0?velocity.x*Route::rampSlope:0;
+        }
+        springSpeed+=(-165*compression-19*springSpeed)*dt;
+        compression=std::clamp(compression+springSpeed*dt,0.,.18);
         deck=board;poseRider();
         if(Route::roadOffset(board)>10.7||std::abs(lateral())>10.5||towStation()-station>17){spill(false);return;}
         for(double d:planters)if(std::abs(station-d)<2.3&&std::abs(std::abs(lateral())-7.7)<2.25&&board.y<1.16){

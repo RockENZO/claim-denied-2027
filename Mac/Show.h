@@ -78,7 +78,8 @@ static void drawHill(){
     if(h.state==Canyon::Done&&!replay){
         bill(h.win()?@"claim approved":@"claim denied",h.sling?@"Air freight. No signature required.":@"Mountain rescue charged by the bounce.",
             @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*38))],@[@"combo bonus",cash(h.bonus)],
-              @[h.sling?@"ring bonus":@"finish bonus",cash(h.style)]],
+              @[h.sling?@"ring bonus":@"finish bonus",cash(h.style)],
+              @[h.sling?@"damaged freight":@"gold gates",cash(h.extra())]],
             cash(h.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
         type([NSString stringWithFormat:@"best    $%d",hillHigh],1144,183,23,paper,1);
         if(h.peakPart>=0){
@@ -93,14 +94,19 @@ static void drawHill(){
     objective(672,FirstAid,[NSString stringWithFormat:@"%d hits",h.hits]);
     objective(868,Chain,[NSString stringWithFormat:@"best %d×",h.best]);
     objective(1105,Money,cash(h.score()));
+    if(h.state==Canyon::Flying){
+        type(h.sling?[NSString stringWithFormat:@"%d parcels",h.parcels]:[NSString stringWithFormat:@"%d / 3 gold gates",h.gates],42,113,21);
+        if(h.time-h.extraAt<1.1)
+            type([NSString stringWithFormat:@"%@   +$%d",h.sling?@"return to sender":@"gold gate",h.lastExtra],640,162,29,0xffde72,.5);
+    }
     if(h.sling&&h.state!=Canyon::Flying){
         headshot(-9,496,235,h.power*6);
-        type([NSString stringWithFormat:@"hit 2 rings    /    %.0f°",h.angle],637,493,26,paper,.5);
+        type([NSString stringWithFormat:@"2 rings, then smash the mail    /    %.0f°",h.angle],637,493,26,paper,.5);
         meter(358,537,558,h.power,true);
         prompt(@"aim",padUI?@"LS":@"↑ ↓",600);
         prompt(h.state==Canyon::Charging?@"release to fly":@"hold for power",padUI?@"A":@"SPACE",644);
     }else if(h.state==Canyon::Ready){
-        type(@"reach the flags in 30 seconds",640,520,31,paper,.5);
+        type(@"finish in 30s   /   gold gates pay $1800",640,520,31,paper,.5);
         prompt(@"tilt",padUI?@"LS":@"A D",600);
         prompt(@"jump",padUI?@"A":@"SPACE",644);
     }else{
@@ -149,6 +155,16 @@ static void drawRoof(const Game &g){
     }
     type(match.enabled?[NSString stringWithFormat:@"%@  %d – %d  ed",talent(),match.playerWins,match.rivalWins]:talent(),1234,32,30,paper,1);
     type(cash(g.score()),1234,74,25,paper,1);
+    if(!replay&&g.phase==Game::Drive&&g.time<.56){
+        double scale=std::clamp(1.-g.time*6,0.,1.);
+        rotatePrint(640,198,-4);
+        type(@"ROLL IT!",0,-39,72+scale*30,paper,.5,@"Impact");
+        [NSGraphicsContext restoreGraphicsState];
+    }
+    if(match.enabled){
+        const auto &other=opponent();
+        type([NSString stringWithFormat:@"ed    %d / 5",other.hits],1234,115,21,paper,1);
+    }
     if(g.phase==Game::Ready){
         type(@"jump off and smash five boxes",640,525,32,paper,.5);
         prompt(@"events",padUI?@"B":@"ESC",600);

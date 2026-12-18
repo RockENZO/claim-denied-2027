@@ -125,7 +125,27 @@ static void syncTown(){
     townSun.position=xyz(p+V{-12,12,-7});panorama.position=xyz(eye);
     [SCNTransaction commit];
 }
+static void jobBoard(){
+    static NSArray *shows=@[@"Rooftop checkout",@"Rooftop duel",@"Downhill deductible",@"Air mail",@"Rush hour"];
+    static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Finish through at least 1 gold gate",
+                            @"Hit 2 rings and smash 2 parcels",@"Finish with all 3 jumps"];
+    overlay(0,0,1280,720,blackInk,.78);
+    cut(83,68,602,90,paper);type(@"SPONSOR BOARD",114,72,68,blackInk,0,@"Impact",false);
+    type(wallet(),1175,105,24,paper,1);
+    type(@"One fee per performer. Hospital bills not included.",102,180,23);
+    for(int i=0;i<Career::JobCount;i++){
+        int y=243+66*i;bool done=life.completed&(1<<i),paid=life.paid&(1<<i);
+        cut(88,y,1100,57,done&&!paid?0x236046:blackInk);
+        type(shows[i],112,y+12,24);
+        type(tasks[i],423,y+13,22);
+        type(paid?@"PAID":[NSString stringWithFormat:@"%@    $%d",done?@"READY":@"OPEN",Career::fees[i]],1159,y+13,22,done?lime:paper,1);
+    }
+    if(life.ready())prompt([NSString stringWithFormat:@"collect $%d",life.ready()],padUI?@"A":@"SPACE",611,1174);
+    else type(life.paid==31?@"Every sponsor paid. Try living.":@"No outstanding payments.",1174,613,23,paper,1);
+    prompt(@"back",padUI?@"B":@"ESC",611,254);
+}
 static void drawTown(){
+    if(jobs){jobBoard();return;}
     cut(25,22,1230,67,blackInk);type(wallet(),52,38,26);
     NSString *housing=life.home?@"villa":life.lease?[NSString stringWithFormat:@"rent  %d takes",life.lease]:@"no lease";
     type([NSString stringWithFormat:@"%@    /    %@    /    care $%d",life.car?@"sedan":@"on foot",housing,life.cost()],1224,39,24,paper,1);
@@ -147,11 +167,18 @@ static void drawTown(){
         }
     }
     if(notice)type(notice,638,326,26,paper,.5);
+    if(!confirmBuy)prompt(life.ready()?[NSString stringWithFormat:@"sponsor +$%d",life.ready()]:@"sponsor board",padUI?@"Y":@"P",495);
     if(!confirmBuy&&life.car)prompt(district.driving?@"walk":@"call sedan",padUI?@"X":@"R",541);
     if(!confirmBuy)prompt(district.driving?@"drive":@"walk",padUI?@"LS":@"WASD",587);
     prompt(confirmBuy?@"cancel":resumeDuel?@"duel":@"events",padUI?@"B":@"ESC",633);
 }
 static void townAction(int k){
+    if(jobs){
+        if(k==53||k==35||k==48)jobs=false;
+        if((k==49||k==36)&&life.collect())saveLife();
+        return;
+    }
+    if(k==35&&!confirmBuy){jobs=true;district.speed=0;return;}
     if(k==53||k==48){
         if(confirmBuy){confirmBuy=false;syncTown();return;}
         town=false;menu=true;return;
