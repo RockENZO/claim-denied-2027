@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `0837caf`（UX-02）和 `e24f14e`（AIR-03、VO-01）。看 [Booth.jpg](Booth.jpg)。收据 I / RT，街区 Tab / LB。左侧按本局最强身体撞击显示模拟 X 光，右侧账单，合起还原。不要用车速猜伤处。Mac/Receipt.h 与 XRay.h 共用一条动画时间线。
+- 最新实现 `0a4848e`（Claude，AIR-04）。看 [Block.jpg](Block.jpg)。行人通用代码（姿势、骨骼互撞、动量交换）在 Unreal/Source/Claims/People.h，Kerb 和 Yard 共用；滑板关仍用原来的 Tow::collide，数值未变。弹射关的行人、狗、花、秋千、篮筐都是 Yard 的成员，随回放逐拍复制，不要放到渲染端。Yard::yield() 每拍一次，处理会让开的东西；contacts() 每次求解处理硬物。posts[] 的 notice 减 reaction 是行人可用的躲闪时间，调大后就几乎撞不到人。solids 只能往末尾加。撞人每人扣 $120。向日葵和网用 YardScene.h 的 Painted 画成单个网格。flattenedClone 合并后的背景不受车库小灯影响，车库亮度靠材质 selfIllumination。`--air neighbour|bather|mechanic|courier|worker|dog|flowers|swing|hoop` 可重现。
+- 较早实现 `0837caf`（UX-02）和 `e24f14e`（AIR-03、VO-01）。看 [Booth.jpg](Booth.jpg)。收据 I / RT，街区 Tab / LB。左侧按本局最强身体撞击显示模拟 X 光，右侧账单，合起还原。不要用车速猜伤处。Mac/Receipt.h 与 XRay.h 共用一条动画时间线。
 - Mac/Booth.h 管理离线两人配音。Ryan 主持开拍、事故与双车胜利，Aiden 负责医院、经济、暂停和换角。避免恢复系统朗读。只在实时事件触发，不在绘制或回放里发声。Mac/FinalTake.h 按 bankrupt() 区分普通欠费与救活，forcedRestart 仅控制自动继续。暂停 Return / Menu，暂停中 M / X 切换评论音量。
 
 - 较早实现 `285cbdd`（Claude，TOW-02）。路边物件与行人的布局和物理在 Unreal/Source/Claims/Kerb.h，画面在 Mac/KerbScene.h，Tow 通过 stepKerb()、rideThrough()、strikeProps() 调用。所有状态必须留在 Tow 内，回放按拍复制整个对象。goal(0) 是骷髅，规则是我们暂定的。改 sites[] 或 beats[] 后先跑 Tests/tow.cpp，22、99、163 米处有花坛，物件别放在它们旁边。`--street kerb` 重现撞桶，`--street folk` 重现撞人。
@@ -21,7 +22,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 AIR-04。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 TOW-03。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
