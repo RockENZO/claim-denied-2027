@@ -105,7 +105,7 @@ static void drawHill(){
     const auto& h=runNow();
     if(h.state==Canyon::Done&&!replay){
         bill(h.win()?@"claim approved":@"claim denied",h.sling?@"Air freight. No signature required.":@"Mountain rescue charged by the bounce.",
-            @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*38))],@[@"combo bonus",cash(h.bonus)],
+            @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*Canyon::abrasionFee))],@[@"combo bonus",cash(h.bonus)],
               @[h.sling?@"ring bonus":@"finish bonus",cash(h.style)],
               @[h.sling?@"damaged freight":@"gold gates",cash(h.extra())]],
             cash(h.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
@@ -174,9 +174,9 @@ static void drawRoof(const Game &g){
         }else{
             bill(g.won()?@"claim approved":@"claim denied",
                 !g.manual?@"The cart did the stunt. We paid the cart.":g.won()?@"The boxes have filed a joint complaint.":@"Cardboard wins this round.",
-                @[@[[NSString stringWithFormat:@"boxes    × %d",g.hits],cash(500*g.hits)],
-                  @[[NSString stringWithFormat:@"impact    %.1f m/s",g.impact],cash(int(g.impact*45))],
-                  @[@"bail out bonus",cash(g.manual&&g.hits?750:0)]],
+                @[@[[NSString stringWithFormat:@"boxes    × %d",g.hits],cash(Game::boxFee*g.hits)],
+                  @[[NSString stringWithFormat:@"impact    %.1f m/s",g.impact],cash(int(g.impact*Game::impactFee))],
+                  @[@"bail out bonus",cash(g.manual&&g.hits?Game::bailFee:0)]],
                 cash(g.score()),padUI?@"X   retry     Y   replay     B   events":@"R   retry     P   replay     ESC   events");
         }
         if(!match.enabled)type([NSString stringWithFormat:@"best    $%d",best],1144,183,23,paper,1);

@@ -237,7 +237,7 @@ static void panel(double x,double y,double w,double h,int c){
     if(life.unconscious()){
         if(blackout>=2.4&&(k==49||k==36)){
             int previousCast=life.cast;life.wake();menu=true;saveLife();wardrobe();blackout=0;[self enterTown];
-            notice=life.cast==previousCast?@"Emergency treatment paid. Same face, shorter receipt.":[NSString stringWithFormat:@"%@ wakes up. New face on the payroll.",talent()];
+            notice=life.cast==previousCast?@"Resuscitation paid. Same face, shorter receipt.":[NSString stringWithFormat:@"%@ wakes up. New face on the payroll.",talent()];
         }
         return;
     }
@@ -378,7 +378,7 @@ static void panel(double x,double y,double w,double h,int c){
                 carTape.push_back(matchCars);
                 if(matchCars.phase==Bumper::Done){
                     if(matchCars.fell()){
-                        life.roofFall(matchCars.score(),arc4random_uniform(100));saveLife();blackout=0;
+                        life.roofFall(matchCars.score(),arc4random_uniform(100),arc4random_uniform(100));saveLife();blackout=0;
                     }else payout(matchCars.score(),std::max(matchCars.peak,matchCars.rider.impact),0);
                     break;
                 }
@@ -399,7 +399,8 @@ static void panel(double x,double y,double w,double h,int c){
                     tow.step(horizontal());streetTape.push_back(tow);
                     if(prior!=tow.cleared)[[NSSound soundNamed:@"Pop"] play];
                     if(tow.phase==Tow::Done){
-                        payout(tow.score(),tow.damage,0,tow.won()&&tow.cleared==3?Career::Commute:-1);
+                        // A clean finish still leaves road rash, so the tow is never a risk-free fee.
+                        payout(tow.score(),tow.damage,tow.won()?11:0,tow.won()&&tow.cleared==3?Career::Commute:-1);
                         streetBest=std::max(streetBest,tow.score());
                         if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
@@ -637,9 +638,13 @@ int main(int argc,char**argv){@autoreleasepool{
         auto balance=life.cash;tap(g.buttonY);assert(replay);
         for(int j=0;j<220;j++)[view simulate:2*dt];
         assert(!replay&&life.cash==balance);
-        life=Career{};life.cash=6200;life.roofFall(0,0);auto stored=record();
-        life=Career{};loadLife(stored);assert(life.coma);blackout=3;tap(g.buttonA);
-        assert(town&&life.cast==0&&!life.injury&&life.cash==200);
+        life=Career{};life.cash=15200;life.roofFall(0,0,0);auto stored=record();
+        life=Career{};loadLife(stored);assert(life.coma&&life.cost()==15000);blackout=3;tap(g.buttonA);
+        assert(town&&life.cast==0&&!life.injury&&life.cash==200&&life.rescues==1);
+        life=Career{};life.cash=900000;life.hype=400;life.roofFall(0,0,99);stored=record();
+        life=Career{};loadLife(stored);assert(life.coma&&!life.rescueOk&&life.forcedRestart);
+        double fans=life.hype;blackout=3;tap(g.buttonA);
+        assert(town&&life.cast==1&&!life.cash&&std::abs(life.hype-fans*.15)<1e-9);
         tap(g.buttonB);[view selectEvent:22];
         life=Career{};life.car=true;matchCars.phase=Bumper::Driving;
         matchCars.cars[0].p.x=Bumper::edge+.1;
@@ -707,16 +712,17 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         tap(profile.buttonB);
         life=Career{};
-        payout(78000,10,46);payout(78000,12,42);
+        payout(78000,30,46);payout(78000,30,42);
         tap(profile.buttonA);assert(town&&life.grounded());
         tap(profile.buttonA);shot(@"hospital");tap(profile.buttonB);assert(life.injury);
         tap(profile.buttonA);tap(profile.buttonA);assert(!life.injury);
+        auto healed=life.cash;
         for(int i=1;i<4;i++){
             [profile.leftThumbstick setValueForXAxis:0 yAxis:1];[view poll:profile];
             [view simulate:(Career::blocks[i]-district.distance)/4+.00001];
             [profile.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:profile];
             assert(district.nearby()==i);
-            if(i==3)life.cash+=60000;
+            if(i==3)life.cash+=120000;
             tap(profile.buttonA);shot(places[i]);tap(profile.buttonA);
             if(i==1){tap(profile.buttonX);assert(district.driving);[profile.leftThumbstick setValueForXAxis:0 yAxis:1];[view poll:profile];
                 [view simulate:1.75];assert(district.distance>60);
@@ -724,10 +730,10 @@ int main(int argc,char**argv){@autoreleasepool{
             if(i==2)assert(life.lease==6);
         }
         auto saved=record();life=Career{};loadLife(saved);
-        assert(life.car&&life.home&&life.cash==29200);
+        assert(life.car&&life.home&&life.cash==healed+120000-18000-2800-Career::prices[Career::Villa]&&life.hype==[saved[@"hype"] doubleValue]);
         tap(profile.buttonB);assert(menu);
         tap(profile.leftShoulder);assert(town);tap(profile.buttonB);
-        life.cash=0;payout(40,17,3);blackout=3;
+        life.cash=0;life.hype=0;payout(40,17,3);blackout=3;
         assert(life.unconscious());shot(@"blackout");tap(profile.buttonA);
         assert(town&&!life.cash&&!life.car&&!life.home&&life.cast==1);shot(@"awake");
         selection=1;tap(profile.buttonB);tap(profile.buttonA);assert(outdoors&&!town);
@@ -771,7 +777,7 @@ int main(int argc,char**argv){@autoreleasepool{
             double curve=sin(2*Route(tow.station).angle)*(tow.station<78?.5:-.5);
             if(kicker&&tow.station>60&&tow.station<87)curve+=.51;
             tow.step(cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
-            if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,0);
+            if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,11);
             if(video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||i==1920){
                 streetBest=tow.won()?tow.score():0;syncTow();
                 [SCNTransaction flush];if(!video||!i)(void)view.snapshot;

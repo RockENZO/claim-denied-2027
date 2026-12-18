@@ -18,13 +18,30 @@ struct Career {
         int total=ready();cash+=total;paid=completed;return total;
     }
     enum Place { Hospital, Dealer, Flats, Villa };
-    static constexpr int prices[]={0,18000,2800,160000};
+    static constexpr int prices[]={0,18000,2800,220000};
     static constexpr double blocks[]={14,50,86,122};
     static constexpr int critical=80;
     int64_t cash=0;
-    int injury=0,lease=0,cast=0,takes=0;
-    bool car=false,home=false,coma=false,forcedRestart=false;
-    int cost()const{return injury*60;}
+    int injury=0,lease=0,cast=0,takes=0,rescues=0;
+    double hype=0;
+    bool car=false,home=false,coma=false,forcedRestart=false,rescueOk=true;
+    // Treatment rises faster than injury, so stacking takes without care costs more.
+    static int treatment(int points){return points*20+points*points*3/10;}
+    // Popularity turns into a fee multiplier and a standing sponsor stipend.
+    static double multiplier(double fans){return 1+.8*std::log2(1+fans/150);}
+    static int stipend(double fans){
+        return fans>=1400?6000:fans>=700?2500:fans>=350?1000:fans>=150?300:0;
+    }
+    int64_t assets()const{return (car?prices[Dealer]:0)+(home?prices[Villa]:0);}
+    int64_t worth()const{return cash+assets();}
+    // A resuscitation can sell the car and villa at 70% of their price.
+    int64_t funds()const{return cash+assets()*7/10;}
+    int rescue()const{
+        int64_t bill=std::max<int64_t>(15000,worth()*12/100);
+        return int(bill*std::min(3.,std::pow(1.5,rescues)));
+    }
+    int cost()const{return coma?rescue():treatment(injury);}
+    bool bankrupt()const{return coma?!rescueOk||funds()<cost():cash<cost();}
     bool unconscious()const{return coma||cash<cost();}
     bool grounded()const{return injury>=critical;}
     int price(Place p)const{return p==Hospital?cost():prices[p];}
@@ -33,7 +50,7 @@ struct Career {
     }
     bool buy(Place p){
         // Keep enough for existing injuries. Only a new stunt can bankrupt a player.
-        if(owned(p)||cash<price(p)+(p==Hospital?0:cost()))return false;
+        if(coma||owned(p)||cash<price(p)+(p==Hospital?0:cost()))return false;
         cash-=price(p);
         if(p==Hospital)injury=0;
         if(p==Dealer)car=true;
@@ -41,32 +58,46 @@ struct Career {
         if(p==Villa){home=true;lease=0;}
         return true;
     }
-    void settle(int payout,double speed,int contacts,int job=-1){
-        if(unconscious()||grounded())return;
-        int damage=speed>0?std::clamp(int(std::round(speed*1.25))+std::min(contacts,48),1,75):0;
+    static int damage(double speed,int contacts){
+        if(speed<=0&&contacts<=0)return 0;
+        return std::clamp(int(std::round(std::max(0.,speed)*1.4+3*std::sqrt(std::max(0,contacts)))),1,75);
+    }
+    int settle(int payout,double speed,int contacts,int job=-1){
+        if(unconscious()||grounded())return 0;
+        int hurt=damage(speed,contacts);
         int recovery=home?12:lease?6:0;
-        injury=std::clamp(injury+damage-recovery,0,100);
+        injury=std::clamp(injury+hurt-recovery,0,100);
         if(lease)--lease;
-        cash+=std::max(0,payout);
+        int earned=int(std::round(std::max(0,payout)*multiplier(hype)))+stipend(hype);
+        cash+=earned;
+        hype=hype*.9+std::pow(hurt,1.5)/3.5+(job>=0?10:0)+std::min(4.,worth()/250000.);
         ++takes;
         if(job>=0&&job<JobCount)completed|=1<<job;
+        return earned;
     }
-    static constexpr unsigned comaPercent=85;
-    void roofFall(int award,unsigned roll){
+    static constexpr unsigned comaPercent=85,rescuePercent=85;
+    // Both rolls happen at the fall so a reload or replay cannot change the outcome.
+    void roofFall(int award,unsigned roll,unsigned rescueRoll=0){
         if(unconscious()||grounded())return;
         settle(award,0,0);
+        hype+=150;
         coma=roll<comaPercent;
+        rescueOk=rescueRoll<rescuePercent;
         injury=coma?100:std::min(100,injury+critical);
-        forcedRestart=cash<cost();
+        forcedRestart=bankrupt();
     }
     void wake(){
         if(!unconscious())return;
-        if(coma&&cash>=cost()){
-            cash-=cost();injury=0;coma=false;return;
+        if(coma&&!bankrupt()){
+            int bill=cost();
+            if(cash<bill&&car){car=false;cash+=prices[Dealer]*7/10;}
+            if(cash<bill&&home){home=false;lease=0;cash+=prices[Villa]*7/10;}
+            cash-=bill;injury=0;coma=false;++rescues;return;
         }
         int next=cast+1;
+        double legacy=hype*.15;
         *this=Career{};
-        cast=next;
+        cast=next;hype=legacy;
     }
 };
 struct District {
