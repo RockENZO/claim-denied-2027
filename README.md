@@ -24,13 +24,17 @@
 | Rooftop checkout | 推购物车，主动弃车撞箱。单人或三回合电脑对决 | 1 或 2 |
 | Downhill deductible | 左右倾斜，30 秒内滚过 124 米终点旗。路线决定撞击和连击 | 3 |
 | Air mail | 上下调角度，按住蓄力再松手，空中左右修正，穿过至少两个环 | 4 |
-| Rush hour | 汽车牵引滑板。避开车流，在黄色标线处跳过路障，滑完 180 米 | 5 |
+| Rush hour | 汽车牵引滑板。穿过两个十字路口，先右转再左转，在黄线处起跳，滑完 180 米 | 5 |
 
 [五种玩法实机对照，左为改动前，右为改动后](Realism.jpg)。上下依次为单人推车、电脑对决、下山、弹弓和滑板。各行使用相同的模拟步数，接触与蓄力变化会改变人物落点。
 
 ![牵引滑板](RushHour.jpg)
 
-滑板赛每米 10 分，每次越障加 600 分，擦身而过加 400 分，完赛再加 2,000 分。绳索松弛时不提供牵引力。主动松绳可提前结束，保留已得积分。
+### Rush hour · 街口选线
+
+第一处右弯从 43 米开始，第二处左弯从约 110 米开始。拖车会先入弯。用 A / D 或左摇杆相对道路方向压弯，出弯后回正。绳子有松紧，跟车过晚会被甩向外侧车流。也可以提前走内线，从人行道和草地切回街面。草地阻力更大，直道两侧的树池会绊倒滑手。
+
+[查看路口与两种选线](Turns.jpg)。进度按滑板在赛道中心线上的投影累计，三个路障位于 29、87 和 151 米。滑板赛每米 10 分，每次越障加 600 分，擦身而过加 400 分，完赛再加 2,000 分。绳索松弛时不提供牵引力。主动松绳可提前结束，保留已得积分。
 
 ![下山连击](Downhill.jpg)
 
@@ -79,6 +83,10 @@ app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --portrait
 "$app" --events
 "$app" --street
+"$app" --street cut
+mkdir -p .build/tow-reel
+"$app" --street cut video
+ffmpeg -framerate 24 -i .build/tow-reel/%04d.jpg -frames:v 385 -an -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart RushHour-Turns.mp4
 mkdir -p .build/descent
 "$app" --hill-take
 ```

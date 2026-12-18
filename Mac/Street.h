@@ -4,7 +4,7 @@ static Tow tow;
 static std::vector<Tow> streetTape;
 static int streetBest;
 static SCNScene *avenue;
-static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[7],*cable[10],*gates[3],*roadLight,*skyline;
+static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[3],*roadLight,*skyline;
 static const Tow& currentTow(){return replay?streetTape[cursor]:tow;}
 static SCNNode *sedan(SCNNode *parent,int paint){
     auto car=node(parent,nil,{},0);
@@ -43,13 +43,43 @@ static void makeStreet(){
     avenue.fogColor=rgb(0xa3b1c4);avenue.fogStartDistance=28;avenue.fogEndDistance=116;
     roadLight=[keyLight clone];[stage addChildNode:roadLight];
     auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=720;fill.light.color=rgb(0xcddcf0);
-    auto road=node(stage,[SCNPlane planeWithWidth:10 height:252],{0,0,-106},white);
-    road.eulerAngles=xyz({-M_PI_2,0,0});auto asphalt=[SCNMaterial material];
-    repeatMap(asphalt.diffuse,surface(@"asphalt_02_diff_1k"),1.7,43);
-    repeatMap(asphalt.normal,surface(@"asphalt_02_nor_gl_1k"),1.7,43);
-    SCNMatrix4 asphaltUV=SCNMatrix4Rotate(SCNMatrix4MakeScale(1.7,43,1),.39,0,0,1);
-    asphalt.diffuse.contentsTransform=asphaltUV;asphalt.normal.contentsTransform=asphaltUV;
-    asphalt.normal.intensity=.54;road.geometry.firstMaterial=asphalt;
+    auto sidewalks=node(stage,nil,{},0);
+    auto asphalt=skin(@"asphalt_02_diff_1k",@"asphalt_02_nor_gl_1k");
+    repeatMap(asphalt.diffuse,surface(@"asphalt_02_diff_1k"),34,36);
+    repeatMap(asphalt.normal,surface(@"asphalt_02_nor_gl_1k"),34,36);
+    auto road=node(stage,[SCNPlane planeWithWidth:200 height:212],{36,0,-58},white);
+    road.eulerAngles=xyz({-M_PI_2,0,0});road.geometry.firstMaterial=asphalt;
+    auto markings=[&](V origin,double yaw,double length){
+        auto stripe=node(sidewalks,nil,origin,0);stripe.eulerAngles=xyz({0,yaw,0});
+        for(double sign:{-1.,1.}){
+            box(stripe,{4.85*sign,.008,-length*.5},{.1,.01,length},white);
+            for(double u=2;u<length-1;u+=4)
+                box(stripe,{1.62*sign,.008,-u},{.09,.01,2.25},0xffdf90);
+        }
+    };
+    for(double x:{0.,Route::east}){
+        markings({x,0,43},0,90);
+        markings({x,0,-61},0,100);
+        for(double sign:{-1.,1.})for(int k=-5;k<=5;k++){
+            box(sidewalks,{x+k*.85,.01,-54+sign*6.4},{.46,.01,2.18},0xe2dfd3);
+            box(sidewalks,{x+sign*6.4,.01,-54+k*.85},{2.18,.01,.46},0xe2dfd3);
+        }
+    }
+    markings({-63,0,-54},-M_PI_2,56);
+    markings({7,0,-54},-M_PI_2,58);
+    markings({79,0,-54},-M_PI_2,56);
+    // Four-way junctions. Pavement and turf use the same offsets as the wheel model.
+    for(auto span:{V{-64,0,-5},V{5,0,67},V{77,0,136}})for(int side:{-1,1}){
+        double w=span.z-span.x,x=span.x+w/2,z=-54+side*48.;
+        auto lot=box(sidewalks,{x,.054,z},{w,.108,86},white,.05);
+        lot.geometry.firstMaterial=cement(w/3,28,0xd5d2c8);
+        auto lawn=box(sidewalks,{x,.06,z+side*1.25},{w-5,.12,83.5},white);
+        lawn.geometry.firstMaterial=cement(w/4,20,0x829d46);
+        for(int k=1;k<43;k++){
+            for(double edge:{span.x+1.25,span.z-1.25})
+                box(sidewalks,{edge,.111,-54+side*(5.+2*k)},{2.47,.004,.018},0x716e66);
+        }
+    }
     auto tree=[SCNNode node];
     prop(tree,@"Tree0",skin(@"tree_small_02_branch_diff_1k"));
     prop(tree,@"Tree1",skin(@"tree_small_02_leaves_diff_1k",nil,@"tree_small_02_opacity"));
@@ -63,17 +93,12 @@ static void makeStreet(){
         glazing[k]=[panes copy];
         glazing[k].diffuse.contents=rgb(tint[k]);glazing[k].metalness.contents=@(.26+.13*k);
     }
-    auto sidewalks=node(stage,nil,{},0);
-    for(double s:{-1.,1.}){
-        auto pavement=box(sidewalks,{9.99*s,.06,-106},{10,.12,252},0x918d84);
-        pavement.geometry.firstMaterial=cement(3,79,0xe2d9d0);
-        box(sidewalks,{5.05*s,.088,-106},{.2,.14,252},0x999896);
-        for(int i=0;i<122;i++)box(sidewalks,{s*6.25,.123,12.-2*i},{2.2,.004,.014},0x454341);
-        box(sidewalks,{s*4.85,.008,-106},{.10,.01,252},white);
-        for(int j=0;j<54;j++)box(sidewalks,{1.62*s,.008,8.-4*j},{.09,.01,2.25},0xffdf90);
-        for(int j=0;j<13;j++){
-            double z=4.-18*j,top=8.+(j*7+(s>0?3:0))%18;
-            auto facade=node(stage,nil,{s*7.4,0,z},0);
+    auto block=[&](V origin,double yaw,int count){
+        auto row=node(stage,nil,origin,0);row.eulerAngles=xyz({0,yaw,0});
+        auto batch=node(stage,nil,{},0);
+        for(double s:{-1.,1.})for(int j=0;j<count;j++){
+            double z=-18.*j,top=5.+(j*7+(s>0?3:0))%11;
+            auto facade=node(batch,nil,{},0);
             auto wall=box(facade,{s*4,top*.5,0},{8,top,16},white);
             static NSImage *brick=surface(@"Brick");
             repeatMap(wall.geometry.firstMaterial.diffuse,brick,5,top/3);
@@ -93,23 +118,41 @@ static void makeStreet(){
                 }
             }
             box(facade,{0,2.75,0},{1.7,.32,11.5},j%2?0x327573:0x913c2c);
-            [stage addChildNode:facade.flattenedClone];[facade removeFromParentNode];
-            pipe3(sidewalks,{s*5.38,0,z},{s*5.38,5.6,z},.07,0x4e5457);
-            pipe3(sidewalks,{s*5.38,5.6,z},{s*4,5.6,z},.06,0x4e5457);
-            box(sidewalks,{s*4,5.56,z},{.9,.15,.29},white,.05);
-            SCNNode *sapling=[tree clone];[stage addChildNode:sapling];
-            sapling.position=xyz({s*6.18,.11,z-6});
+            facade.position=[row convertPosition:xyz({s*12.6,0,z}) toNode:batch];
+            facade.eulerAngles=xyz({0,yaw,0});
+            pipe3(row,{s*10.95,0,z},{s*10.95,5.6,z},.07,0x4e5457);
+            pipe3(row,{s*10.95,5.6,z},{s*8,5.6,z},.06,0x4e5457);
+            box(row,{s*8,5.56,z},{.9,.15,.29},white,.05);
+            auto sapling=[tree clone];[row addChildNode:sapling];
+            sapling.position=xyz({s*11.44,.11,z-6});
             sapling.eulerAngles=xyz({0,j*2.39+s,0});
-            double h=1.12+.19*sin(j*7+s);
+            double h=1.23+.29*sin(j*7+s);
             sapling.scale=xyz({h,h,h});
         }
+        [stage addChildNode:batch.flattenedClone];[batch removeFromParentNode];
+    };
+    for(double x:{0.,72.}){
+        block({x,0,27},0,4);block({x,0,-81},0,4);
     }
-    for(int i=0;i<20;i++)for(int j=0;j<2;j++)box(sidewalks,{-4.75+.5*i,.012,-180.+j*.5},{.50,.02,.5},(i+j)%2?white:dark);
+    block({27,0,-54},-M_PI_2,2);
+    block({-27,0,-54},M_PI_2,2);
+    block({99,0,-54},-M_PI_2,2);
+    for(double d:planters)for(double side:{-1.,1.}){
+        V p=planterCenter(d,side);
+        box(sidewalks,p,{4,1.04,4},0xc7beb0,.07);
+        box(sidewalks,p+V{0,.46,0},{4.06,.14,4.06},0xe3d4bd);
+        box(sidewalks,p+V{0,.54,0},{3.72,.03,3.72},0x433124);
+        auto sapling=[tree clone];[stage addChildNode:sapling];sapling.position=xyz(p+V{0,.55,0});
+        sapling.scale=xyz({.86,.86,.86});
+    }
+    Route end(Tow::finish);
+    for(int i=0;i<20;i++)for(int j=0;j<2;j++)
+        box(sidewalks,end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
     [stage addChildNode:sidewalks.flattenedClone];[sidewalks removeFromParentNode];
     tug=sedan(stage,0xb6321b);
-    for(int i=0;i<7;i++){
+    for(int i=0;i<trafficCount;i++){
         cars[i]=sedan(stage,i%3?0x2d697b:0xe2e1d2);
-        if(traffic[i].speed)cars[i].eulerAngles=xyz({0,M_PI,0});
+        cars[i].eulerAngles=xyz({0,(traffic[i].speed?M_PI:0)-Route(traffic[i].start).angle,0});
     }
     boardNode=node(stage,nil,{},0);
     box(boardNode,{0,.105,0},{.27,.065,.96},0x232428,.03);
@@ -123,26 +166,37 @@ static void makeStreet(){
         gates[i]=node(stage,nil,{},0);
         box(gates[i],{0,.26,0},{3.6,.52,.38},0xb92a1e,.045);
         for(int j=-5;j<=5;j++)box(gates[i],{j*.31,.26,.2},{.14,.48,.02},white).eulerAngles=xyz({0,0,-.32});
-        for(double s:{-1.,1.})box(stage,{1.7*s,.013,-hurdles[i]+5.5},{.12,.01,3.5},0xffbc30);
+        Route at(hurdles[i]);
+        gates[i].eulerAngles=xyz({0,-at.angle,0});
+        for(double s:{-1.,1.})box(stage,at.p+at.world({1.7*s,.013,5.5}),{.12,.01,3.5},0xffbc30).eulerAngles=xyz({0,-at.angle,0});
     }
 }
 static void syncTow(){
     const auto &t=currentTow();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
-    animateRunner(t.man,skater,fabric);
-    tug.position=xyz(t.hitch+V{0,-.78,-2.07});
-    boardNode.position=xyz(t.deck);boardNode.simdOrientation=simd_mul(
+    Route route(t.station),tractor(t.towStation());
+    Game local=t.man;
+    for(auto &part:local.body){
+        V v=part-t.board;part={dot(v,route.right),v.y,-dot(v,route.forward)};
+    }
+    skater.position=xyz(t.board);skater.eulerAngles=xyz({0,-route.angle,0});
+    animateRunner(local,skater,fabric);
+    tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.07}));
+    tug.eulerAngles=xyz({0,-tractor.angle,0});
+    boardNode.position=xyz(t.deck);
+    boardNode.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),simd_mul(
         simd_quaternion(float(t.deckPitch()),F3{1,0,0}),
-        simd_quaternion(float(t.deckYaw()),F3{0,1,0}));
-    for(int i=0;i<7;i++)cars[i].position=xyz(t.vehicle(i));
-    for(int i=-1;i<7;i++){
+        simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
+    for(int i=0;i<trafficCount;i++)cars[i].position=xyz(t.vehicle(i));
+    for(int i=-1;i<trafficCount;i++){
         SCNNode *car=i<0?tug:cars[i];
         for(SCNNode *child in car.childNodes)if([child.name isEqualToString:@"wheel"])
             child.eulerAngles=xyz({-t.time*(i<0?11.5:traffic[i].speed)/.30,0,0});
     }
-    for(int i=0;i<3;i++)gates[i].position=xyz({0,-.56*std::clamp((t.hitch.z+hurdles[i]+1.5)/1.35,0.,1.),-hurdles[i]});
+    for(int i=0;i<3;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
     V wrist=(t.man.body[4]+t.man.body[6])*.5,prev=wrist;
-    handle.position=xyz(wrist+V{0,-.034,-.055});handle.hidden=t.fall>0||t.phase==Tow::Spill;
-    prev=wrist=wrist+V{0,-.034,-.055};
+    handle.eulerAngles=xyz({0,-route.angle,0});
+    handle.position=xyz(wrist+route.world({0,-.034,-.055}));handle.hidden=t.fall>0||t.phase==Tow::Spill;
+    prev=wrist=wrist+route.world({0,-.034,-.055});
     for(int i=0;i<10;i++){
         double u=(i+1)*.1;
         V next=wrist+(t.hitch-wrist)*u;
@@ -151,9 +205,14 @@ static void syncTow(){
         cable[i].hidden=t.fall>0||t.phase==Tow::Spill;prev=next;
     }
     V subject=t.man.body[0];
-    V eye={subject.x*.67+(replay?2.7:.72),2.6+t.board.y*.4,subject.z+5.05};
-    chase.position=xyz(eye);chase.camera.fieldOfView=47;
-    [chase lookAt:xyz({subject.x*.82,.61+subject.y*.24,subject.z-4.3}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    V right={cos(t.cameraAngle),0,sin(t.cameraAngle)};
+    V back={-sin(t.cameraAngle),0,cos(t.cameraAngle)};
+    V eye=subject+right*((replay?2.5:.5)-t.lateral()*.24)+back*5.6;
+    eye.y=3.2+t.board.y*.35;
+    V focus=subject-right*(t.lateral()*.18)-back*4.7;
+    focus.y=.56+subject.y*.25;
+    chase.position=xyz(eye);chase.camera.fieldOfView=51;
+    [chase lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     roadLight.position=xyz(subject+V{-12,12,-7});skyline.position=chase.position;
     [SCNTransaction commit];
 }
@@ -176,9 +235,13 @@ static void drawTow(){
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
     disc(1210,marker,14,blackInk);disc(1210,marker,10,redInk);
-    headshot(-15,494,243,t.fall>0?-11:std::clamp(t.velocity.x*2.,-7.,7.));
+    headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.));
     if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
     if(t.phase==Tow::Ready)type(@"jump at the gold lines",640,161,28,paper,.5);
+    for(double start:{Route::first,Route::second})if(t.station>start-13&&t.station<start+Route::arc){
+        cut(496,146,288,48,blackInk);
+        type(start==Route::first?@"RIGHT   →":@"←   LEFT",640,150,31,0xffdc48,.5);
+    }
     for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16){
         cut(535,161,210,56,redInk);
         type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;

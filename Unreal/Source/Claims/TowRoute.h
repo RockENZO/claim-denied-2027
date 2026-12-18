@@ -1,0 +1,49 @@
+#pragma once
+#include "Stunt.h"
+namespace Roof {
+// Station is arc length along the tow line. Tangent points north at the start.
+struct Route {
+    static constexpr double quarter=1.5707963267948966, radius=11;
+    static constexpr double first=43, arc=radius*quarter, second=first+arc+50;
+    static constexpr double north=54, east=72;
+    V p,forward,right;
+    double angle;
+    explicit Route(double s){
+        angle=0;
+        if(s<first)p={0,0,-s};
+        else if(s<first+arc){
+            angle=(s-first)/radius;
+            p={radius*(1-std::cos(angle)),0,-first-radius*std::sin(angle)};
+        }else if(s<second){
+            angle=quarter;p={radius+s-first-arc,0,-north};
+        }else if(s<second+arc){
+            angle=quarter-(s-second)/radius;
+            p={east-radius+radius*std::cos(angle),0,-north-radius+radius*std::sin(angle)};
+        }else p={east,0,-north-radius-(s-second-arc)};
+        forward={std::sin(angle),0,-std::cos(angle)};
+        right={std::cos(angle),0,std::sin(angle)};
+    }
+    V world(V v)const{return right*v.x+V{0,v.y,0}-forward*v.z;}
+    static double project(V b){
+        if(b.z>=-first&&b.x<radius)return -b.z;
+        if(b.x<radius)return first+radius*std::atan2(-b.z-first,radius-b.x);
+        if(b.x<east-radius)return first+arc+b.x-radius;
+        if(b.z<=-north-radius)return second+arc-b.z-north-radius;
+        return second+radius*std::atan2(b.x-east+radius,b.z+north+radius);
+    }
+    static double roadOffset(V b){
+        return std::min({std::abs(b.x),std::abs(b.x-east),std::abs(b.z+north)});
+    }
+    static double height(V b){return std::clamp((roadOffset(b)-5.)*.24,0.,.12);}
+};
+struct Traffic { double x,start,speed; };
+constexpr Traffic traffic[]={{-3,34,4},{3,26,0},{-3,108,4},{3,95,0},{-3,202,5},{3,153,0},{-3,265,5},
+    // These cars cross the upcoming junction ahead of the tow vehicle.
+    {3,Route::first+Route::arc+20,10.5},{0,Route::second+Route::arc+67,9}};
+constexpr int trafficCount=sizeof(traffic)/sizeof(traffic[0]);
+constexpr double planters[]={22,99,163};
+inline V planterCenter(double station,double side){
+    Route r(station);return r.p+r.right*(side*7.7)+V{0,.64,0};
+}
+constexpr double hurdles[]={29,87,151};
+}

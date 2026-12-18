@@ -549,23 +549,33 @@ int main(int argc,char**argv){@autoreleasepool{
         hill.launch();for(int i=0;i<111;i++)hill.step(0,0);
         syncHill();still(@"Airmail");
         [view selectEvent:23];tow.jump();
-        for(int i=0;i<180;i++)tow.step(0);
+        for(int i=0;i<510;i++){
+            if(tow.distance()>=hurdles[0]-5.2&&tow.distance()<hurdles[0])tow.jump();
+            tow.step(tow.station>30?1:0);
+        }
         syncTow();still(@"RushHour");
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
         [view selectEvent:23];streetBest=0;
-        for(int i=0;i<=1920;i++){
+        bool cut=argc>2&&!strcmp(argv[2],"cut");
+        bool video=argc>3&&!strcmp(argv[3],"video");
+        for(int i=0;i<=1920;i++)@autoreleasepool {
             if(i==1)tow.jump();
             for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
-            tow.step(0);
-            if(i==0||i==180||i==330||i==371||i==880||i==1920){
+            // Demonstration driver only. Live steering comes from the controller.
+            double curve=sin(2*Route(tow.station).angle)*(tow.station<78?.5:-.5);
+            tow.step(cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
+            if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,0);
+            if(video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==880||i==1090||i==1210||i==1300||i==1600||i==1920){
                 streetBest=tow.won()?tow.score():0;syncTow();
-                [SCNTransaction flush];(void)view.snapshot;
+                [SCNTransaction flush];if(!video||!i)(void)view.snapshot;
                 NSImage *pic=view.snapshot;
                 [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
-                [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/street%d.jpg",i] atomically:YES];
+                NSString *file=video?[NSString stringWithFormat:@".build/tow-reel/%04d.jpg",i/5]:
+                    [NSString stringWithFormat:@".build/%@%d.jpg",cut?@"cut":@"street",i];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:file atomically:YES])return 1;
             }
         }
         return tow.won()?0:1;
