@@ -158,25 +158,33 @@ static void syncTow(){
     [SCNTransaction commit];
 }
 static void drawTow(){
-    auto &t=currentTow();
-    title([NSString stringWithFormat:@"%03d / 180 m",int(t.distance())],40,34,27,white);
-    title(replay?@"replay   ½×":@"rush hour",561,35,27,white);
-    title([NSString stringWithFormat:@"$ %05d",t.score()],1060,34,27,white);
-    if(t.phase==Tow::Done){
-        inkRect(55,166,525,364,0x101319,.87);
-        title(t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",85,190,44,white);
-        title(t.won()?@"Your commute is no longer reimbursable.":@"The board made it. HR has questions.",86,258,21,0xffce64);
-        title([NSString stringWithFormat:@"jumps   %d        close calls   %d",t.cleared,t.nearMiss],86,321,23,white);
-        title([NSString stringWithFormat:@"total   $%d      best   $%d",t.score(),streetBest],86,376,25,white);
-        title(padUI?@"A   retry      Y   replay      B   events":@"space   retry     P   replay     esc   events",86,460,21,white);
-        return;
+    const auto &t=currentTow();
+    if(t.phase==Tow::Done&&!replay){
+        bill(t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
+            t.won()?@"Your commute is no longer reimbursable.":@"The board made it. HR has questions.",
+            @[@[@"mileage",cash(int(t.distance()*10))],@[[NSString stringWithFormat:@"jumps   × %d",t.cleared],cash(t.cleared*600)],
+              @[[NSString stringWithFormat:@"close calls   × %d",t.nearMiss],cash(t.nearMiss*400)],@[@"finish bonus",cash(t.won()?2000:0)]],
+            cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
+        type([NSString stringWithFormat:@"best    $%d",streetBest],1144,183,23,paper,1);
+        headshot(114,288,280,t.won()?0:-8);return;
     }
-    if(t.phase==Tow::Spill){title(t.released?@"rope released":@"wipeout",75,616,33,white);return;}
-    if(t.phase==Tow::Ready)title(@"finish the 180 m tow   /   jump at the gold lines",309,126,26,white);
+    clockBug(t.time,@"rush hour");
+    objective(440,Finish,[NSString stringWithFormat:@"%d / 180 m",int(t.distance())],t.won());
+    objective(642,Jump,[NSString stringWithFormat:@"%d / 3 jumps",t.cleared],t.cleared==3);
+    objective(851,Chain,[NSString stringWithFormat:@"%d close calls",t.nearMiss]);
+    objective(1105,Money,cash(t.score()));
+    panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
+    double marker=502-304*t.distance()/Tow::finish;
+    disc(1210,marker,14,blackInk);disc(1210,marker,10,redInk);
+    headshot(-15,494,243,t.fall>0?-11:std::clamp(t.velocity.x*2.,-7.,7.));
+    if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
+    if(t.phase==Tow::Ready)type(@"jump at the gold lines",640,161,28,paper,.5);
     for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16){
-        title(d-t.distance()<8.6?@"JUMP!":@"get ready",572,159,35,0xffcc42);break;
+        cut(535,161,210,56,redInk);
+        type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;
     }
-    title(@"rope tension",42,606,19,white);
-    panel(43,642,197,9,dark);panel(43,642,197*t.tension/38,9,0xffcc42);
-    title(padUI?@"LS   steer     A   start / jump     RB   let go":@"A D   steer     space   start / jump     E   let go",710,624,21,white);
+    type(@"rope tension",226,617,20);meter(226,652,178,t.tension/38);
+    prompt(@"steer",padUI?@"LS":@"A D",559);
+    prompt(@"let go",padUI?@"RB":@"E",601);
+    prompt(t.phase==Tow::Ready?@"start":@"jump",padUI?@"A":@"SPACE",643);
 }

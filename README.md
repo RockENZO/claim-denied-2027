@@ -2,6 +2,10 @@
 
 ![选集](Events.jpg)
 
+[界面改版对照，左旧右新](Broadcast.jpg) · [下山撞击反馈](Downhill.jpg) · [赛后账单](Settlement.jpg)
+
+选关支持方向键和手柄。比赛左上角显示时间，下山为倒计时，其余项目为计时。滑板赛右侧红点表示已完成的路程。下山和弹弓的 X 光片以红色标记本次受击区域，局部放大图和倍率随碰撞更新。角色反应窗使用游戏内模型的静态特写，随转向、失衡或蓄力调整角度。
+
 ## 四个项目，五种玩法
 
 | 项目 | 玩法 | 键盘直达 |
@@ -59,6 +63,8 @@ open "Claim Denied 2027 - Rooftop.app"
 ```sh
 app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --pad-test
+"$app" --covers
+"$app" --portrait
 "$app" --events
 "$app" --street
 mkdir -p .build/descent

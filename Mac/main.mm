@@ -123,10 +123,7 @@ static void syncScene(const Game &g){
 static void panel(double x,double y,double w,double h,int c){
     [rgb(c) setFill];NSRectFill(NSMakeRect(x,y,w,h));
 }
-static void title(NSString *s,double x,double y,double size,int c){
-    NSShadow *shadow=[NSShadow new];shadow.shadowColor=NSColor.blackColor;shadow.shadowOffset=NSMakeSize(1,-2);shadow.shadowBlurRadius=3;
-    [s drawAtPoint:NSMakePoint(x,y) withAttributes:@{NSFontAttributeName:[NSFont systemFontOfSize:size weight:NSFontWeightSemibold],NSForegroundColorAttributeName:rgb(c),NSShadowAttributeName:shadow}];
-}
+#include "Broadcast.h"
 #include "Show.h"
 #include "Street.h"
 @implementation HUD
@@ -137,48 +134,7 @@ static void title(NSString *s,double x,double y,double size,int c){
     if(menu){showMenu();return;}
     if(street){drawTow();return;}
     if(outdoors){drawHill();return;}
-    const Game &g=replay?tape[cursor]:game;
-    if(replay||!match.done(g)){
-        if(match.enabled)title([NSString stringWithFormat:@"max   %d   –   %d   ed",match.playerWins,match.rivalWins],48,32,24,0xffffff);
-        title(replay?@"replay    ½×":[NSString stringWithFormat:@"round  %d",match.round],578,29,30,0xffffff);
-        for(int i=0;i<5;i++){
-            panel(580+i*25,75,20,16,0x25252a);
-            panel(582+i*25,77,16,12,g.hits>i?0xd81538:0x878789);
-        }
-        title(@"max  bell",1105,35,28,0xffffff);
-        if(g.phase==Game::Ready){
-            title(match.enabled?@"duel    /    jump & hit 5 to qualify":@"smash 5 boxes after jumping off",41,635,24,0xffffff);
-            title(padUI?@"B   events       X   reset":match.enabled?@"solo   [1]      esc   events":@"duel   [2]      esc   events",42,672,20,0xffffff);
-            title(padUI?@"push    [A]":@"push    [space]",1030,636,25,0xffffff);
-        }else if(g.phase==Game::Drive){
-            title(padUI?@"steer   [LS]    brake   [LT]":@"steer   [a / d]    brake   [s]",899,591,22,0xffffff);
-            title(padUI?@"bail out    [A]":@"bail out    [space]",992,630,25,g.cart.z< -21.5?0xffe992:0xffffff);
-        }else if(!replay&&g.phase==Game::Result){
-            title(@"waiting for ed",965,630,25,0xffffff);
-        }else if(g.impact>.65){
-            if(g.hits)title([NSString stringWithFormat:@"%d ×",g.hits],1108,596,45,0xffffff);
-            title(g.worst==2?@"head impact":g.worst>=7?@"leg impact":@"body impact",999,652,23,0xffffff);
-        }
-    }else{
-        if(match.enabled){
-            [[NSColor colorWithWhite:0 alpha:.64]setFill];NSRectFill(NSMakeRect(34,167,475,305));
-            int diff=match.playerWins-match.rivalWins;
-            NSString *heading=match.round==3?(diff>0?@"max wins":diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round  %d  /  3",match.round];
-            title(heading,59,185,36,white);
-            title([NSString stringWithFormat:@"max   %d   –   %d   ed",match.playerWins,match.rivalWins],59,240,27,white);
-            title([NSString stringWithFormat:@"max    %d boxes      $%d",g.hits,Duel::points(g)],59,292,21,white);
-            title([NSString stringWithFormat:@"ed       %d boxes      $%d",match.rival.hits,Duel::points(match.rival)],59,328,21,white);
-            title(padUI?@"A   continue     Y   replay     B   events":match.round==3?@"new match  [space]      replay  [p]":@"next round  [space]      replay  [p]",59,416,21,white);
-            return;
-        }
-        bool win=g.won();
-        [[NSColor colorWithWhite:0 alpha:.53]setFill];NSRectFill(NSMakeRect(34,167,464,300));
-        title(win?@"claim approved":@"claim denied",63,186,36,white);
-        title(!g.manual?@"The cart did the stunt. We paid the cart.":win?(g.worst==2?@"We got the shot. You got the invoice.":@"The boxes have filed a joint complaint."):@"Cardboard wins this round.",64,245,18,white);
-        title([NSString stringWithFormat:@"BOXES    %d       IMPACT    %.1f m/s",g.hits,g.impact],64,299,18,white);
-        title([NSString stringWithFormat:@"total     $ %d",g.score()],64,336,31,white);
-        title(padUI?@"X   RETRY     Y   REPLAY     B   EVENTS":@"R   RETRY     P   REPLAY     ESC   EVENTS",64,419,19,white);
-    }
+    drawRoof(replay?tape[cursor]:game);
 }
 @end
 @interface Play:SCNView
@@ -380,6 +336,24 @@ int main(int argc,char**argv){@autoreleasepool{
     makeWorld(view);syncScene(game);
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
+    if(argc>1&&strcmp(argv[1],"--portrait")==0){
+        auto studio=[SCNScene scene];auto stage=studio.rootNode;
+        studio.background.contents=NSColor.clearColor;
+        auto subject=node(stage,nil,{},0);
+        Game poseGame;poseGame.phase=Game::Fall;
+        poseGame.body[1]={0,1.32,1.26};
+        animateRunner(poseGame,subject,fabric);
+        auto light=node(stage,nil,{-1,3,0},0);light.light=[SCNLight light];
+        light.light.type=SCNLightTypeDirectional;light.light.intensity=1050;
+        [light lookAt:xyz({0,1.5,1.26})];
+        auto bounce=node(stage,nil,{},0);bounce.light=[SCNLight light];bounce.light.type=SCNLightTypeAmbient;bounce.light.intensity=650;
+        auto lens=node(stage,nil,{-.13,1.53,.34},0);lens.camera=[SCNCamera camera];lens.camera.zNear=.03;lens.camera.fieldOfView=32;
+        [lens lookAt:xyz({0,1.49,1.26})];
+        auto r=[SCNRenderer rendererWithDevice:nil options:nil];r.scene=studio;r.pointOfView=lens;
+        auto shot=[r snapshotAtTime:0 withSize:CGSizeMake(400,400) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+        auto bitmap=[NSBitmapImageRep imageRepWithData:shot.TIFFRepresentation];
+        return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:@".build/Max.png" atomically:YES]?0:1;
+    }
     if(argc>1&&strcmp(argv[1],"--pad-test")==0){
         printf("Connected physical controllers: %lu\n",(unsigned long)GCController.controllers.count);
         auto virtualPad=[GCController controllerWithExtendedGamepad];
@@ -430,6 +404,28 @@ int main(int argc,char**argv){@autoreleasepool{
         puts("Native GameController snapshot test passed");
         return 0;
     }
+    if(argc>1&&strcmp(argv[1],"--covers")==0){
+        auto still=[&](NSString *name){
+            [SCNTransaction flush];(void)view.snapshot;
+            auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+            NSData *jpeg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
+            if(![jpeg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
+        };
+        [view selectEvent:18];game.phase=Game::Drive;
+        for(int i=0;i<405;i++)match.step(game,0,false);
+        syncScene(game);still(@"Checkout");
+        [view selectEvent:20];hill.press();
+        for(int i=0;i<111;i++)hill.step(sin(-hill.time),0);
+        syncHill();still(@"Downhill");
+        [view selectEvent:21];hill.press();
+        for(int i=0;i<80;i++)hill.step(0,0);
+        hill.launch();for(int i=0;i<111;i++)hill.step(0,0);
+        syncHill();still(@"Airmail");
+        [view selectEvent:23];tow.jump();
+        for(int i=0;i<180;i++)tow.step(0);
+        syncTow();still(@"RushHour");
+        return 0;
+    }
     if(argc>1&&strcmp(argv[1],"--street")==0){
         [view selectEvent:23];streetBest=0;
         for(int i=0;i<=1920;i++){
@@ -471,6 +467,10 @@ int main(int argc,char**argv){@autoreleasepool{
             [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES];
         };
         grab(@"events");
+        for(int i=0;i<4;i++){
+            selection=i;padUI=i==3;grab([NSString stringWithFormat:@"menu%d",i]);
+        }
+        padUI=false;selection=1;
         for(int k:{20,21}){
             [view selectEvent:k];hillHigh=0;
             grab(k==20?@"hill":@"air");
