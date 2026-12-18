@@ -2,8 +2,8 @@
 
 ## 接手位置
 
-- 最新实现提交 `ab07e1d`（Claude，BODY-02）：Kit（Hiker）、Sam（Boxer）、Vic（Fisherman）都是独立的 Grab3D CC0 扫描，Max 保留原 Runner 扫描。眼线标定是用撞击闭眼帧扫描确定的。交接提交本身的哈希用 `git log -1` 查询。
-- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（CART-01）。BODY-03 记录了配件穿插和体型物理差异。
+- 最新实现提交 `dd0c524`（Claude，CAST-01）：第五位起的演员按（换角序号, 存档种子）自动生成，属性在 `Unreal/Source/Claims/Performer.h`，经 `Career::performer()` 取得。前四位保持手工设定，Max 是倍率 1 的基准。存档字段 `salt` 不能丢，否则会换人。交接提交本身的哈希用 `git log -1` 查询。
+- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（CART-01）。BODY-03 记录了身高外观、配件穿插和其余玩法的平衡接入。
 - 风险：背包、雨衣下摆、拳击短裤与推车、座椅、滑板的穿插没有逐帧检查。三套扫描的物理参数（质量、身高）仍然相同。实机 60 FPS 和实体 Xbox 手柄仍未验收。
 
 ## 双方共用的流程
