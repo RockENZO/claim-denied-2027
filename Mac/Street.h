@@ -36,6 +36,27 @@ static SCNNode *sedan(SCNNode *parent,int paint){
     }
     return car;
 }
+// Periodic dry patches with short strokes at street scale. One shared 4 m tile.
+static NSImage *vergeTexture(){
+    constexpr int n=512;
+    auto pixels=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:n pixelsHigh:n
+        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
+        bytesPerRow:4*n bitsPerPixel:32];
+    unsigned seed=99217;
+    auto noise=[&](){seed=seed*1664525u+1013904223u;return (seed>>16)/65535.;};
+    for(int x=0;x<n;x++){
+        double grain=0;
+        for(int y=0;y<n;y++){
+            double u=x*(2*M_PI/n),v=y*(2*M_PI/n);
+            double dry=.43+.09*sin(2*u+sin(v*3))+.06*cos(v*4-u)+.055*sin(12*u+7*v);
+            grain=.6*grain+48*(noise()-.5);
+            auto px=pixels.bitmapData+4*(y*n+x);
+            px[0]=85+74*dry+grain;px[1]=105+44*dry+grain;px[2]=54+37*dry+grain*.73;px[3]=255;
+        }
+    }
+    auto image=[[NSImage alloc]initWithSize:NSMakeSize(n,n)];[image addRepresentation:pixels];return image;
+}
+static SCNNode *deckShadow;
 static void makeStreet(){
     avenue=[SCNScene scene];auto stage=avenue.rootNode;
     chase=node(stage,nil,{},0);chase.camera=[SCNCamera camera];chase.camera.zFar=176;
@@ -43,8 +64,13 @@ static void makeStreet(){
     skyline=[sky clone];[stage addChildNode:skyline];
     avenue.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
     avenue.fogColor=rgb(0xa3b1c4);avenue.fogStartDistance=28;avenue.fogEndDistance=116;
-    roadLight=[keyLight clone];[stage addChildNode:roadLight];
-    auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=720;fill.light.color=rgb(0xcddcf0);
+    roadLight=[keyLight clone];
+    roadLight.light=[keyLight.light copy];
+    roadLight.light.orthographicScale=23;
+    roadLight.light.shadowBias=.55;
+    roadLight.light.shadowColor=[NSColor colorWithWhite:0 alpha:.76];
+    [stage addChildNode:roadLight];
+    auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=530;fill.light.color=rgb(0xcddcf0);
     auto sidewalks=node(stage,nil,{},0);
     auto asphalt=skin(@"asphalt_02_diff_1k",@"asphalt_02_nor_gl_1k");
     repeatMap(asphalt.diffuse,surface(@"asphalt_02_diff_1k"),34,36);
@@ -70,13 +96,22 @@ static void makeStreet(){
     markings({-63,0,-54},-M_PI_2,56);
     markings({7,0,-54},-M_PI_2,58);
     markings({79,0,-54},-M_PI_2,56);
+    auto turf=vergeTexture();
     // Four-way junctions. Pavement and turf use the same offsets as the wheel model.
     for(auto span:{V{-64,0,-5},V{5,0,67},V{77,0,136}})for(int side:{-1,1}){
         double w=span.z-span.x,x=span.x+w/2,z=-54+side*48.;
         auto lot=box(sidewalks,{x,.054,z},{w,.108,86},white,.05);
         lot.geometry.firstMaterial=cement(w/3,28,0xd5d2c8);
+        auto walk=node(sidewalks,[SCNPlane planeWithWidth:w height:86],{x,.109,z},white);
+        walk.eulerAngles=xyz({-M_PI_2,0,0});
+        walk.geometry.firstMaterial=cement(w/2.8,31,0xe1d9c9);
+        for(int j=1;j<w/2;j++)
+            box(sidewalks,{span.x+2*j,.111,-54+side*6.25},{.018,.004,2.47},0x716e66);
         auto lawn=box(sidewalks,{x,.06,z+side*1.25},{w-5,.12,83.5},white);
-        lawn.geometry.firstMaterial=cement(w/4,20,0x829d46);
+        repeatMap(lawn.geometry.firstMaterial.diffuse,turf,(w-5)/4,21);
+        auto grass=node(sidewalks,[SCNPlane planeWithWidth:w-5 height:83.5],{x,.122,z+side*1.25},white);
+        grass.eulerAngles=xyz({-M_PI_2,0,0});
+        repeatMap(grass.geometry.firstMaterial.diffuse,turf,(w-5)/4,21);
         for(int k=1;k<43;k++){
             for(double edge:{span.x+1.25,span.z-1.25})
                 box(sidewalks,{edge,.111,-54+side*(5.+2*k)},{2.47,.004,.018},0x716e66);
@@ -95,7 +130,24 @@ static void makeStreet(){
         glazing[k]=[panes copy];
         glazing[k].diffuse.contents=rgb(tint[k]);glazing[k].metalness.contents=@(.26+.13*k);
     }
+    // Local storefronts use the same lettering as the show's settlement slips.
+    NSArray *shops=@[@"DENT & SON   AUTO BODY",@"LAST CHANCE   PHARMACY",@"PAIN FREE   DENTAL",@"NO FAULT   INSURANCE"];
+    int paint[]={0x713931,0x25534d,0x33516a,0x863b2c};
+    SCNMaterial *signs[4];
+    for(int k=0;k<4;k++){
+        NSString *label=shops[k];int color=paint[k];
+        auto sign=[NSImage imageWithSize:NSMakeSize(768,96) flipped:YES drawingHandler:^BOOL(NSRect rect){
+            panel(0,0,768,96,color);
+            panel(0,5,768,3,0xd1bc92);panel(0,88,768,3,0xd1bc92);
+            type(label,384,11,57,0xf5eccf,.5,@"HelveticaNeue-CondensedBold",false,718);
+            return YES;
+        }];
+        signs[k]=[SCNMaterial material];signs[k].diffuse.contents=sign;
+        signs[k].diffuse.mipFilter=SCNFilterModeLinear;
+    }
+    int streetIndex=0;
     auto block=[&](V origin,double yaw,int count){
+        int streetID=streetIndex++;
         auto row=node(stage,nil,origin,0);row.eulerAngles=xyz({0,yaw,0});
         auto batch=node(stage,nil,{},0);
         for(double s:{-1.,1.})for(int j=0;j<count;j++){
@@ -119,7 +171,32 @@ static void makeStreet(){
                     box(facade,{-s*.09,y-1,bay},{.31,.10,2.06},0x87857c);
                 }
             }
-            box(facade,{0,2.75,0},{1.7,.32,11.5},j%2?0x327573:0x913c2c);
+            // Give exposed end walls depth at intersections and in the gaps between lots.
+            int shop=(streetID+j+(s>0?2:0))%4;
+            box(facade,{s*4,top,0},{8.32,.28,16.33},0xaaa396);
+            box(facade,{s*4,top+.65,2},{2.1,1.25,3.8},0x868580);
+            box(facade,{s*4,top+1.3,2},{2.18,.09,3.88},0x454a49);
+            for(double end:{-1.,1.}){
+                for(int floor=0;floor*3.2<top-2;floor++){
+                    double y=1.53+3.2*floor;
+                    for(int col=0;col<3;col++){
+                        double x=s*(1.43+2.54*col);
+                        box(facade,{x,y,end*8.03},{1.54,2.04,.12},0x403935);
+                        box(facade,{x,y,end*8.10},{1.36,1.83,.03},white).geometry.firstMaterial=glazing[(col+floor+shop)%4];
+                        box(facade,{x,y+.31,end*8.13},{1.4,.075,.045},0xa59a84);
+                        box(facade,{x,y-1,end*8.12},{1.78,.13,.32},0xc0b8a4);
+                    }
+                }
+                pipe3(facade,{s*.34,.1,end*8.14},{s*.34,top,end*8.14},.075,0x564e42);
+            }
+            // A recessed glass door, a shallow canopy and a folded fascia.
+            box(facade,{-s*.19,1.31,1.3},{.13,2.42,1.85},0x252620);
+            box(facade,{-s*.27,1.43,1.3},{.05,1.94,1.58},0x414f51);
+            box(facade,{-s*.31,1.23,1.3},{.045,2.25,.065},0xc0b696);
+            box(facade,{-s*.52,2.96,0},{1.12,.14,8.26},paint[shop]);
+            auto fascia=node(facade,[SCNPlane planeWithWidth:8.26 height:1.03],{-s*1.09,2.93,0},white);
+            fascia.eulerAngles=xyz({0,-s*M_PI_2,0});fascia.geometry.firstMaterial=signs[shop];
+            for(double zEdge:{-4.1,4.1})box(facade,{-s*.535,2.93,zEdge},{1.1,1.03,.06},paint[shop]);
             facade.position=[row convertPosition:xyz({s*12.6,0,z}) toNode:batch];
             facade.eulerAngles=xyz({0,yaw,0});
             pipe3(row,{s*10.95,0,z},{s*10.95,5.6,z},.07,0x4e5457);
@@ -139,6 +216,30 @@ static void makeStreet(){
     block({27,0,-54},-M_PI_2,2);
     block({-27,0,-54},M_PI_2,2);
     block({99,0,-54},-M_PI_2,2);
+    // Suspended junction lights leave the rideable pavement unobstructed.
+    for(double x:{0.,72.}){
+        auto junction=node(sidewalks,nil,{x,0,-54},0);
+        for(double side:{-1.,1.}){
+            V pole={side*11,0,side*11};
+            pipe3(junction,pole,pole+V{0,7.5,0},.105,0x606260);
+            V last=pole+V{0,7.38,0};
+            for(int i=1;i<=12;i++){
+                double t=i/12.;
+                V end=pole*(1-t)+V{0,6.35+1.03*(1-t)*(1-t),0};
+                pipe3(junction,last,end,.026,0x252725);last=end;
+            }
+            auto head=node(junction,nil,{side*1.8,5.76,side*1.8},0);
+            head.eulerAngles=xyz({0,side>0?0:-M_PI_2,0});
+            box(head,{0,0,0},{.53,1.37,.34},0xc2892d,.045);
+            box(head,{0,0,.175},{.46,1.30,.04},0x222424);
+            for(int k=0;k<3;k++){
+                double y=.414*(1-k);
+                auto lamp=pipe3(head,{0,y,.18},{0,y,.24},.159,0x272924);
+                if(k==(side>0?2:0))lamp.geometry.firstMaterial.emission.contents=rgb(k?0x22f3a1:0xff3823);
+                box(head,{0,y+.16,.28},{.33,.028,.2},0x242823);
+            }
+        }
+    }
     for(double d:planters)for(double side:{-1.,1.}){
         V p=planterCenter(d,side);
         box(sidewalks,p,{4,1.04,4},0xc7beb0,.07);
@@ -201,6 +302,12 @@ static void makeStreet(){
         cars[i]=sedan(stage,i%3?0x2d697b:0xe2e1d2);
         cars[i].eulerAngles=xyz({0,(traffic[i].speed?M_PI:0)-Route(traffic[i].start).angle,0});
     }
+    deckShadow=node(stage,nil,{},0);
+    for(int i=0;i<4;i++){
+        auto contact=oval(deckShadow,{0,.004*i,0},{.155+i*.056,.002,.48+i*.072},0x151117);
+        contact.castsShadow=NO;contact.opacity=.29-.053*i;
+        contact.geometry.firstMaterial.writesToDepthBuffer=NO;
+    }
     boardNode=node(stage,nil,{},0);
     box(boardNode,{0,.105,0},{.27,.065,.96},0x232428,.03);
     box(boardNode,{0,.079,0},{.26,.035,.94},0xda472c,.015);
@@ -247,6 +354,12 @@ static void syncTow(){
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr);
     tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.07}));
     tug.eulerAngles=xyz({0,-tractor.angle,0});
+    double groundY=Route::height(t.deck);
+    deckShadow.position=xyz({t.deck.x,groundY+.024,t.deck.z});
+    deckShadow.opacity=std::clamp(1.-(t.deck.y-groundY)*1.45,0.,1.);
+    deckShadow.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),simd_mul(
+        simd_quaternion(float(Route::ramp(t.deck)>0?atan(Route::rampSlope):0),F3{1,0,0}),
+        simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
     boardNode.position=xyz(t.deck);
     boardNode.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),simd_mul(
         simd_quaternion(float(t.deckPitch()),F3{1,0,0}),

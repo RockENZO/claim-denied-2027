@@ -24,19 +24,29 @@ static void film(int part,double x,double y,double side,double angle,double alph
     [NSGraphicsContext restoreGraphicsState];
 }
 static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
+#include "MenuMotion.h"
 static void showMenu(){
     static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour")];
     NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour"];
     NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Thread two rings. Postage paid.",@"Ride the tow for 180 m. Mind the traffic."];
     panel(0,0,1280,720,blackInk);
-    auto photo=[](NSImage *im,NSRect dst){
+    auto photo=[](NSImage *im,NSRect dst,double opacity=1){
         NSSize sz=im.size;
         bool roofCover=im==covers[0]&&dst.size.width>500;
         double w=sz.width*(roofCover?.81:.60),h=w*dst.size.height/dst.size.width;
         if(!roofCover&&h>sz.height*.66){h=sz.height*.66;w=h*dst.size.width/dst.size.height;}
-        [im drawInRect:dst fromRect:NSMakeRect((sz.width-w)*(roofCover?.34:dst.size.width>500?.13:.43),(sz.height-h)*(roofCover?.48:dst.size.width>500?.15:.40),w,h) operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        [im drawInRect:dst fromRect:NSMakeRect((sz.width-w)*(roofCover?.34:dst.size.width>500?.13:.43),(sz.height-h)*(roofCover?.48:dst.size.width>500?.15:.40),w,h) operation:NSCompositingOperationSourceOver fraction:opacity respectFlipped:YES hints:nil];
     };
-    photo(covers[selection],NSMakeRect(0,0,1280,720));
+    // Normalize source-over weights so quick reversals never flash black.
+    double sum=0;
+    for(int i=0;i<4;i++){
+        double w=motion.weight(i,selection);
+        if(w<=0)continue;
+        sum+=w;
+        double margin=22*(1-w);
+        photo(covers[i],NSMakeRect(-margin*.45,-margin*.5625,
+                                   1280+margin*2,720+margin*1.125),w/sum);
+    }
     overlay(0,0,1280,720,blackInk,.17);
     for(int y=0;y<720;y+=5)overlay(0,y,1280,1,blackInk,.09);
     rotatePrint(38,48,-3);
@@ -46,23 +56,41 @@ static void showMenu(){
     type(@"STUNT SHOW   /   VOL. 01",36,94,21,paper,0,@"HelveticaNeue-Bold",false);
     [NSGraphicsContext restoreGraphicsState];
     disc(1034,62,9,redInk);type([NSString stringWithFormat:@"REC    CAM  0%d",selection+1],1055,45,26,paper,0,@"Menlo-Bold");
-    rotatePrint(45,337,-1.5);
-    cut(0,0,496,80,blackInk);
-    type(names[selection],22,2,60,paper,0,@"Arial-Black",false,450);
-    cut(8,76,498,44,paper);
-    type(notes[selection],30,83,23,blackInk,0,@"HelveticaNeue-Bold",false,457);
-    [NSGraphicsContext restoreGraphicsState];
+    // Keep a single outgoing label even when three covers are blending.
+    int previous=(selection+1)%4;
+    for(int i=0;i<4;i++)if(i!=selection&&motion.from[i]>motion.from[previous])previous=i;
+    for(int i:{previous,selection}){
+        double current=motion.weight(selection,selection);
+        double w=i==selection?current:1-current;
+        if(w<=0)continue;
+        rotatePrint(45,337,-1.5);
+        // Keep the title and objective in separate tracks during the roll.
+        double shift=(1-w)*(i==selection?1:-1);
+        [NSGraphicsContext saveGraphicsState];
+        [NSBezierPath clipRect:NSMakeRect(-12,0,533,78)];
+        if(i==previous||current==1)cut(0,0,496,80,blackInk);
+        type(names[i],22,2+shift*78,60,paper,0,@"Arial-Black",false,450);
+        [NSGraphicsContext restoreGraphicsState];
+        [NSGraphicsContext saveGraphicsState];
+        [NSBezierPath clipRect:NSMakeRect(0,78,525,44)];
+        if(i==previous||current==1)cut(8,76,498,44,paper);
+        type(notes[i],30,83+shift*44,23,blackInk,0,@"HelveticaNeue-Bold",false,457);
+        [NSGraphicsContext restoreGraphicsState];
+        [NSGraphicsContext restoreGraphicsState];
+    }
     overlay(0,512,1280,208,blackInk,.91);
     for(int i=0;i<42;i++)panel(10+i*31,520,18,8,0xaca89e);
     for(int i=0;i<4;i++){
-        bool active=i==selection;
-        rotatePrint(41+i*303,active?497:540,active?-2:0);
-        panel(0,0,285,active?145:105,active?paper:0x605f5c);
-        photo(covers[i],NSMakeRect(4,4,277,active?137:97));
-        if(!active)overlay(4,4,277,97,blackInk,.43);
-        cut(0,2,54,34,active?redInk:blackInk);
+        double lift=motion.weight(i,selection),height=105+40*lift;
+        rotatePrint(41+i*303,540-43*lift,-2*lift);
+        overlay(3,6,285,height,blackInk,.55*lift);
+        panel(0,0,285,height,0x605f5c);
+        overlay(0,0,285,height,paper,lift);
+        photo(covers[i],NSMakeRect(4,4,277,height-8));
+        overlay(4,4,277,height-8,blackInk,.43*(1-lift));
+        cut(0,2,54,34,lift>.5?redInk:blackInk);
         type([NSString stringWithFormat:@"0%d",i+1],13,4,22);
-        type(names[i],12,active?102:68,23);
+        type(names[i],12,68+34*lift,23);
         [NSGraphicsContext restoreGraphicsState];
     }
     type(padUI?@"D-PAD    select":@"←  →    select",46,667,22);

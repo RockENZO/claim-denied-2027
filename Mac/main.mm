@@ -146,12 +146,25 @@ static void panel(double x,double y,double w,double h,int c){
 
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
     if(town){drawTown();return;}
-    if(menu)showMenu();
-    else{
+    if(!menu){
         if(street)drawTow();
         else if(outdoors)drawHill();
         else drawRoof(replay?tape[cursor]:game);
         if(!replay&&(street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game)))careerBar();
+    }
+    double visible=motion.enabled?motion.reveal:(menu?1:0);
+    if(visible>=1)showMenu();
+    else if(visible>0){
+        // Angled tape edge follows the same path when backing out mid-wipe.
+        double x=1600*MenuMotion::ease(visible)-146;
+        rotatePrint(x,0,9);
+        [NSBezierPath clipRect:NSMakeRect(-1640,-260,1640,1250)];
+        rotatePrint(0,0,-9);
+        auto origin=[NSAffineTransform transform];[origin translateXBy:-x yBy:0];[origin concat];
+        showMenu();
+        [NSGraphicsContext restoreGraphicsState];
+        panel(-17,-260,17,1250,paper);panel(-12,-260,12,1250,redInk);
+        [NSGraphicsContext restoreGraphicsState];
     }
     if(life.unconscious())drawBlackout();
 }
@@ -168,11 +181,16 @@ static void panel(double x,double y,double w,double h,int c){
     [self action:e.keyCode];
 }
 -(void)selectEvent:(int)key{
+    int nextCover=key==23?3:key>=20?key-19:0;
+    if(menu){
+        motion.cross(false);
+        if(selection!=nextCover)motion.turn(selection);
+    }
     replay=false;cursor=0;menu=false;
     tape.clear();rivalTape.clear();hillTape.clear();
     streetTape.clear();street=key==23;
     outdoors=key==20||key==21;
-    selection=street?3:outdoors?key-19:0;
+    selection=nextCover;
     if(street){
         if(!avenue)makeStreet();
         tow=Tow();self.scene=avenue;self.pointOfView=chase;
@@ -214,16 +232,17 @@ static void panel(double x,double y,double w,double h,int c){
         if(!town&&resumeDuel){
             menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);
         }
+        if(menu)motion.reveal=motion.enabled?0:1;
         return;
     }
     if(k==48){[self enterTown];return;}
 
-    if(k==53){menu=true;replay=false;return;}
+    if(k==53){if(!menu)motion.cross(true);menu=true;replay=false;return;}
     if(life.grounded()&&(k==49||k==36||k==15||(k>=18&&k<=21)||k==23)){[self enterTown];return;}
     if((k>=18&&k<=21)||k==23){[self selectEvent:k];return;}
     if(menu){
-        if(k==126||k==13||k==123||k==0)selection=(selection+3)%4;
-        if(k==125||k==1||k==124||k==2)selection=(selection+1)%4;
+        if(k==126||k==13||k==123||k==0){motion.turn(selection);selection=(selection+3)%4;}
+        if(k==125||k==1||k==124||k==2){motion.turn(selection);selection=(selection+1)%4;}
         if(k==49||k==36)[self selectEvent:selection==3?23:selection==0?18:selection+19];
         return;
     }
@@ -293,10 +312,11 @@ static void panel(double x,double y,double w,double h,int c){
 }
 -(void)tick:(NSTimer*)timer{
     static double last=CACurrentMediaTime(),acc=0;
-    double now=CACurrentMediaTime();acc+=std::min(.06,now-last);last=now;
+    double now=CACurrentMediaTime();double frameTime=std::min(.06,now-last);acc+=frameTime;last=now;
     if(!NSApp.isActive||!self.window.isKeyWindow){acc=0;return;}
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
+    if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     [self poll:profile];
     acc=[self simulate:acc];
 }
@@ -625,13 +645,26 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
-    if(argc>1&&strcmp(argv[1],"--events")==0){
+    if(argc>1&&(!strcmp(argv[1],"--events")||!strcmp(argv[1],"--motion"))){
         auto grab=[&](NSString *name){
             [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
             pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
             [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES];
         };
+        if(!strcmp(argv[1],"--motion")){
+            motion.enabled=true;
+            for(int frame=0;frame<150;frame++)@autoreleasepool{
+                if(frame==15||frame==39||frame==45||frame==70)[view action:124];
+                if(frame==55)[view action:123];
+                if(frame==90)[view action:49];
+                if(frame==125)[view action:53];
+                grab([NSString stringWithFormat:@"motion%03d",frame]);
+                motion.advance(1./30,menu);
+            }
+            assert(menu&&selection==0&&motion.reveal==1);
+            return 0;
+        }
         grab(@"events");
         for(int i=0;i<4;i++){
             selection=i;padUI=i==3;grab([NSString stringWithFormat:@"menu%d",i]);
@@ -689,6 +722,7 @@ int main(int argc,char**argv){@autoreleasepool{
     loadLife([NSUserDefaults.standardUserDefaults dictionaryForKey:@"district.v1"]);
     if(life.unconscious())blackout=3;
     [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:view];[app activateIgnoringOtherApps:YES];
+    motion.enabled=!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
     [NSTimer scheduledTimerWithTimeInterval:1./60 target:view selector:@selector(tick:) userInfo:nil repeats:YES];
     [app run];(void)delegate;return 0;
 }}

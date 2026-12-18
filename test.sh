@@ -12,3 +12,6 @@ clang++ -O2 -std=c++17 Tests/tow.cpp -o .build/tow
 .build/tow
 clang++ -O2 -std=c++17 Tests/career.cpp -o .build/career
 .build/career
+
+clang++ -O2 -std=c++17 Tests/motion.cpp -o .build/motion
+.build/motion
