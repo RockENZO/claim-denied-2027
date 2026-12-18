@@ -31,13 +31,14 @@ static void cut(double x,double y,double w,double h,int color){
 static void disc(double x,double y,double r,int c){
     [rgb(c)setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)]fill];
 }
-static void headshot(double x,double y,double w,double angle){
-    static NSImage *portraits[4];
-    if(!portraits[look]){
-        NSString *name=@[@"Max",@"Kit",@"Sam",@"Vic"][look];
-        portraits[look]=[[NSImage alloc]initWithContentsOfURL:[NSBundle.mainBundle URLForResource:name withExtension:@"png"]];
+static void headshot(double x,double y,double w,double angle,double stress=0){
+    static NSImage *portraits[4][3];
+    int state=stress>.74?2:stress>.26?1:0;
+    auto &portrait=portraits[look][state];
+    if(!portrait){
+        NSString *name=[@[@"Max",@"Kit",@"Sam",@"Vic"][look] stringByAppendingString:@[@"",@"Tense",@"Shock"][state]];
+        portrait=[[NSImage alloc]initWithContentsOfURL:[NSBundle.mainBundle URLForResource:name withExtension:@"png"]];
     }
-    auto portrait=portraits[look];
     rotatePrint(x+w*.5,y+w*.5,angle);
     [portrait drawInRect:NSMakeRect(-w*.5,-w*.5,w,w) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
     [NSGraphicsContext restoreGraphicsState];

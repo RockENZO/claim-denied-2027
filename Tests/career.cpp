@@ -3,6 +3,16 @@
 #include <cstdio>
 using namespace Roof;
 int main(){
+    int comas=0;
+    for(unsigned roll=0;roll<100;roll++){
+        Career x;x.cash=6000;x.car=true;x.roofFall(0,roll);comas+=x.coma;
+        assert(x.grounded()&&x.injury>=80);
+        if(x.coma){x.wake();assert(!x.cash&&!x.injury&&x.car&&x.cast==0);}
+        else {assert(!x.unconscious()&&x.buy(Career::Hospital)&&x.cash==1200);}
+        Career y;y.cash=100;y.home=true;y.roofFall(0,roll);y.wake();y.wake();
+        assert(!y.cash&&!y.home&&y.cast==1);
+    }
+    assert(comas==85);
     Career c;
     assert(!c.buy(Career::Dealer)&&!c.buy(Career::Hospital));
     c.settle(18500,10,4);

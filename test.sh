@@ -15,3 +15,6 @@ clang++ -O2 -std=c++17 Tests/career.cpp -o .build/career
 
 clang++ -O2 -std=c++17 Tests/motion.cpp -o .build/motion
 .build/motion
+
+clang++ -O2 -std=c++17 Tests/bumper.cpp -o .build/bumper
+.build/bumper

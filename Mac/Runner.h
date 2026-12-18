@@ -23,6 +23,20 @@ static void costume(SCNNode *target,int style){
         auto brim=node(hat,[SCNCylinder cylinderWithRadius:style==2?.114:.10 height:style==2?.035:.011],
             {.004,.708,.034+(style==2?0.:style==1?.102:-.102)},tint);
         brim.scale=xyz({.94,1,1.13});
+        if(style==2||style==3){
+            // Frames and lenses are separate head-mounted geometry, not a face decal.
+            for(double sign:{-1.,1.}){
+                auto rim=node(hat,[SCNTorus torusWithRingRadius:.031 pipeRadius:.0035],
+                              {sign*.036,.64,.151},style==2?0x28201c:0xe1a851);
+                rim.eulerAngles=xyz({M_PI_2,0,0});rim.scale=xyz({1.09,1,.78});
+                auto glass=node(hat,[SCNSphere sphereWithRadius:.029],{sign*.036,.64,.151},0x25333a);
+                glass.scale=xyz({1.09,.78,.105});glass.opacity=style==2?.84:.16;
+                auto arm=node(hat,[SCNBox boxWithWidth:.006 height:.007 length:.13 chamferRadius:.002],
+                              {sign*.079,.643,.087},0x28201c);
+                arm.eulerAngles=xyz({0,-sign*.14,0});
+            }
+            node(hat,[SCNBox boxWithWidth:.022 height:.005 length:.007 chamferRadius:.002],{0,.646,.153},0x33261b);
+        }
     }
     hat.hidden=NO;
     hat.simdOrientation=rig[17].simdOrientation;
@@ -42,6 +56,19 @@ static NSData *fittedMesh(int style){
     auto falloff=[](float t){float a=std::max(0.f,1.f-t*t);return a*a;};
     for(size_t i=0;i<data.length/52;i++,v+=13){
         float x=v[0],y=v[1],z=v[2];
+        // Each performer has their own head proportions, nose bridge and leg silhouette.
+        constexpr float skull[]={0,.082f,-.067f,.035f},nose[]={0,-.013f,.006f,-.007f};
+        constexpr float chin[]={0,-.009f,.007f,-.015f},denim[]={0,.008f,-.004f,.005f};
+        if(y>.20f&&y<.97f&&std::abs(x)<.29f){
+            float bulk=denim[style]*falloff((y-.67f)/.39f);
+            v[0]+=bulk*v[3];v[2]+=bulk*v[5];
+        }
+        if(y>1.46f&&std::abs(x)<.14f){
+            float mask=falloff((y-1.619f)/.16f);
+            v[0]+=x*skull[style]*mask;
+            v[2]+=nose[style]*falloff(x/.027f)*falloff((y-1.59f)/.053f)*std::clamp((z-.06f)*25,0.f,1.f);
+            v[1]+=chin[style]*falloff((y-1.51f)/.075f)*falloff(x/.082f);
+        }
         if(y<.88f||y>1.69f)continue;
         float chest=falloff((y-1.32f)/.21f)*falloff(x/.38f);
         float waist=falloff((y-1.04f)/.18f)*falloff(x/.27f);
@@ -60,7 +87,23 @@ static NSData *fittedMesh(int style){
     }
     fits[style]=data;return data;
 }
-static void deform(SCNNode *target,SCNMaterial *material){
+// Facial deltas in local mesh coordinates, evaluated before skinning.
+static F3 expression(F3 p,float strain,float blink){
+    if(p.y<1.47f||p.y>1.70f||p.z<.043f)return p;
+    auto band=[](float d){float a=std::max(0.f,1-d*d);return a*a;};
+    float mask=std::clamp((p.z-.043f)/.04f,0.f,1.f);
+    float eye=band((std::abs(p.x)-.033f)/.029f)*mask;
+    float brow=band((p.y-1.65f)/.027f)*eye;
+    float lid=band((p.y-1.622f)/.021f)*eye;
+    float jaw=band((p.y-1.522f)/.052f)*band(p.x/.082f)*mask;
+    float lip=band((p.y-1.55f)/.028f)*band(p.x/.043f)*mask;
+    p.y+=strain*(brow*.011f-jaw*.020f-lip*.003f);
+    p.y-=(p.y-1.622f)*lid*std::max(blink*.95f,strain*.46f);
+    p.x+=p.x*lip*strain*.24f;
+    p.z+=strain*(lip*.004f-jaw*.007f);
+    return p;
+}
+static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style){
     // Dual-quaternion skinning keeps twisted sleeves and bent knees full.
     simd_float4 real[24],dual[24];
     for(int j=0;j<24;j++){
@@ -72,7 +115,7 @@ static void deform(SCNNode *target,SCNMaterial *material){
     int count=int(sourceData.length/52);
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
-    auto src=(const float*)fittedMesh(material==fabric?look:1).bytes;
+    auto src=(const float*)fittedMesh(style).bytes;
     for(int i=0;i<count;i++,src+=13){
         auto ids=(const unsigned char*)(src+8);
         simd_float4 r={},d={};
@@ -84,7 +127,7 @@ static void deform(SCNNode *target,SCNMaterial *material){
         float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
-        F3 v=simd_act(rotation,F3{src[0],src[1],src[2]})+translation;
+        F3 v=simd_act(rotation,expression(F3{src[0],src[1],src[2]},strain,blink))+translation;
         F3 n=simd_normalize(simd_act(rotation,F3{src[3],src[4],src[5]}));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
@@ -150,7 +193,7 @@ static void loadRunner(){
         }
     }
 }
-static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr){
+static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};
     auto turn=simd_quaternion(float(M_PI),up);
     auto lean=simd_mul(simd_quaternion(-.59f,F3{1,0,0}),turn);
@@ -227,6 +270,9 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         }
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
     }
-    deform(target,material);
-    if(material==fabric)costume(target,look);
+    int style=cast>=0?cast:material==fabric?look:1;
+    float strain=stress>=0?stress:std::min(1.,g.fall*3+g.impact*.08);
+    float blink=std::max(0.,1.-std::abs(std::fmod(g.time+style*.49,3.2)-1.8)/.085);
+    deform(target,material,strain,blink,style);
+    if(material==fabric||cast>=0)costume(target,style);
 }

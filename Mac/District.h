@@ -7,7 +7,7 @@ static NSArray *benefits=@[@"Clear all injuries",@"Own a sedan   /   drive anywh
 static int colors[]={0xae1733,0xc86b20,0x196663,0x403058};
 static void makeTown(){
     neighborhood=[SCNScene scene];auto stage=neighborhood.rootNode;
-    localCamera=node(stage,nil,{},0);localCamera.camera=[SCNCamera camera];localCamera.camera.zFar=190;
+    localCamera=node(stage,nil,{},0);localCamera.camera=showLens();localCamera.camera.zFar=190;
     panorama=[sky clone];[stage addChildNode:panorama];
     neighborhood.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
     neighborhood.fogColor=rgb(0xd8c5ae);neighborhood.fogStartDistance=40;neighborhood.fogEndDistance=120;

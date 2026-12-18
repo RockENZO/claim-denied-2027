@@ -26,9 +26,9 @@ static void film(int part,double x,double y,double side,double angle,double alph
 static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
 
 static void showMenu(){
-    static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour")];
-    NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour"];
-    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Thread two rings. Postage paid.",@"Ride the tow for 180 m. Mind the traffic."];
+    static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour"),surface(@"Riot")];
+    NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot"];
+    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Thread two rings. Postage paid.",@"Ride the tow for 180 m. Mind the traffic.",@"Four cars. One roof. No guardrails."];
     panel(0,0,1280,720,blackInk);
     auto photo=[](NSImage *im,NSRect dst,double opacity=1){
         NSSize sz=im.size;
@@ -39,7 +39,7 @@ static void showMenu(){
     };
     // Normalize source-over weights so quick reversals never flash black.
     double sum=0;
-    for(int i=0;i<4;i++){
+    for(int i=0;i<MenuMotion::count;i++){
         double w=motion.weight(i,selection);
         if(w<=0)continue;
         sum+=w;
@@ -57,8 +57,8 @@ static void showMenu(){
     [NSGraphicsContext restoreGraphicsState];
     disc(1034,62,9,redInk);type([NSString stringWithFormat:@"REC    CAM  0%d",selection+1],1055,45,26,paper,0,@"Menlo-Bold");
     // Keep a single outgoing label even when three covers are blending.
-    int previous=(selection+1)%4;
-    for(int i=0;i<4;i++)if(i!=selection&&motion.from[i]>motion.from[previous])previous=i;
+    int previous=(selection+1)%MenuMotion::count;
+    for(int i=0;i<MenuMotion::count;i++)if(i!=selection&&motion.from[i]>motion.from[previous])previous=i;
     for(int i:{previous,selection}){
         double current=motion.weight(selection,selection);
         double w=i==selection?current:1-current;
@@ -80,17 +80,17 @@ static void showMenu(){
     }
     overlay(0,512,1280,208,blackInk,.91);
     for(int i=0;i<42;i++)panel(10+i*31,520,18,8,0xaca89e);
-    for(int i=0;i<4;i++){
+    for(int i=0;i<MenuMotion::count;i++){
         double lift=motion.weight(i,selection),height=105+40*lift;
-        rotatePrint(41+i*303,540-43*lift,-2*lift);
-        overlay(3,6,285,height,blackInk,.55*lift);
-        panel(0,0,285,height,0x605f5c);
-        overlay(0,0,285,height,paper,lift);
-        photo(covers[i],NSMakeRect(4,4,277,height-8));
-        overlay(4,4,277,height-8,blackInk,.43*(1-lift));
+        rotatePrint(36+i*244,540-43*lift,-2*lift);
+        overlay(3,6,231,height,blackInk,.55*lift);
+        panel(0,0,231,height,0x605f5c);
+        overlay(0,0,231,height,paper,lift);
+        photo(covers[i],NSMakeRect(4,4,223,height-8));
+        overlay(4,4,223,height-8,blackInk,.43*(1-lift));
         cut(0,2,54,34,lift>.5?redInk:blackInk);
         type([NSString stringWithFormat:@"0%d",i+1],13,4,22);
-        type(names[i],12,68+34*lift,23);
+        type(names[i],12,68+34*lift,22,paper,0,@"HelveticaNeue-Bold",true,209);
         [NSGraphicsContext restoreGraphicsState];
     }
     type(padUI?@"D-PAD    select":@"←  →    select",46,667,22);
@@ -128,7 +128,7 @@ static void drawHill(){
             type([NSString stringWithFormat:@"%@   +$%d",h.sling?@"return to sender":@"gold gate",h.lastExtra],640,162,29,0xffde72,.5);
     }
     if(h.sling&&h.state!=Canyon::Flying){
-        headshot(-9,496,235,h.power*6);
+        headshot(-9,496,235,h.power*6,h.power);
         type([NSString stringWithFormat:@"2 rings, then smash the mail    /    %.0f°",h.angle],637,493,26,paper,.5);
         meter(358,537,558,h.power,true);
         prompt(@"aim",padUI?@"LS":@"↑ ↓",600);
@@ -141,6 +141,7 @@ static void drawHill(){
         type(@"abrasion bonus",47,607,24);
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
+        if(age<.7)headshot(28,411,182,-7*std::max(0.,1.-age*3),std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.));
         if(h.hitPart>=0&&age<1.7){
             double pop=motion.enabled?std::max(0.,1.-age*5):0;
             double show=motion.enabled?MenuMotion::ease(age/.095)*MenuMotion::ease((1.7-age)/.22):1;
@@ -179,7 +180,7 @@ static void drawRoof(const Game &g){
                 cash(g.score()),padUI?@"X   retry     Y   replay     B   events":@"R   retry     P   replay     ESC   events");
         }
         if(!match.enabled)type([NSString stringWithFormat:@"best    $%d",best],1144,183,23,paper,1);
-        headshot(114,288,280,g.won()?0:-8);return;
+        headshot(114,288,280,g.won()?0:-8,std::clamp(g.impact*.10,0.,1.));return;
     }
     clockBug(g.time,@"rooftop checkout");
     type(replay?@"½×":[NSString stringWithFormat:@"round %d",match.round],640,29,37,paper,.5);

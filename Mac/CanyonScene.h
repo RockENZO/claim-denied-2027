@@ -34,7 +34,7 @@ static SCNGeometry *landscape(bool flat){
 static void makeValley(bool flat){
     valley=[SCNScene scene];auto stage=valley.rootNode;
     valley.fogColor=rgb(flat?0xbccfdf:0xe7c5a4);valley.fogStartDistance=26;valley.fogEndDistance=208;
-    lens=node(stage,nil,{},0);lens.camera=[SCNCamera camera];lens.camera.zFar=175;
+    lens=node(stage,nil,{},0);lens.camera=showLens();lens.camera.zFar=175;
     hero=node(stage,nil,{},0);
     distant=node(stage,[SCNSphere sphereWithRadius:96],{},white);
     distant.scale=xyz({-1,1,1});distant.castsShadow=NO;
@@ -165,7 +165,10 @@ static void makeValley(bool flat){
 static void syncHill(){
     const auto& c=runNow();
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
-    animateRunner(c.man,hero,fabric);
+    Game pose=c.man;pose.time=c.time;
+    float strain=c.state==Canyon::Charging?c.power*.72:c.state==Canyon::Flying?
+        std::max(.18,std::min(1.,c.hitSpeed*.16)*std::max(0.,1.-(c.time-c.last)*2.4)):0.;
+    animateRunner(pose,hero,fabric,nullptr,strain);
     V hip=c.man.body[0],p=hip;
     if(c.sling){
         for(int i=0;i<3;i++){

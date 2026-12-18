@@ -2,7 +2,8 @@
 #include <algorithm>
 // The selected event changes immediately. Only its presentation interpolates.
 struct MenuMotion {
-    double from[4]{}, elapsed=.26, reveal=1;
+    static constexpr int count=5;
+    double from[count]{}, elapsed=.26, reveal=1;
 
     bool enabled=false;
     static double ease(double t){
@@ -15,7 +16,7 @@ struct MenuMotion {
     }
     void turn(int current){
         if(!enabled)return;
-        for(int i=0;i<4;i++)from[i]=weight(i,current);
+        for(int i=0;i<count;i++)from[i]=weight(i,current);
         elapsed=0;
     }
     void cross(bool enteringMenu){

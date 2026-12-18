@@ -137,6 +137,38 @@ struct Game {
         }
         separate(8,10,.15);
     }
+    // A hand caught across the torso should slide around it, not tunnel through.
+    void torsoContacts(){
+        V axis=body[1]-body[0];
+        for(int i:{4,6,8,10}){
+            double t=std::clamp(dot(body[i]-body[0],axis)/std::max(1e-8,dot(axis,axis)),0.,1.);
+            V d=body[i]-(body[0]+axis*t);
+            double radius=i<7?.176:.205;
+            if(d.len()>=radius)continue;
+            V n=d.len()<1e-7?unit(pose[i]-pose[0]):unit(d);
+            V offset=n*((radius-d.len())*.52);
+            V torso=(body[0]-prev[0])*(1-t)+(body[1]-prev[1])*t;
+            double closing=std::max(0.,dot(torso-(body[i]-prev[i]),n));
+            body[i]=body[i]+offset;prev[i]=prev[i]+offset-n*(closing*.55);
+        }
+    }
+    void freeFall(double edge){
+        for(int i=0;i<11;i++){
+            V p=body[i];body[i]=p+(p-prev[i])*.999+V{0,-gravity*dt*dt,0};prev[i]=p;
+        }
+        for(int pass=0;pass<6;pass++){
+            for(auto j:bones)constrain(j,1);
+            for(auto j:braces)constrain(j,.2);
+            jointLimits();torsoContacts();
+            for(int i=0;i<11;i++){
+                V &p=body[i];double floor=i==2?.21:i<2?.16:.105;
+                if(std::max(std::abs(p.x),std::abs(p.z))>edge||p.y>=floor||p.y<-.25)continue;
+                V v=(p-prev[i])*(1./dt);
+                if(-v.y>impact){impact=-v.y;worst=i;}
+                p.y=floor;prev[i]=p-groundImpact(v,{0,1,0},.19,.43)*dt;
+            }
+        }
+    }
     V basketOrigin()const{return cart+V{0,-.456*std::sin(pitch),0};}
     static V rotate(V v,double radians){
         double c=std::cos(radians),s=std::sin(radians);
@@ -215,7 +247,7 @@ struct Game {
         for(int k=0;k<7;k++){
             for(auto j:bones)constrain(j,1);
             for(auto j:braces)constrain(j,.22);
-            if(k==6)jointLimits();
+            if(k==6){jointLimits();torsoContacts();}
             for(int i=0;i<11;i++){
                 solid(i,basket,{.34,.22,.51},pitch,vel);
                 solid(i,{0,.21,-26},{8,.21,.20},0,{});

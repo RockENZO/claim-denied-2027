@@ -39,7 +39,7 @@ static SCNNode *sedan(SCNNode *parent,int paint){
 static SCNNode *deckShadow;
 static void makeStreet(){
     avenue=[SCNScene scene];auto stage=avenue.rootNode;
-    chase=node(stage,nil,{},0);chase.camera=[SCNCamera camera];chase.camera.zFar=176;
+    chase=node(stage,nil,{},0);chase.camera=showLens();chase.camera.zFar=176;
     skater=node(stage,nil,{},0);
     skyline=[sky clone];[stage addChildNode:skyline];
     avenue.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
@@ -351,7 +351,9 @@ static void syncTow(){
     skater.position=xyz(t.board);skater.eulerAngles=xyz({0,-route.angle,0});
     V foot=t.deckPoint({0,-.115,-.1})-t.board;
     V shoe={dot(foot,route.right),foot.y,-dot(foot,route.forward)};
-    animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr);
+    local.time=t.time;
+    animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
+        t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
     tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.07}));
     tug.eulerAngles=xyz({0,-tractor.angle,0});
     double groundY=Route::height(t.deck);
@@ -420,7 +422,7 @@ static void drawTow(){
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
     disc(1210,marker,14,blackInk);disc(1210,marker,10,redInk);
-    if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.));
+    if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.),t.fall>0?1.:std::min(.83,t.tension/35.+t.compression));
     if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
     if(!replay)prompt(helmet?@"chase cam":@"ride cam",padUI?@"LT":@"C",515);
     if(t.station>61&&t.station<76)type(@"ramp on right",640,156,27,paper,.5);

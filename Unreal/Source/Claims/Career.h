@@ -23,9 +23,9 @@ struct Career {
     static constexpr int critical=80;
     int64_t cash=0;
     int injury=0,lease=0,cast=0,takes=0;
-    bool car=false,home=false;
+    bool car=false,home=false,coma=false,forcedRestart=false;
     int cost()const{return injury*60;}
-    bool unconscious()const{return cash<cost();}
+    bool unconscious()const{return coma||cash<cost();}
     bool grounded()const{return injury>=critical;}
     int price(Place p)const{return p==Hospital?cost():prices[p];}
     bool owned(Place p)const{
@@ -51,8 +51,19 @@ struct Career {
         ++takes;
         if(job>=0&&job<JobCount)completed|=1<<job;
     }
+    static constexpr unsigned comaPercent=85;
+    void roofFall(int award,unsigned roll){
+        if(unconscious()||grounded())return;
+        settle(award,0,0);
+        coma=roll<comaPercent;
+        injury=coma?100:std::min(100,injury+critical);
+        forcedRestart=cash<cost();
+    }
     void wake(){
         if(!unconscious())return;
+        if(coma&&cash>=cost()){
+            cash-=cost();injury=0;coma=false;return;
+        }
         int next=cast+1;
         *this=Career{};
         cast=next;

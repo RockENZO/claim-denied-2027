@@ -153,6 +153,7 @@ struct Canyon {
             for(auto j:bones)man.constrain(j,1);
             for(auto j:braces)man.constrain(j,.21);
             man.jointLimits();
+            if(pass==0)man.torsoContacts();
             for(int i=0;i<11;i++){
                 V &q=p[i];
                 double r=i==2?.22:i<2?.18:.105;

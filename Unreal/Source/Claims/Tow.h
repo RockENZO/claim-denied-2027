@@ -78,7 +78,7 @@ struct Tow {
             for(int k=0;k<6;k++){
                 for(auto j:bones)man.constrain(j,1);
                 for(auto j:braces)man.constrain(j,.21);
-                man.jointLimits();
+                man.jointLimits();man.torsoContacts();
                 for(int i=0;i<11;i++){
                     auto q0=man.body[i];man.solid(i,{q0.x,Route::height(q0)-.5,q0.z},{12,.5,5},0,{});
                     for(double d:hurdles)if(towStation()>d-.5)man.solid(i,Route(d).p+V{0,.26,0},d==hurdles[1]?V{.19,.26,1.8}:V{1.8,.26,.19},0,{});

@@ -12,14 +12,14 @@ int main(){
     m.enabled=true;
     int current=1;
     for(int step:{1,1,1,-1,-1,1}){
-        double old[4];
-        for(int i=0;i<4;i++)old[i]=m.weight(i,current);
+        double old[5];
+        for(int i=0;i<5;i++)old[i]=m.weight(i,current);
         m.turn(current);
-        current=(current+step+4)%4;
-        for(int i=0;i<4;i++)assert(m.weight(i,current)==old[i]);
+        current=(current+step+5)%5;
+        for(int i=0;i<5;i++)assert(m.weight(i,current)==old[i]);
         m.advance(.047,true);
         double sum=0;
-        for(int i=0;i<4;i++)sum+=m.weight(i,current);
+        for(int i=0;i<5;i++)sum+=m.weight(i,current);
         assert(std::abs(sum-1)<1e-10);
     }
     m.cross(false);
