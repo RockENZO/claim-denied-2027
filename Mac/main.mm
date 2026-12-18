@@ -500,6 +500,23 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];
         bool video=argc>2&&!strcmp(argv[2],"video");
+        // rim: a rival is shoved over while the player balances on the edge. bail: the rider leaves near the edge.
+        bool rimShot=argc>2&&!strcmp(argv[2],"rim"),jumpShot=argc>2&&!strcmp(argv[2],"bail");
+        if(rimShot||jumpShot){
+            matchCars.phase=Bumper::Driving;auto &c=matchCars.cars;
+            c[0].p={9.5,0,1.8};c[0].yaw=matchCars.camYaw=M_PI_2;c[0].v={rimShot?15.:9.,0,0};
+            c[1].p={rimShot?13.4:12.6,0,rimShot?1.8:1.5};c[1].yaw=0;c[2].p={-9,0,-9};c[3].p={-9,0,9};
+            for(int i=0;i<=480;i++)@autoreleasepool{
+                if(jumpShot&&i==20)matchCars.bail();
+                if(i)matchCars.step(0,i<68?1:-1);
+                if(i%(i<240?15:60))continue;
+                syncArena();[SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;pic.size=view.bounds.size;
+                [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}]writeToFile:[NSString stringWithFormat:@".build/%@%03d.jpg",rimShot?@"rim":@"drop",i] atomically:YES];
+            }
+            printf("rivals %d, player fell %d\n",matchCars.rivals(),matchCars.fell());return 0;
+        }
         for(int i=0;i<=(video?1160:700);i++)@autoreleasepool{
             if(i==1)matchCars.phase=Bumper::Driving;
             if(i==130||i==510)matchCars.boost();
@@ -701,10 +718,10 @@ int main(int argc,char**argv){@autoreleasepool{
         tap(g.buttonA);tap(g.buttonX);assert(matchCars.cars[0].cooldown>0);
         tap(g.rightShoulder);assert(matchCars.bailed);
         life.cash=10000;
-        for(int j=0;j<210;j++)[view simulate:dt];
+        for(int j=0;j<900&&matchCars.phase!=Bumper::Done;j++)[view simulate:dt];
         assert(matchCars.phase==Bumper::Done);
         auto balance=life.cash;tap(g.buttonY);assert(replay);
-        for(int j=0;j<220;j++)[view simulate:2*dt];
+        for(int j=0;j<900&&replay;j++)[view simulate:2*dt];
         assert(!replay&&life.cash==balance);
         life=Career{};life.cash=15200;life.roofFall(0,0,0);auto stored=record();
         life=Career{};loadLife(stored);assert(life.coma&&life.cost()==15000);blackout=3;tap(g.buttonA);
@@ -716,7 +733,7 @@ int main(int argc,char**argv){@autoreleasepool{
         tap(g.buttonB);[view selectEvent:22];
         life=Career{};life.car=true;matchCars.phase=Bumper::Driving;
         matchCars.cars[0].p.x=Bumper::edge+.1;
-        for(int i=0;i<220;i++)[view simulate:dt];
+        for(int i=0;i<900&&matchCars.phase!=Bumper::Done;i++)[view simulate:dt];
         assert(matchCars.fell()&&life.forcedRestart);
         stored=record();life=Career{};loadLife(stored);
         for(int i=0;i<450;i++)[view simulate:dt];

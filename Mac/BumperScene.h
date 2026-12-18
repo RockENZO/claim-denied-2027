@@ -14,6 +14,10 @@ static void seatDriver(int i){
         p[3+s*2]={x*.26,.88,-.09};p[4+s*2]={x*.18,.91,-.34};
         p[7+s*2]={x*.17,.63,-.22};p[8+s*2]={x*.16,.28,-.46};
     }
+    // Inertia: the upper body keeps going when the car is knocked from under it.
+    auto &c=derby().cars[i];V f=c.nose(),side={-f.z,0,f.x};
+    V toss={dot(c.sway,side),0,-dot(c.sway,f)};
+    p[1]=p[1]+toss*.35;p[2]=p[2]+toss*.95;
     if(!i){
         // Torso and bent joints scale from the seat; hands stay on the wheel and feet on the pedals.
         seated.stature=derby().rider.stature;
@@ -97,10 +101,25 @@ static void syncArena(){
     auto &b=derby();
     for(int i=0;i<4;i++){
         auto &c=b.cars[i];dodgems[i].position=xyz(c.p);
-        dodgems[i].eulerAngles=xyz({-c.drop*1.75,-c.yaw,c.drop*.58});
+        // Heading, then the rock on the tyre, then the tip over the parapet about its own edge.
+        auto tilt=[](V toward,double angle){
+            return simd_quaternion(float(angle),simd_normalize(F3{float(toward.z),0,float(-toward.x)}));
+        };
+        auto turn=simd_quaternion(float(-c.yaw),F3{0,1,0});
+        if(c.sway.len()>1e-4)turn=simd_mul(tilt(c.sway,c.sway.len()),turn);
+        double lean=c.lean+c.leanRate*c.drop;
+        if(std::abs(lean)>1e-4)turn=simd_mul(tilt(c.out,lean),turn);
+        dodgems[i].simdOrientation=turn;
+        static bool tossed[4];bool moving=c.sway.len()>.004;
+        if(i&&(moving||tossed[i]))seatDriver(i);
+        tossed[i]=moving;
         dodgems[i].hidden=c.drop>3;
     }
-    for(int k=0;k<24;k++)vents[k].hidden=b.broken&(1u<<k)?YES:NO;
+    for(int k=0;k<24;k++){
+        auto &n=b.vent[k];
+        vents[k].position=xyz(n.p);vents[k].hidden=n.p.y<-43;
+        vents[k].eulerAngles=xyz({n.p.y<0?n.p.y*.35:0,n.spin,n.p.y<0?n.p.y*.21:0});
+    }
     if(!b.bailed)seatDriver(0);
     drivers[0].hidden=b.bailed;ejected.hidden=!b.bailed;
     if(b.bailed)animateRunner(b.rider,ejected);
@@ -110,9 +129,15 @@ static void syncArena(){
     double lift=std::max(edge,std::min(1.,b.ending*2));
     V eye={p.x,4.3+lift*6.2,p.z};
     eye=eye-forward*(6.45-4.8*lift);
-    if(b.fell()){eye.x=std::clamp(1.07*p.x,-36.,36.);eye.z=std::clamp(1.07*p.z,-36.,36.);eye.y=std::max(2.,p.y+9.);}
+    // Swing out over the drop as the fall starts, and look past the rim while the car is balanced on it.
+    double gone=b.fell()?std::min(1.,(b.bailed?-.5-p.y:b.cars[0].drop*6.)/2.5):0;gone=gone*gone*(3-2*gone);
+    V chaseEye={std::clamp(1.07*p.x,-36.,36.),std::max(2.,p.y+9.),std::clamp(1.07*p.z,-36.,36.)};
+    eye=eye+(chaseEye-eye)*gone;
+    V jolt=b.bailed||!motion.enabled?V{}:b.cars[0].sway;
+    eye=eye+jolt*.55;
     boom.position=xyz(eye);boom.camera.fieldOfView=55;
     V aim=p+forward*(2.9-2.7*lift);
+    if(!b.bailed&&!b.fell())aim=aim+b.cars[0].out*std::min(1.6,b.cars[0].lean*3.2);
     if(b.fell()){aim.x=std::clamp(aim.x,-37.,37.);aim.z=std::clamp(aim.z,-37.,37.);}
     [boom lookAt:xyz(aim) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     arenaSky.position=boom.position;arenaKey.position=xyz({-12,12,-7});
@@ -136,6 +161,7 @@ static void drawArena(){
     meter(820,129,181,1-b.cars[0].cooldown/2.8);
     if(b.phase==Bumper::Ready)type(@"Last car on the roof wins.",640,162,36,paper,.5);
     if(b.phase==Bumper::Exit)type(b.won()?@"last car standing":b.fell()?@"going down":b.bailed?@"bail out":@"time's up",640,200,44,paper,.5);
+    if(b.phase==Bumper::Driving&&b.cars[0].teeter())type(@"back away from the edge!",640,200,40,paper,.5);
     if(b.phase==Bumper::Driving&&b.time-b.last<.6)headshot(12,485,210,-5,std::max(0.,1.-(b.time-b.last)*1.7),b.time);
     if(!replay&&b.phase<=Bumper::Driving){
         prompt(@"bail out",padUI?@"RB":@"E",475);prompt(@"boost",padUI?@"X":@"F",519);
