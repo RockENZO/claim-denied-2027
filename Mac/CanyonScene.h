@@ -212,17 +212,27 @@ static void syncHill(){
             packets[i].eulerAngles=xyz({0,crate.spin,0});
             packets[i].opacity=crate.p.z>hip.z+.4&&std::abs(crate.p.x-hip.x)<1.2?.16:1;
         }
-        double release=c.state>=Canyon::Flying?c.time:0;
-        V pocket=hip+V{0,-.055,.145};
-        if(c.state>=Canyon::Flying){
-            double snap=std::min(1.,release/.14);
-            pocket={0,1.98-(.755+.18*c.power)*(1-snap),-.95+(1.095+1.15*c.power)*(1-snap)+.33*exp(-6*release)*sin(35*release)};
+        // The pouch carries the hips to the release point, overshoots the posts and swings back to rest.
+        double size=c.man.stature,free=c.state>=Canyon::Flying&&!c.cradled()?c.time-c.throwTime:-1;
+        V pocket=hip+V{0,-.05,.15}*size;
+        V rest={0,1.35,-.62};
+        double yaw=0;
+        if(free>=0){
+            V from=c.muzzle+V{0,-.05,.15}*size,v=c.exitSpeed*.34;
+            double fade=exp(-4.2*free),w=15.;
+            V swing=from-rest;
+            pocket=rest+(swing*cos(w*free)+v*(sin(w*free)/w))*fade;
+            pocket.y=std::max(pocket.y,.3);
+            yaw=.5*fade*sin(11*free);
         }
-        pouch.position=xyz(pocket);
+        pouch.position=xyz(pocket);pouch.eulerAngles=xyz({free>=0?-.8*exp(-2*free)*sin(13*free):-.35*c.power,yaw,0});
         for(int i=0;i<2;i++){
             V start={i?1.4:-1.4,2.1,-1};
             V end=pocket+V{i?.32:-.32,0,0};
-            aim(bands[i],start,end);bands[i].scale=xyz({1,(end-start).len(),1});
+            aim(bands[i],start,end);
+            // Rubber keeps its volume: a longer band is a thinner band.
+            double length=(end-start).len(),thin=std::clamp(std::sqrt(1.35/length),.55,1.25);
+            bands[i].scale=xyz({thin,length,thin});
         }
     }
     double h=Canyon::ground(p.x,p.z,c.sling);
@@ -243,7 +253,9 @@ static void syncHill(){
         n.position=xyz(q);n.scale=xyz({r*1.4,r,r});n.opacity=.18*(1-age/.51);
     }
     double side=replay?3.2:.85;
-    V eye={p.x+side,std::max(h+(c.sling?2.6:4.6),p.y+2.15),p.z+(c.sling?4.4+2.2*std::max(0.,1.-(c.state==Canyon::Flying||c.state==Canyon::Done?c.time:0.)*2):5.6)};
+    // Let the performer be drawn toward the lens instead of moving the lens with them.
+    double trail=c.sling?.62*std::max(0.,p.z)*(c.state==Canyon::Flying?std::max(0.,1.-c.time*3.):1.):0;
+    V eye={p.x+side,std::max(h+(c.sling?2.6:4.6),p.y+2.15),p.z-trail+(c.sling?4.4+2.2*std::max(0.,1.-(c.state==Canyon::Flying||c.state==Canyon::Done?c.time:0.)*2):5.6)};
     if(!c.sling){
         for(int i=0;i<3;i++)for(auto &flag:pennants[i])
             flag.geometry.firstMaterial.diffuse.contents=rgb(c.gateMask&(1<<i)?lime:0xfeb719);

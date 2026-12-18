@@ -73,6 +73,37 @@ int main(){
         miss+=!h.win();
     }
     {
+        // Sling: feet on the lawn, hands on the pouch, speed built through the stroke, a tumble that comes to rest.
+        double hardest=0,bone=0,buried=0,rolling=0,carry=0,late=0;int landed=0;
+        for(double size:{160/178.,1.,197/178.})for(int angle:{18,38,65})for(int ticks:{20,50,80,105}){
+            Canyon h(true,size);h.angle=angle;h.press();
+            auto stretch=[&]{for(auto j:bones){double rest=size*(pose[j.a]-pose[j.b]).len();
+                bone=std::max(bone,std::abs((h.man.body[j.a]-h.man.body[j.b]).len()/rest-1));}};
+            for(int t=0;t<ticks;t++){
+                h.step(0,0);stretch();
+                for(int k:{8,10})assert(std::abs(h.man.body[k].y-h.footing())<.06);
+                for(int k:{4,6})assert((h.man.body[k]-h.man.body[0]).len()<.40*size);
+            }
+            h.launch();V last{},touch{};bool down=false;double pace=0;
+            while(h.state!=Canyon::Done){
+                bool held=h.cradled();h.step(0,0);
+                V v=(h.man.body[0]-h.man.prev[0])*(1/dt);
+                if(held&&h.cradled()){hardest=std::max(hardest,(v-last).len()/dt);stretch();}
+                last=v;pace=0;
+                for(int k=0;k<11;k++)pace+=(h.man.body[k]-h.man.prev[k]).len()/dt/11;
+                if(!down&&h.hits){down=true;touch=h.man.body[0];landed++;}
+                for(auto &box:h.freight)for(int k:{0,1,2}){
+                    V d=h.man.body[k]-box.p;
+                    buried+=std::max({std::abs(d.x),std::abs(d.y),std::abs(d.z)})<.42?dt:0;
+                }
+            }
+            rolling=std::max(rolling,pace);carry=std::max(carry,(h.man.body[0]-touch).len());late+=h.hits-1;
+        }
+        printf("Sling: stroke peaks at %.0f m/s2, limbs within %.1f%%, rests at %.2f m/s, carries up to %.1f m after landing, %.1f later hits, %.2f s inside parcels\n",
+            hardest,bone*100,rolling,carry,late/landed,buried);
+        assert(landed==36&&hardest<160&&bone<.03&&rolling<1.2&&carry<24&&late/landed>1.5&&buried<.3);
+    }
+    {
         // Nobody stays pinned against a boulder: ground covered, over many fixed inputs.
         double stalled=0,total=0,longest=0;int done=0;
         for(int r=-30;r<=30;r++){

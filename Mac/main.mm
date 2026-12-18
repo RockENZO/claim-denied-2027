@@ -904,6 +904,21 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return tow.won()?0:1;
     }
+    if(argc>1&&strcmp(argv[1],"--air")==0){
+        // One sling take from a fixed input: charge 80 ticks at 38 degrees, then watch the release and landing.
+        [view selectEvent:21];[view action:49];
+        int pull=80,marks[]={0,50,80,90,100,108,116,135,180,240,290,330,345,360,400,480};
+        for(int i=0;i<=480;i++)@autoreleasepool {
+            if(i==pull)hill.launch();
+            if(i)hill.step(0,0);
+            if(std::find(std::begin(marks),std::end(marks),i)==std::end(marks))continue;
+            syncHill();[SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
+            pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+            auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+            if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}]writeToFile:[NSString stringWithFormat:@".build/air%03d.jpg",i] atomically:YES])return 1;
+        }
+        return hill.state==Canyon::Flying||hill.state==Canyon::Done?0:1;
+    }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
         [view selectEvent:20];[view action:49];
         for(int tick=0;tick<3600;tick++){

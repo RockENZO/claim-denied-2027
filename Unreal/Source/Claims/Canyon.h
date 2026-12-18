@@ -68,9 +68,75 @@ struct Canyon {
     static V ring(int i){return {i==0?-1.:i==1?1.3:0.,i==0?4.7:i==1?6.:3.8,-7.-i*7.};}
     // Standing start: feet under the hips, everything scaled to the performer's height.
     V start(int i)const{return (pose[i]-V{0,0,1.26})*man.stature+V{0,.32,0};}
+    // Sling stroke: the pouch pushes the hips from the draw to the release point, so speed builds over about 0.2 s.
+    double stroke=0,throwTime=0,flightPitch=0;
+    V muzzle{},exitSpeed{};
+    bool cradled()const{return sling&&state==Flying&&stroke<1;}
+    double footing()const{return ground(0,0,true)+.13*man.stature;}
+    // Middle joint of a two-bone limb, bent toward a hint. The end is pulled in if it is out of reach.
+    V hinge(V root,V &end,double upper,double lower,V hint)const{
+        upper*=man.stature;lower*=man.stature;
+        V d=end-root;double reach=d.len(),most=(upper+lower)*.995;
+        if(reach>most){d=d*(most/reach);end=root+d;reach=most;}
+        V along=unit(d);double a=(upper*upper-lower*lower+reach*reach)/(2*reach);
+        V bend=unit(hint-along*dot(hint,along));
+        return root+along*a+bend*std::sqrt(std::max(0.,upper*upper-a*a));
+    }
+    static double limb(int a,int b){return (pose[a]-pose[b]).len();}
+    // Leaning back into the drawn pouch, hands on its ends, heels braced on the lawn.
+    std::array<V,11> seat(double pull)const{
+        double size=man.stature;std::array<V,11> q;
+        double lean=-.10+.52*pull;
+        V hip={0,footing()+(.76-.17*pull)*size,pull*1.15};
+        V up={0,std::cos(lean),std::sin(lean)};
+        q[0]=hip;q[1]=hip+up*(limb(0,1)*size);
+        double nod=lean-.30-.25*pull;
+        q[2]=q[1]+V{0,std::cos(nod),std::sin(nod)}*(limb(1,2)*size);
+        for(int k=0;k<2;k++){
+            double sign=k?1:-1;
+            V hand=hip+V{sign*.36,.10,.02}*size;
+            q[3+2*k]=hinge(q[1],hand,limb(1,3),limb(3,4),{sign*1.,-.1,.25});q[4+2*k]=hand;
+            V foot={sign*.15*size,footing(),pull*.62+(k?-.10:.06)*size};
+            q[7+2*k]=hinge(hip,foot,limb(0,7+2*k),limb(7+2*k,8+2*k),{sign*.25,.1,-1});q[8+2*k]=foot;
+        }
+        return q;
+    }
+    // Thrown off the pouch: chest first, arms reaching, legs trailing. `pitch` is the trunk's lean from upright.
+    std::array<V,11> thrown(V hip,double pitch)const{
+        double size=man.stature;std::array<V,11> q;
+        V up={0,std::cos(pitch),-std::sin(pitch)},front={0,-std::sin(pitch),-std::cos(pitch)};
+        auto at=[&](double x,double u,double f){return (V{x,0,0}+up*u+front*f)*size;};
+        q[0]=hip;q[1]=hip+up*(limb(0,1)*size);
+        q[2]=q[1]+unit(at(0,1,.12))*(limb(1,2)*size);
+        for(int k=0;k<2;k++){
+            double sign=k?1:-1;
+            V hand=q[1]+at(sign*.46,k?.26:.12,k?.30:.36);
+            q[3+2*k]=hinge(q[1],hand,limb(1,3),limb(3,4),V{sign,0,0}-front*.3);q[4+2*k]=hand;
+            V foot=hip+at(sign*.17,k?-.80:-.70,k?-.12:-.26);
+            q[7+2*k]=hinge(hip,foot,limb(0,7+2*k),limb(7+2*k,8+2*k),front+V{sign*.2,0,0});q[8+2*k]=foot;
+        }
+        return q;
+    }
+    struct Hold{int a,b;double length;};
+    std::array<Hold,16> tone{};
+    void brace(){
+        static constexpr int pairs[16][2]={{0,2},{3,5},{7,9},{1,7},{1,9},{1,8},{1,10},{0,8},{0,10},{8,10},{1,4},{1,6},{0,4},{0,6},{2,8},{2,10}};
+        auto shape=thrown({},.55);
+        for(int i=0;i<16;i++)tone[i]={pairs[i][0],pairs[i][1],(shape[pairs[i][0]]-shape[pairs[i][1]]).len()};
+    }
+    void settle(){
+        // The pouch holds the hips. The rest of the body follows on fixed-length bones.
+        V hip=man.body[0];
+        for(int k=0;k<12;k++)for(auto j:bones){
+            man.constrain(j,1);
+            V off=hip-man.body[0];
+            if(j.a==0){man.body[0]=hip;man.body[j.b]=man.body[j.b]+off;}
+        }
+    }
     explicit Canyon(bool launch=false,double stature=1):sling(launch){
         man.stature=stature;
         for(int i=0;i<11;i++)man.body[i]=start(i);
+        if(sling){man.body=seat(0);man.side={1,0,0};}
         if(!sling)for(int i:{8,10}){
             V &ankle=man.body[i];
             double dy=ground(ankle.x,ankle.z)+.15*stature-ankle.y;
@@ -87,10 +153,23 @@ struct Canyon {
     void launch(){
         if(state!=(sling?Charging:Ready))return;
         state=Flying;
-        double a=angle*.01745329252, s=8+power*11;
+        if(sling){
+            double a=angle*.01745329252, s=8+power*11;
+            // Leave the pouch on the arc that this draw and angle have always given.
+            V v={0,s*std::sin(a),-s*std::cos(a)},from=start(0)+V{0,-.18*power,power*1.15};
+            double t=std::min((1.15*power+1.15)/(s*std::cos(a)),(1.35+power)/s);
+            muzzle=from+v*t-V{0,.5*gravity*t*t,0};
+            exitSpeed=v-V{0,gravity*t,0};
+            throwTime=2*t;stroke=0;
+            double air=(exitSpeed.y+std::sqrt(exitSpeed.y*exitSpeed.y+2*gravity*std::max(.1,muzzle.y-.3)))/gravity;
+            // Enough forward rotation to come down face first rather than feet first.
+            flightPitch=std::clamp((1.50-.55)/air,.35,1.6);
+            man.prev=man.body;time=0;brace();
+            return;
+        }
         for(int i=0;i<11;i++){
-            V velocity=sling?V{0,s*std::sin(a),-s*std::cos(a)}:V{0,1.65,-4.8};
-            velocity.z-=(pose[i].y-.9)*(sling?.65:3.7);
+            V velocity={0,1.65,-4.8};
+            velocity.z-=(pose[i].y-.9)*3.7;
             man.prev[i]=man.body[i]-velocity*dt;
         }
         time=0;
@@ -133,6 +212,29 @@ struct Canyon {
                 }
             }
             if(!box.hit)continue;
+            // A loose parcel stays solid: the body shoves it along instead of sinking in.
+            for(int j=0;j<11;j++){
+                V &p=man.body[j],d=p-box.p;
+                double radius=man.stature*(j==2?.17:j<2?.16:.08);
+                auto near=[](double x){return x-std::clamp(x,-.5,.5);};
+                V out={near(d.x),near(d.y),near(d.z)},n;double depth;
+                if(out.len()>1e-6){depth=radius-out.len();n=unit(out);}
+                else{
+                    double gx=.5-std::abs(d.x),gy=.5-std::abs(d.y),gz=.5-std::abs(d.z),least=std::min({gx,gy,gz});
+                    n=least==gx?V{std::copysign(1.,d.x),0,0}:least==gy?V{0,std::copysign(1.,d.y),0}:V{0,0,std::copysign(1.,d.z)};
+                    depth=least+radius;
+                }
+                if(depth<=0)continue;
+                // About 9 kg of carton against the body. Shift both samples so separation adds no speed.
+                V shift=n*(std::min(depth,.06)*.25);
+                p=p+shift;man.prev[j]=man.prev[j]+shift;
+                box.p=box.p-n*(std::min(depth,.06)*.75);
+                V v=(p-man.prev[j])*(1/dt);
+                double closing=dot(box.v-v,n);
+                if(closing<=0)continue;
+                box.kick(p,n*(-closing*.55));
+                man.prev[j]=man.prev[j]-n*(closing*.18*dt);
+            }
             box.v.y-=gravity*dt;box.p=box.p+box.v*dt;
             double floor=ground(box.p.x,box.p.z,true)+.5;
             if(box.p.y<floor){
@@ -142,6 +244,25 @@ struct Canyon {
             }
             box.rotateBox(box.p.y<=floor);
         }
+        // Struck parcels plough into the ones beside and behind them.
+        for(int i=0;i<parcelCount;i++)for(int j=i+1;j<parcelCount;j++){
+            Crate &a=freight[i],&b=freight[j];
+            if(!a.hit&&!b.hit)continue;
+            V d=b.p-a.p;double gap[]={1-std::abs(d.x),1-std::abs(d.y),1-std::abs(d.z)};
+            if(gap[0]<=0||gap[1]<=0||gap[2]<=0)continue;
+            V n=gap[0]<gap[1]&&gap[0]<gap[2]?V{std::copysign(1.,d.x),0,0}:
+                gap[1]<gap[2]?V{0,std::copysign(1.,d.y),0}:V{0,0,std::copysign(1.,d.z)};
+            double depth=std::min({gap[0],gap[1],gap[2]}),closing=dot(a.v-b.v,n);
+            for(Crate *rest:{&a,&b})if(!rest->hit&&closing>1.2){
+                rest->hit=true;parcels++;extraAt=time;lastExtra=parcelFee;
+            }
+            double wa=a.hit?1:0,wb=b.hit?1:0;
+            a.p=a.p-n*(depth*wa/(wa+wb));b.p=b.p+n*(depth*wb/(wa+wb));
+            if(closing<=0)continue;
+            V push=n*(closing*1.2/(wa+wb)),at=(a.p+b.p)*.5;
+            if(a.hit)a.kick(at,push*(-1));
+            if(b.hit)b.kick(at,push);
+        }
     }
     void step(double steer,double pitch){
         if(state==Done)return;
@@ -149,17 +270,35 @@ struct Canyon {
             if(sling)angle=std::clamp(angle+pitch*dt*42.,18.,65.);
             if(state==Charging){
                 time+=dt;power=.5-.5*std::cos(time*3.);
-                // Pull the sling and hips back together while leaving the release angle controllable.
-                for(int i=0;i<11;i++){
-                    double bend=i>=7?.06:.18;
-                    man.body[i]=start(i)+V{0,-bend*power,power*1.15};
-                }
+                man.body=seat(power);
             }
             return;
         }
         time+=dt;
         auto &p=man.body,&old=man.prev;
         double before=-p[0].z;
+        if(cradled()){
+            stroke=std::min(1.,time/throwTime);
+            auto from=seat(power),to=thrown(muzzle,.55);
+            V hip=from[0]+(muzzle-from[0])*(stroke*stroke);
+            // Hips lead, chest follows, head and limbs whip through last.
+            auto ease=[&](double lag){double u=std::clamp((stroke-lag)/(1-lag),0.,1.);return u*u*(3-2*u);};
+            old=p;
+            for(int i=0;i<11;i++){
+                double w=ease(i<2?0.:i==2?.10:i<7?.22:.12);
+                p[i]=hip+(from[i]-from[0])*(1-w)+(to[i]-muzzle)*w;
+            }
+            p[0]=hip;settle();
+            if(stroke>=1){
+                V centre;for(auto q:p)centre=centre+q*(1/11.);
+                for(int i=0;i<11;i++){
+                    V arm=p[i]-centre;
+                    old[i]=p[i]-(exitSpeed+V{0,flightPitch*arm.z,-flightPitch*arm.y})*dt;
+                }
+            }
+            man.trackRoll();
+            return;
+        }
         if(!sling){
             // Judge by ground covered: contact solving leaves a resting body with a nonzero step.
             if((p[0]-anchor).len()>.45){anchor=p[0];pinned*=.6;}
@@ -180,7 +319,14 @@ struct Canyon {
         int part=0;
         for(int pass=0;pass<6;pass++){
             for(auto j:bones)man.constrain(j,1);
-            for(auto j:braces)man.constrain(j,.21);
+            if(sling&&!hits){
+                // In the air muscles hold the stretched shape. The first impact breaks it.
+                for(auto &t:tone){
+                    V d=p[t.b]-p[t.a];
+                    V fix=d*((1-t.length/std::max(.0001,d.len()))*.5*.12);
+                    p[t.a]=p[t.a]+fix;p[t.b]=p[t.b]-fix;
+                }
+            }else for(auto j:braces)man.constrain(j,.21);
             man.jointLimits();
             if(pass==0)man.torsoContacts();
             man.limbContacts();
@@ -195,7 +341,7 @@ struct Canyon {
                     V tangent=v+n*inward;
                     slide=std::max(slide,tangent.len());
                     q=q+n*depth;
-                    old[i]=q-(tangent*(1-(1-.85*loose)*std::min(.17,inward*.21/(1e-6+tangent.len())))+n*(bounce*inward));
+                    old[i]=q-(tangent*(1-(1-.85*loose)*std::min(sling?.4:.17,inward*(sling?.55:.21)/(1e-6+tangent.len())))+n*(bounce*inward));
                 };
                 double edge=7.35-r;
                 if(std::abs(q.x)>edge)contact({q.x>0?-1.:1.,0,0},std::abs(q.x)-edge,.5);
