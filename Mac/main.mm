@@ -2,6 +2,7 @@
 #import <SceneKit/SceneKit.h>
 #import <simd/simd.h>
 #include "../Unreal/Source/Claims/Duel.h"
+#include <chrono>
 #include <vector>
 using namespace Roof;
 static NSColor *rgb(int c){return [NSColor colorWithSRGBRed:(c>>16)/255. green:(c>>8&255)/255. blue:(c&255)/255. alpha:1];}
@@ -47,6 +48,7 @@ static SCNCamera *showLens(){
 #include "CanyonScene.h"
 #include "Pad.h"
 #include "Scrape.h"
+#include "YardSound.h"
 static void makeWorld(SCNView *view){
     SCNScene *scene=[SCNScene scene];root=scene.rootNode;roofScene=scene;
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
@@ -322,7 +324,7 @@ static void panel(double x,double y,double w,double h,int c){
 -(void)poll:(GCExtendedGamepad*)profile{
     Pad next=Pad::read(profile),old=pad;
     if(connected!=profile){
-        if(connected&&outdoors&&hill.state==Canyon::Charging){hill=freshHill(true);syncHill();}
+        if(connected&&outdoors&&hill.state==Canyon::Charging){hill.relax();syncHill();}
         connected=profile;padUI=profile!=nil;self.hud.needsDisplay=YES;
         pad=next;return;
     }
@@ -336,7 +338,7 @@ static void panel(double x,double y,double w,double h,int c){
     else if(next.y>.6&&old.y<=.6&&menu){[self action:126];keys[126]=false;}
     else if(next.y<-.6&&old.y>=-.6&&menu){[self action:125];keys[125]=false;}
     if(next.brake&&!old.brake&&street&&!menu&&!town)[self action:8];
-    if(next.districtButton&&!old.districtButton)[self action:48];
+    if(next.districtButton&&!old.districtButton&&!(outdoors&&hill.sling&&hill.state==Canyon::Flying))[self action:48];
     else if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
     else if(next.a&&!old.a)[self action:49];
     else if(next.xButton&&!old.xButton)[self action:menu?19:15];
@@ -356,7 +358,10 @@ static void panel(double x,double y,double w,double h,int c){
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     if(FaceCam::live())self.hud.needsDisplay=YES;
     [self poll:profile];
-    acc=[self simulate:acc];
+    // After the landing the original lets you hurry the footage along or savour it.
+    if(outdoors&&!menu&&!town&&!replay&&hill.sling&&hill.state==Canyon::Flying&&hill.touchdown>=0)
+        acc+=frameTime*(keys[14]||pad.release?1.5:keys[12]||pad.districtButton?-.65:0);
+    acc=[self simulate:std::max(0.,acc)];
     bool onRoof=!menu&&!town&&!bumper&&!street&&!outdoors&&!life.unconscious();
     bool onStreet=!menu&&!town&&street&&!life.unconscious();
     const Tow *skater=onStreet?&currentTow():nullptr;
@@ -428,7 +433,7 @@ static void panel(double x,double y,double w,double h,int c){
         return acc;
     }
     if(outdoors){
-        bool changed=replay||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&vertical()!=0);
+        bool changed=replay||hill.sling&&hill.state!=Canyon::Done||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&vertical()!=0);
         while(acc>=dt){
             if(replay){
                 if(acc<2*dt)break;
@@ -436,12 +441,15 @@ static void panel(double x,double y,double w,double h,int c){
             }else{
                 acc-=dt;
                 if(hill.state!=Canyon::Done){
-                    int prior=hill.hits;
+                    int prior=hill.hits,splashes=hill.yard.splashes;double horn=-9;
+                    int panes=int(std::count_if(hill.yard.shattered.begin(),hill.yard.shattered.end(),[](double t){return t>0;}));
+                    for(auto &v:hill.yard.traffic)horn=std::max(horn,v.horn);
                     hill.step(horizontal(),vertical());
+                    if(hill.sling)hearYard(hill.yard,panes,splashes,horn);
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
                     if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
-                        bool booked=hill.win()&&(hill.sling?hill.parcels>=2:hill.gates>=1);
+                        bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
                         payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1);
                         hillHigh=std::max(hillHigh,hill.score());
                         if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
@@ -484,7 +492,7 @@ static void panel(double x,double y,double w,double h,int c){
 @end
 @implementation Delegate
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a{return YES;}
--(void)applicationDidResignActive:(NSNotification*)note{std::fill_n(keys,128,false);pad={};connected=nil;if(outdoors&&hill.state==Canyon::Charging)hill=freshHill(true);}
+-(void)applicationDidResignActive:(NSNotification*)note{std::fill_n(keys,128,false);pad={};connected=nil;if(outdoors&&hill.state==Canyon::Charging)hill.relax();}
 @end
 int main(int argc,char**argv){@autoreleasepool{
     auto app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -883,7 +891,7 @@ int main(int argc,char**argv){@autoreleasepool{
         syncHill();still(@"Downhill");
         [view selectEvent:21];hill.press();
         for(int i=0;i<80;i++)hill.step(0,0);
-        hill.launch();for(int i=0;i<111;i++)hill.step(0,0);
+        hill.launch();for(int i=0;i<190;i++)hill.step(0,0);
         syncHill();still(@"Airmail");
         [view selectEvent:23];tow.jump();
         for(int i=0;i<510;i++){
@@ -922,19 +930,43 @@ int main(int argc,char**argv){@autoreleasepool{
         return tow.won()?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--air")==0){
-        // One sling take from a fixed input: charge 80 ticks at 38 degrees, then watch the release and landing.
-        [view selectEvent:21];[view action:49];
-        int pull=80,marks[]={0,50,80,90,100,108,116,135,180,240,290,330,345,360,400,480};
-        for(int i=0;i<=480;i++)@autoreleasepool {
-            if(i==pull)hill.launch();
-            if(i)hill.step(0,0);
-            if(std::find(std::begin(marks),std::end(marks),i)==std::end(marks))continue;
+        // One aimed launch from fixed inputs: --air [glass|parked|smash|slide|pool|bay|traffic|forward] [wait ticks] [all|video].
+        static const char *goals[]={"glass","parked","smash","slide","pool","bay","traffic","forward"};
+        static const double plans[][3]={{36,56,9.5},{52,77,-2.6},{44,104,-3.8},{28,101,0},{64,77,0},{24,92,8},{32,98,0},{56,32,7.6}};
+        int goal=4;for(int i=0;i<8;i++)if(argc>2&&!strcmp(argv[2],goals[i]))goal=i;
+        int wait=argc>3?atoi(argv[3]):0;bool video=argc>4&&!strcmp(argv[4],"video");
+        [view selectEvent:21];hill.angle=plans[goal][0];
+        for(int i=0;i<wait;i++)hill.step(0,0);
+        auto grab=[&](NSString *name){
             syncHill();[SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
             pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
-            if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}]writeToFile:[NSString stringWithFormat:@".build/air%03d.jpg",i] atomically:YES])return 1;
+            [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/air-%s-%@.jpg",goals[goal],name] atomically:YES];
+        };
+        grab(@"00ready");[view action:49];for(int i=0;i<int(plans[goal][1]);i++)hill.step(0,0);
+        grab(@"01drawn");hill.launch();int shot=0,landed=-1;
+        for(int i=1;i<1800&&hill.state==Canyon::Flying;i++)@autoreleasepool{
+            V q=hill.man.body[0],v=(q-hill.man.prev[0])*(1/dt);
+            hill.step(std::clamp((plans[goal][2]-q.x)*.6-v.x*.45,-1.,1.),0);
+            if(hill.state!=Canyon::Flying)break;
+            if(landed<0&&(hill.touchdown>=0||hill.wet||hill.sprung))landed=i;
+            int since=i-landed;
+            bool take=video?i%4==0:landed<0?i==24||i%70==0:since==0||since==8||since==20||since==45||since==90||since==160||since==260||since==400;
+            if(take)grab(video?[NSString stringWithFormat:@"v%04d",i/4]:[NSString stringWithFormat:@"%02d",10+shot++]);
         }
-        return hill.state==Canyon::Flying||hill.state==Canyon::Done?0:1;
+        Canyon take=hill;
+        for(int scene=0;scene<2;scene++){
+            // Cost of one drawn frame over sixty, next to the downhill level as a yardstick.
+            if(scene){[view selectEvent:20];hill.press();for(int i=0;i<120;i++)hill.step(0,0);syncHill();(void)view.snapshot;}
+            double sync=0,draw=0;auto now=[]{return std::chrono::steady_clock::now();};
+            for(int i=0;i<60;i++)@autoreleasepool{
+                auto a=now();syncHill();[SCNTransaction flush];auto b=now();(void)view.snapshot;auto c=now();
+                sync+=std::chrono::duration<double,std::milli>(b-a).count()/60;draw+=std::chrono::duration<double,std::milli>(c-b).count()/60;
+            }
+            printf("%s: %.1f ms update, %.1f ms draw with readback\n",scene?"downhill":"sling",sync,draw);
+        }
+        printf("%s: goals %x, %d hits, peak %.1f m/s, $%d\n",goals[goal],take.goals,take.hits,take.peak,take.score());
+        return take.goals>>goal&1?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
         [view selectEvent:20];[view action:49];

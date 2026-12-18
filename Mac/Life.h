@@ -20,7 +20,7 @@ static NSString *profile(int cast=-1){
 }
 // Every take starts with the current performer's height and balance.
 static Tow freshTow(){auto p=life.performer();Tow t;t.balance=p.balance;t.man.stature=p.stature();t.poseRider();return t;}
-static Canyon freshHill(bool sling){auto p=life.performer();Canyon h(sling,p.stature());h.balance=p.balance;return h;}
+static Canyon freshHill(bool sling){auto p=life.performer();Canyon h(sling,p.stature());h.balance=p.balance;h.mass=p.mass/11;return h;}
 static Bumper freshCars(){Bumper b;b.rider.stature=life.performer().stature();return b;}
 static NSString *wallet(){
     return [NSString stringWithFormat:@"%@    $%lld    /    injury %d%%",talent(),life.cash,life.injury];

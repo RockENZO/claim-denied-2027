@@ -106,7 +106,10 @@ static void meter(double x,double y,double w,double value,bool gradient=false){
     double amount=(w-4)*std::clamp(value,0.,1.);
     if(gradient){
         static NSGradient *ramp=[[NSGradient alloc]initWithStartingColor:rgb(0x1274bf) endingColor:rgb(0xe51940)];
-        [ramp drawInRect:NSMakeRect(x+2,y+2,w-4,17) angle:0];
+        // Fills up to the marker, with ticks above and below, as in the original.
+        [NSGraphicsContext saveGraphicsState];[NSBezierPath clipRect:NSMakeRect(x+2,y+2,amount,17)];
+        [ramp drawInRect:NSMakeRect(x+2,y+2,w-4,17) angle:0];[NSGraphicsContext restoreGraphicsState];
+        for(int i=1;i<10;i++)for(double v:{y-5,y+20})panel(x+w*i*.1-1,v,2,6,paper);
         panel(x+amount,y-5,5,31,white);
     }else panel(x+2,y+2,amount,17,redInk);
 }

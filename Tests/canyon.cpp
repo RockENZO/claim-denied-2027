@@ -20,7 +20,7 @@ int main(){
         assert(score.hitPart==i&&score.peakPart==i);
     }
     assert(score.best>=5&&score.bonus==score.best/5*Canyon::comboFee);
-    int finishes=0,perfect=0,miss=0,gold=0,delivery=0;
+    int finishes=0,won=0,miss=0,gold=0,delivery=0;
     double legGap=9,armGap=9,rollError=0,rollStep=0;
     for(int i=-8;i<=8;i++){
         Canyon h;
@@ -53,55 +53,128 @@ int main(){
         finishes+=h.win();
         int total=h.score();h.step(1,0);assert(total==h.score());
     }
-    for(int angle:{18,30,38,47,65})for(int ticks=10;ticks<=120;ticks+=10){
-        Canyon h(true);h.angle=angle;h.press();
-        for(int t=0;t<ticks;t++)h.step(0,0);
+    // Three throws per take, and every address can be reached from fixed inputs.
+    auto throwTo=[](Canyon &h,double angle,int ticks,double x){
+        h.angle=angle;h.press();for(int t=0;t<ticks;t++)h.step(0,0);
         assert(h.state==Canyon::Charging&&h.power>=0&&h.power<=1);
-        V pocket=h.man.body[0];
-        assert(std::abs(pocket.z-h.power*1.15)<1e-8);
-        h.launch();
-        assert((pocket-h.man.body[0]).len()<1e-8);
-        for(int f=0;f<700;f++)h.step(0,0);
-        assert(h.state==Canyon::Done&&h.style==h.rings()*Canyon::ringFee);
-        int broken=0;
-        for(auto &parcel:h.freight){broken+=parcel.hit;assert(std::isfinite(parcel.p.len()));}
-        assert(broken==h.parcels&&h.extra()==broken*Canyon::parcelFee);
-        if(h.win()&&broken>=2)delivery++;
-        if(angle==38&&ticks==80)assert(h.rings()==3&&broken>=2);
+        V pocket=h.man.body[0];h.launch();assert((pocket-h.man.body[0]).len()<1e-8);
+        while(h.state==Canyon::Flying){
+            V q=h.man.body[0],v=(q-h.man.prev[0])*(1/dt);h.step(std::clamp((x-q.x)*.6-v.x*.45,-1.,1.),0);
+            for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<35&&p.z>-94&&p.y>-2.2);
+        }
+    };
+    unsigned reached=0;
+    for(int angle=20;angle<=64;angle+=11)for(int ticks=20;ticks<=104;ticks+=14)for(double x:{-3.,0.,7.8}){
+        Canyon h(true);int before=0;
+        for(int k=0;k<Canyon::launches;k++){
+            assert(h.state==Canyon::Ready&&h.flown==k);
+            throwTo(h,angle,ticks,x);assert(h.hits>=before);before=h.hits;
+            if(h.state==Canyon::Done)break;
+        }
+        while(h.state!=Canyon::Done)h.step(0,0);
+        assert(h.flown==Canyon::launches||h.clock>=Canyon::shift);
+        assert(h.addresses()==__builtin_popcount(h.goals)&&h.win()==(h.addresses()>=Canyon::quota));
+        int broken=0,fees=0;for(auto &o:h.yard.loose){assert(std::isfinite(o.p.len()));if(o.hit){broken++;fees+=Yard::spec(o.kind).fee;}}
+        assert(broken==h.yard.smashed&&h.extra()==fees);
+        assert(bool(h.goals>>Yard::Smash&1)==(broken>=2));
+        reached|=h.goals;delivery+=h.win()&&broken>=2;
         auto total=h.score();h.step(1,0);assert(h.score()==total);
-        perfect+=h.rings()==3;
-        miss+=!h.win();
+        won+=h.win();miss+=!h.win();
+    }
+    assert(reached==(1u<<Yard::GoalCount)-1);
+    {
+        // Three different addresses in one take wins it.
+        Canyon h(true);throwTo(h,36,56,9.5);assert(h.goals>>Yard::Glasshouse&1);
+        throwTo(h,64,77,0);assert(h.goals>>Yard::Pool&1);throwTo(h,24,92,8);assert(h.goals>>Yard::Bay&1);
+        assert(h.state==Canyon::Done&&h.win());won++;
+        printf("Planned take: %d addresses, $%d\n",h.addresses(),h.score());
     }
     {
         // Sling: feet on the lawn, hands on the pouch, speed built through the stroke, a tumble that comes to rest.
-        double hardest=0,bone=0,buried=0,rolling=0,carry=0,late=0;int landed=0;
+        double hardest=0,bone=0,rolling=0,late=0,flying=0;int landed=0,thrown=0;
         for(double size:{160/178.,1.,197/178.})for(int angle:{18,38,65})for(int ticks:{20,50,80,105}){
             Canyon h(true,size);h.angle=angle;h.press();
-            auto stretch=[&]{for(auto j:bones){double rest=size*(pose[j.a]-pose[j.b]).len();
-                bone=std::max(bone,std::abs((h.man.body[j.a]-h.man.body[j.b]).len()/rest-1));}};
+            auto stretch=[&]{double worst=0;for(auto j:bones){double rest=size*(pose[j.a]-pose[j.b]).len();
+                worst=std::max(worst,std::abs((h.man.body[j.a]-h.man.body[j.b]).len()/rest-1));}return worst;};
             for(int t=0;t<ticks;t++){
-                h.step(0,0);stretch();
+                h.step(0,0);bone=std::max(bone,stretch());
                 for(int k:{8,10})assert(std::abs(h.man.body[k].y-h.footing())<.06);
                 for(int k:{4,6})assert((h.man.body[k]-h.man.body[0]).len()<.40*size);
             }
-            h.launch();V last{},touch{};bool down=false;double pace=0;
-            while(h.state!=Canyon::Done){
-                bool held=h.cradled();h.step(0,0);
+            h.launch();thrown++;V last{};double pace=0;
+            while(h.state==Canyon::Flying){
+                bool held=h.cradled();int hits=h.hits;h.step(0,0);if(h.state!=Canyon::Flying)break;
                 V v=(h.man.body[0]-h.man.prev[0])*(1/dt);
-                if(held&&h.cradled()){hardest=std::max(hardest,(v-last).len()/dt);stretch();}
-                last=v;pace=0;
-                for(int k=0;k<11;k++)pace+=(h.man.body[k]-h.man.prev[k]).len()/dt/11;
-                if(!down&&h.hits){down=true;touch=h.man.body[0];landed++;}
-                for(auto &box:h.freight)for(int k:{0,1,2}){
-                    V d=h.man.body[k]-box.p;
-                    buried+=std::max({std::abs(d.x),std::abs(d.y),std::abs(d.z)})<.42?dt:0;
-                }
+                if(held&&h.cradled()){hardest=std::max(hardest,(v-last).len()/dt);bone=std::max(bone,stretch());}
+                else if(!held)flying=std::max(flying,stretch());
+                last=v;pace=0;for(int k=0;k<11;k++)pace+=(h.man.body[k]-h.man.prev[k]).len()/dt/11;
+                if(h.hits>hits){if(!hits)landed++;else late++;}
             }
-            rolling=std::max(rolling,pace);carry=std::max(carry,(h.man.body[0]-touch).len());late+=h.hits-1;
+            rolling=std::max(rolling,pace);
         }
-        printf("Sling: stroke peaks at %.0f m/s2, limbs within %.1f%%, rests at %.2f m/s, carries up to %.1f m after landing, %.1f later hits, %.2f s inside parcels\n",
-            hardest,bone*100,rolling,carry,late/landed,buried);
-        assert(landed==36&&hardest<160&&bone<.03&&rolling<1.2&&carry<24&&late/landed>1.5&&buried<.3);
+        printf("Sling: stroke peaks at %.0f m/s2, limbs within %.1f%% on the pad and %.0f%% in a crash, rests at %.2f m/s, %.1f later hits\n",hardest,bone*100,flying*100,rolling,late/landed);
+        // 30 m/s over the 2.35 m stroke is a steady 191 m/s2 plus gravity; anything above that is a jerk.
+        assert(thrown==36&&landed>32&&hardest<210&&bone<.03&&flying<.6&&rolling<1.5&&late/landed>1.5);
+    }
+    {
+        // A body on the road against each kind of vehicle. Momentum along the road must balance.
+        auto onRoad=[](Canyon &h,int vehicle,double ahead,double height,V velocity){
+            for(int k=0;k<Yard::vehicleCount;k++)if(k!=vehicle){h.yard.traffic[k].x=k%2?-50:50;h.yard.traffic[k].v=h.yard.traffic[k].cruise=0;}
+            auto &c=h.yard.traffic[vehicle];c.x=0;c.v=c.cruise;
+            h.press();h.step(0,0);h.launch();h.state=Canyon::Flying;h.stroke=1;
+            V shift=V{ahead*c.dir(),height,c.z()}-h.man.body[0];
+            for(int k=0;k<11;k++){h.man.body[k]=h.man.body[k]+shift;h.man.prev[k]=h.man.body[k]-velocity*dt;}
+        };
+        double slow[3]{},thrown2[3]{},hurt[3]{};
+        for(int kind=0;kind<3;kind++){
+            int id=kind==0?0:kind==1?6:2;Canyon h(true);assert(h.yard.traffic[id].kind==kind);
+            onRoad(h,id,h.yard.traffic[id].length()+1.2,.95,{0,0,0});
+            auto &c=h.yard.traffic[id];double fast=c.v,lost=0,fling=0;
+            for(int f=0;f<90;f++){// Brakes manage 8.2 m/s2 at most. Whatever goes beyond that went into the body.
+                double v=c.v;h.step(0,0);lost+=std::max(0.,v-c.v-8.2*dt);
+                double vx=0;for(int k=0;k<11;k++)vx+=(h.man.body[k].x-h.man.prev[k].x)/dt/11*c.dir();fling=std::max(fling,vx);}
+            slow[kind]=lost;thrown2[kind]=fling;hurt[kind]=h.peak;
+            assert(h.goals>>Yard::Traffic&1);assert(c.wait>0&&c.dents>0&&c.shock>0);
+            assert(h.hits>0&&h.peak>fast*.6&&fling>fast*.4&&fling<fast*1.8);
+        }
+        // The light car gives up more speed than a five tonne truck.
+        assert(slow[0]>slow[1]&&slow[0]>.2);
+        // Dropped from the same height onto lumber and onto mattresses.
+        double landing[2]{};
+        for(int soft=0;soft<2;soft++){
+            int id=soft?2:6;Canyon h(true);auto &c=h.yard.traffic[id];onRoad(h,id,-.9,5,{c.cruise*c.dir(),-6,0});
+            for(int f=0;f<150&&!h.aboard;f++)h.step(0,0);for(int f=0;f<60;f++)h.step(0,0);
+            assert(h.aboard&&h.goals>>Yard::Traffic&1);landing[soft]=h.peak;
+            // Riding along, not left behind.
+            assert(std::abs(h.man.body[0].x-c.x)<4.5);
+        }
+        assert(landing[1]<landing[0]*.5);
+        // No limb ends up inside a cab, at any point of its length or speed of the body.
+        int inside=0,tries=0;
+        for(int k=0;k<48;k++){
+            int id=k%3==0?0:k%3==1?6:2;Canyon h(true);onRoad(h,id,-2.5+.11*k,2.7+.03*k,{0,-2.-.2*k,-.15*k});
+            for(int f=0;f<200&&h.state==Canyon::Flying;f++){h.step(0,0);auto &c=h.yard.traffic[id];if(f<60)continue;
+                for(auto &p:Yard::parts(c.kind)){if(p.soft||!p.h.x)continue;V d=h.man.body[0]-V{c.x+p.c.x*c.dir(),p.c.y+c.heave,c.z()+p.c.z};
+                    inside+=std::abs(d.x)<p.h.x-.12&&std::abs(d.y)<p.h.y-.12&&std::abs(d.z)<p.h.z-.12;tries++;}}
+        }
+        // Drivers see a body lying in the lane and stop short of it when there is room.
+        Canyon h(true);onRoad(h,6,22,.95,{0,0,0});double closest=99;
+        for(int f=0;f<360;f++){h.step(0,0);if(h.state!=Canyon::Flying)break;auto &c=h.yard.traffic[6];closest=std::min(closest,std::abs(h.man.body[0].x-c.x)-c.length());}
+        printf("Traffic: a standing body costs the car %.2f m/s, lumber truck %.2f, mattress truck %.2f; thrown at %.1f/%.1f/%.1f m/s, felt %.1f/%.1f/%.1f; dropped on lumber %.1f, on mattresses %.1f; hip inside bodywork %d of %d; braking truck stops %.1f m short\n",
+            slow[0],slow[1],slow[2],thrown2[0],thrown2[1],thrown2[2],hurt[0],hurt[1],hurt[2],landing[0],landing[1],inside,tries,closest);
+        assert(inside<tries/200&&closest>0);
+    }
+    {
+        // Water stops a dive without touching the tiles hard; the same drop on the lawn hurts.
+        double felt[2]{};
+        for(int wet=0;wet<2;wet++){
+            Canyon h(true);h.press();h.step(0,0);h.launch();h.stroke=1;V shift=V{0,9,wet?-39.5:-20.}-h.man.body[0];
+            for(int k=0;k<11;k++){h.man.body[k]=h.man.body[k]+shift;h.man.prev[k]=h.man.body[k]-V{0,-3,0}*dt;}
+            while(h.state==Canyon::Flying){h.step(0,0);if(wet)for(int k=0;k<11;k++)assert(h.man.body[k].y>-Yard::poolDeep-.05);}
+            felt[wet]=h.peak;if(wet)assert(h.goals>>Yard::Pool&1);
+        }
+        printf("Pool: a 9 m drop is felt at %.1f, on grass %.1f\n",felt[1],felt[0]);
+        assert(felt[1]<felt[0]*.8);
     }
     {
         // Nobody stays pinned against a boulder: ground covered, over many fixed inputs.
@@ -122,8 +195,8 @@ int main(){
     }
     assert(gold>0&&gold<finishes&&delivery>0);
     printf("Sponsor runs: %d gold finishes, %d freight finishes\n",gold,delivery);
-    assert(finishes>0&&miss>0&&perfect>0);
+    assert(finishes>0&&miss>0&&won>0);
     printf("Tumble: shins stay %.3f m apart, forearms %.3f m from shins, chest within %.0f deg of the limbs, %.1f deg per tick at most\n",legGap,armGap,rollError*57.3,rollStep*57.3);
     assert(legGap>.08&&armGap>.06&&rollError<1.3&&rollStep<.2);
-    printf("17 downhill routes (%d finishes), 60 launches (%d perfect), combo and cooldown checks passed\n",finishes,perfect);
+    printf("17 downhill routes (%d finishes), 105 sling takes (%d won), combo and cooldown checks passed\n",finishes,won);
 }

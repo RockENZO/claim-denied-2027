@@ -51,9 +51,9 @@ int main(){
             for(int angle:{30,38,47})for(int ticks=40;ticks<=100;ticks+=10){
                 Canyon h(true,size);h.balance=balance;h.angle=angle;h.press();
                 for(int t=0;t<ticks;t++)h.step(0,0);
-                assert(std::abs(h.man.body[0].z-h.power*1.15)<1e-8);
-                h.launch();for(int f=0;f<700;f++)h.step(0,0);
-                assert(h.state==Canyon::Done);rings[b]+=h.rings()==3;
+                assert(std::abs(h.man.body[0].z-h.power*Canyon::draw)<1e-8);
+                h.launch();while(h.state==Canyon::Flying)h.step(0,0);
+                assert(h.flown==1&&h.hits>0);rings[b]+=h.addresses()>0;
             }
             Canyon air(true,size);air.balance=balance;air.press();for(int t=0;t<80;t++)air.step(0,0);
             air.launch();for(int f=0;f<90;f++)air.step(1,0);drift[b]=air.man.body[0].x;
@@ -72,7 +72,7 @@ int main(){
         assert(s.phase==Tow::Done);double tow=stretch(s.man);
         Bumper c;c.rider.stature=size;c.phase=Bumper::Driving;c.bail();for(int i=0;i<240;i++)c.step(0,0);
         assert(c.phase==Bumper::Done&&c.rider.impact>0);double bail=stretch(c.rider);
-        printf("%.0f cm: grip gap %.3f leg reach %.3f foot slip %.4f, cart %d/61 wins max %d boxes, limb error cart %.3f tow %.3f bail %.3f, downhill finishes %d/%d/%d, 3-ring slings %d/%d/%d, air drift %.2f/%.2f/%.2f m (balance .1/.5/.9)\n",
+        printf("%.0f cm: grip gap %.3f leg reach %.3f foot slip %.4f, cart %d/61 wins max %d boxes, limb error cart %.3f tow %.3f bail %.3f, downhill finishes %d/%d/%d, slings reaching an address %d/%d/%d, air drift %.2f/%.2f/%.2f m (balance .1/.5/.9)\n",
             size*178,gap,leg,slip,wins,hits,limb,tow,bail,finish[0],finish[1],finish[2],rings[0],rings[1],rings[2],drift[0],drift[1],drift[2]);
         assert(gap<1e-9&&leg<1.09&&slip<1e-6&&limb<.15&&tow<.15&&bail<.15&&wins>0);
     }
