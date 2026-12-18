@@ -152,12 +152,15 @@ static void drawHill(){
               @[h.sling?@"delivery bonus":@"finish bonus",cash(h.style)],
               @[h.sling?@"property damage":@"gold gates",cash(h.extra())]],
             cash(h.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
-        type([NSString stringWithFormat:@"best    $%d",hillHigh],1144,183,23,paper,1);
+        if(Receipt::progress>=.45)return;
+        rotatePrint(700+600*MenuMotion::ease(Receipt::progress/.45),-48,0);
+        type([NSString stringWithFormat:@"best    $%d",hillHigh],265,185,23,paper,.5);
         if(h.peakPart>=0){
             film(h.peakPart,153,237,225,-3,1);
             type([NSString stringWithFormat:@"%@    %.1f m/s",partName(h.peakPart),h.peak],265,480,23,white,.5);
         }
         type([NSString stringWithFormat:@"peak combo    %d×",h.best],167,531,24);
+        [NSGraphicsContext restoreGraphicsState];
         return;
     }
     clockBug(h.sling?Canyon::shift-h.clock:30-h.time,h.sling?@"air mail":@"downhill deductible");
@@ -220,7 +223,7 @@ static void drawRoof(const Game &g){
         if(match.enabled){
             int diff=match.playerWins-match.rivalWins;
             NSString *heading=match.round==3?(diff>0?[talent() stringByAppendingString:@" wins"]:diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round %d / 3",match.round];
-            bill(heading,@"Five boxes and a voluntary exit. Read the fine print.",
+            bill(heading,match.round==3&&diff>0?Booth::line[Booth::DuelWin]:@"Five boxes and a voluntary exit. Read the fine print.",
                 @[@[[NSString stringWithFormat:@"%@   /   %d boxes",talent(),g.hits],cash(Duel::points(g))],
                   @[[NSString stringWithFormat:@"ed   /   %d boxes",match.rival.hits],cash(Duel::points(match.rival))]],
                 [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
@@ -235,8 +238,8 @@ static void drawRoof(const Game &g){
                   @[g.mounted?@"bail out bonus + ride":@"bail out bonus",cash((g.manual&&g.hits?Game::bailFee:0)+g.ridePay())]],
                 cash(g.score()),padUI?@"X   retry     Y   replay     B   events":@"R   retry     P   replay     ESC   events");
         }
-        if(!match.enabled)type([NSString stringWithFormat:@"best    $%d",best],1144,183,23,paper,1);
-        headshot(114,288,280,g.won()?0:-8,std::clamp(g.impact*.10,0.,1.));return;
+        if(!match.enabled&&Receipt::progress==0)type([NSString stringWithFormat:@"best    $%d",best],1144,156,23,paper,1);
+        resultPortrait(std::clamp(g.impact*.10,0.,1.));return;
     }
     clockBug(g.time,@"rooftop checkout");
     type(replay?@"½×":[NSString stringWithFormat:@"round %d",match.round],640,29,37,paper,.5);

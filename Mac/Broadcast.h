@@ -115,28 +115,3 @@ static void meter(double x,double y,double w,double value,bool gradient=false){
 }
 #include "MenuMotion.h"
 static double billAge=1.;
-static void bill(NSString *heading,NSString *line,NSArray *rows,NSString *total,NSString *controls){
-    overlay(0,0,1280,720,blackInk,.24);
-    overlay(0,87,1280,536,0x141617,.78);
-    panel(0,87,1280,3,paper);panel(0,622,1280,3,paper);
-    type(heading,120,115,51,paper,0,@"HelveticaNeue-Bold",true,436);
-    type(line,122,182,24);
-    for(NSUInteger i=0;i<rows.count;i++){
-        double y=246+47*i;
-        double reveal=MenuMotion::ease((billAge-i*.073)/.17);
-        if(reveal<=0)continue;
-        if(reveal<1)overlay(484,y-3,670,40,0xb2dcff,.14*(1-reveal));
-        type(rows[i][0],494-28*(1-reveal),y,26);
-        type(rows[i][1],1144+32*(1-reveal),y,26,paper,1);
-    }
-    panel(493,487,660,2,paper);
-    double stamp=MenuMotion::ease((billAge-rows.count*.073-.04)/.19);
-    if(stamp>0){
-        rotatePrint(821,537-24*(1-stamp),-3*(1-stamp));
-        cut(-342,-32,685,64,redInk);
-        type([total hasPrefix:@"$"]?@"base fee":@"series",-314,-21,33);
-        type(total,323,-21,33,paper,1,@"HelveticaNeue-Bold",true,410);
-        [NSGraphicsContext restoreGraphicsState];
-    }
-    type(controls,1155,651,24,paper,1,@"HelveticaNeue-Bold",true,585);
-}

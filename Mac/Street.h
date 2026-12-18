@@ -398,11 +398,11 @@ static void drawTow(){
     const auto &t=currentTow();
     if(t.phase==Tow::Done&&!replay){
         bill(t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
-            t.won()?@"Your commute is no longer reimbursable.":@"The bin lid made it. HR has questions.",
+            t.strikes?Booth::line[Booth::Airbags]:t.won()?@"Your commute is no longer reimbursable.":@"The bin lid made it. HR has questions.",
             receipt(t),
             cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
-        type([NSString stringWithFormat:@"best    $%d",streetBest],1144,183,23,paper,1);
-        headshot(114,288,280,t.won()?0:-8);return;
+        if(Receipt::progress==0)type([NSString stringWithFormat:@"best    $%d",streetBest],1144,156,23,paper,1);
+        resultPortrait(t.won()?0:1);return;
     }
     clockBug(std::max(0.,Tow::clockLimit-t.time),@"rush hour");
     NSArray *counts=@[@"",[NSString stringWithFormat:@"%d yd",t.yards()],[NSString stringWithFormat:@"%d/1",std::min(1,t.strikes)],

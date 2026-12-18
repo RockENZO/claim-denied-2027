@@ -147,11 +147,11 @@ static void drawArena(){
     auto &b=derby();
     if(b.phase==Bumper::Done&&!replay){
         bill(b.won()?@"last car standing":b.fell()?@"wrong floor":b.bailed?@"early exit":@"time's up",
-             b.fell()?@"The elevator was included in the rental.":@"Parking validation has been suspended.",
+             b.fell()?@"The elevator was included in the rental.":Booth::line[Booth::Parking],
              @[@[@"rivals out",cash((3-b.rivals())*Bumper::rivalFee)],@[@"vent damage",cash(b.smashed()*Bumper::ventFee)],@[@"survivor",cash(b.won()?Bumper::survivorFee:0)]],
              cash(b.score()),life.forcedRestart?(life.coma&&!life.rescueOk?@"resuscitation failed   /   recasting":@"hospital transfer   /   short on cash"):
              life.coma?@"emergency admission":life.grounded()?(padUI?@"LB    hospital":@"TAB    hospital"):padUI?@"A   retry    Y   replay    B   events":@"SPACE   retry    P   replay    ESC   events");
-        headshot(122,275,256,b.won()?0:-9);return;
+        resultPortrait(b.won()?0:1);return;
     }
     clockBug(90-b.time,@"roof riot");
     objective(466,Finish,[NSString stringWithFormat:@"%d / 3 out",3-b.rivals()],!b.rivals());
