@@ -151,7 +151,7 @@ static void jobBoard(){
 }
 static void drawTown(){
     if(jobs){jobBoard();return;}
-    cut(25,22,1230,67,blackInk);type(wallet(),52,38,26);
+    cut(25,22,1230,67,blackInk);type([NSString stringWithFormat:@"%@    /    %@",wallet(),fans()],52,38,26,paper,0,@"HelveticaNeue-Bold",true,720);
     cut(25,89,1230,28,blackInk);type(profile(),52,92,18,paper);
     NSString *housing=life.home?@"villa":life.lease?[NSString stringWithFormat:@"rent  %d takes",life.lease]:@"no lease";
     type([NSString stringWithFormat:@"%@    /    %@    /    care $%d",life.car?@"sedan":@"on foot",housing,life.cost()],1224,39,24,paper,1);
