@@ -9,6 +9,14 @@ static NSData *sourceData;
 static SCNGeometryElement *element;
 static SCNMaterial *fabric;
 static int look=0;
+// Facial landmarks per scanned head, in bind space. Expression regions are placed from these.
+struct FaceMap {float eye=1.636f,mouth=1.553f,front=.03f;};
+// A performer with their own scan: mesh, topology, UVs, material and face landmarks,
+// retargeted onto the shared skeleton so physics and posing stay identical.
+struct Body {NSData *data=nil;SCNGeometryElement *element=nil;SCNGeometrySource *uv=nil;SCNMaterial *material=nil;FaceMap map;};
+static Body ownBody[4];
+static FaceMap runnerMap;
+static bool independent(int style){return style>=0&&style<4&&ownBody[style].data;}
 static void costume(SCNNode *target,int style){
     auto hat=[target childNodeWithName:@"cast" recursively:NO];
     if(!style){hat.hidden=YES;return;}
@@ -44,7 +52,8 @@ static void costume(SCNNode *target,int style){
 }
 static SCNGeometrySource *texcoords;
 // Author the cast in bind space once. The wrist, ankle and neck seams stay pinned.
-static NSData *fittedMesh(int style){
+static NSData *fittedMesh(int style,bool cast=false){
+    if(cast&&independent(style))return ownBody[style].data;
     static NSData *fits[4];
     if(fits[style])return fits[style];
     struct Fit {float shoulders,waist,jaw,cheeks;};
@@ -88,8 +97,11 @@ static NSData *fittedMesh(int style){
     fits[style]=data;return data;
 }
 // Facial deltas in local mesh coordinates, evaluated before skinning.
-static F3 expression(F3 p,float strain,float blink){
-    if(p.y<1.47f||p.y>1.70f||p.z<.043f)return p;
+static F3 expression(F3 p,float strain,float blink,const FaceMap &m=runnerMap){
+    // Shift into the reference head's landmark frame, deform, then shift back.
+    float dy=m.eye-1.636f,dz=m.front-.03f;
+    p.y-=dy;p.z-=dz;
+    if(p.y<1.47f||p.y>1.70f||p.z<.043f){p.y+=dy;p.z+=dz;return p;}
     auto band=[](float d){float a=std::max(0.f,1-d*d);return a*a;};
     float mask=std::clamp((p.z-.043f)/.04f,0.f,1.f);
     float eye=band((std::abs(p.x)-.033f)/.029f)*mask;
@@ -101,9 +113,14 @@ static F3 expression(F3 p,float strain,float blink){
     p.y-=(p.y-1.622f)*lid*std::max(blink*.95f,strain*.46f);
     p.x+=p.x*lip*strain*.24f;
     p.z+=strain*(lip*.004f-jaw*.007f);
+    p.y+=dy;p.z+=dz;
     return p;
 }
-static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style){
+static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false){
+    bool own=cast&&independent(style);
+    NSData *mesh=own?ownBody[style].data:sourceData;
+    const FaceMap &map=own?ownBody[style].map:runnerMap;
+    if(own)material=ownBody[style].material;
     // Dual-quaternion skinning keeps twisted sleeves and bent knees full.
     simd_float4 real[24],dual[24];
     for(int j=0;j<24;j++){
@@ -112,10 +129,10 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         real[j]=rotation.vector;
         dual[j]=simd_mul(translation,rotation).vector*.5f;
     }
-    int count=int(sourceData.length/52);
+    int count=int(mesh.length/52);
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
-    auto src=(const float*)fittedMesh(style).bytes;
+    auto src=(const float*)fittedMesh(style,cast).bytes;
     for(int i=0;i<count;i++,src+=13){
         auto ids=(const unsigned char*)(src+8);
         simd_float4 r={},d={};
@@ -127,17 +144,66 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
-        F3 v=simd_act(rotation,expression(F3{src[0],src[1],src[2]},strain,blink))+translation;
+        F3 v=simd_act(rotation,expression(F3{src[0],src[1],src[2]},strain,blink,map))+translation;
         F3 n=simd_normalize(simd_act(rotation,F3{src[3],src[4],src[5]}));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
     };
-    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),texcoords] elements:@[element]];
+    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),own?ownBody[style].uv:texcoords] elements:@[own?ownBody[style].element:element]];
     geo.firstMaterial=material;target.geometry=geo;
 }
 static F3 point(V p){return F3{float(p.x),float(p.y),float(p.z)};}
+static SCNMaterial *scanMaterial(NSData *diffuse,NSData *normal,NSData *packed){
+    auto cloth=[SCNMaterial material];
+    cloth.diffuse.contents=[[NSImage alloc]initWithData:diffuse];
+    cloth.normal.contents=[[NSImage alloc]initWithData:normal];
+    cloth.normal.intensity=.72;
+    auto channels=[[NSImage alloc]initWithData:packed];
+    cloth.lightingModelName=SCNLightingModelPhysicallyBased;
+    cloth.roughness.contents=channels;cloth.roughness.textureComponents=SCNColorMaskGreen;
+    cloth.metalness.contents=channels;cloth.metalness.textureComponents=SCNColorMaskBlue;
+    cloth.diffuse.mipFilter=SCNFilterModeLinear;cloth.diffuse.maxAnisotropy=8;
+    cloth.doubleSided=YES;
+    return cloth;
+}
+// Load another Grab3D scan with the same 24-joint rig. Each vertex is moved by its
+// skin-weighted joint offsets so the scan binds to the shared skeleton exactly.
+static void loadPerformer(int style,NSString *name,FaceMap map){
+    NSData *file=[NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:name withExtension:@"glb"]];
+    if(file.length<28)return;   // Missing asset: the performer falls back to the shared scan.
+    auto bytes=(const uint8_t*)file.bytes;
+    unsigned length=0;memcpy(&length,bytes+12,4);
+    NSDictionary *g=[NSJSONSerialization JSONObjectWithData:[file subdataWithRange:NSMakeRange(20,length)] options:0 error:nullptr];
+    if([g[@"bufferViews"] count]<6||[g[@"skins"][0][@"joints"] count]!=24)return;
+    auto chunk=[&](int i){
+        NSDictionary *v=g[@"bufferViews"][i];
+        return [file subdataWithRange:NSMakeRange(28+length+[v[@"byteOffset"] unsignedIntValue],[v[@"byteLength"] unsignedIntValue])];
+    };
+    if([g[@"bufferViews"][3][@"byteStride"] intValue]!=52)return;
+    NSMutableData *data=[chunk(3) mutableCopy];
+    NSData *matrices=chunk(5);
+    F3 offset[24];
+    for(int i=0;i<24;i++){
+        Mat m;memcpy(&m,(const char*)matrices.bytes+64*i,64);
+        offset[i]=restPos[i]-simd_inverse(m).columns[3].xyz;
+    }
+    int count=int(data.length/52);
+    auto v=(float*)data.mutableBytes;
+    for(int i=0;i<count;i++,v+=13){
+        auto ids=(const unsigned char*)(v+8);
+        F3 shift={};
+        for(int j=0;j<4;j++)if(ids[j]<24)shift+=v[9+j]*offset[ids[j]];
+        v[0]+=shift.x;v[1]+=shift.y;v[2]+=shift.z;
+    }
+    NSData *faces=chunk(4);
+    Body &b=ownBody[style];
+    b.element=[SCNGeometryElement geometryElementWithData:faces primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:faces.length/12 bytesPerIndex:4];
+    b.uv=[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticTexcoord vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:24 dataStride:52];
+    b.material=scanMaterial(chunk(1),chunk(0),chunk(2));
+    b.map=map;b.data=data;
+}
 static void loadRunner(){
     NSURL *url=[NSBundle.mainBundle URLForResource:@"Runner" withExtension:@"glb"];
     NSData *file=[NSData dataWithContentsOfURL:url];
@@ -192,6 +258,8 @@ static void loadRunner(){
             stridePose[f][i]=i?stridePose[f][parent]+simd_act(rot[parent],F3{p[0],p[1],p[2]}*.01f):F3{0,p[1]*.01f,0};
         }
     }
+    // Kit Fox: Grab3D Hiker scan (CC0), see Assets/NOTICE.md.
+    loadPerformer(1,@"Kit",FaceMap{1.612f,1.552f,-.007f});
 }
 static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};
@@ -273,6 +341,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     int style=cast>=0?cast:material==fabric?look:1;
     float strain=stress>=0?stress:std::min(1.,g.fall*3+g.impact*.08);
     float blink=std::max(0.,1.-std::abs(std::fmod(g.time+style*.49,3.2)-1.8)/.085);
-    deform(target,material,strain,blink,style);
-    if(material==fabric||cast>=0)costume(target,style);
+    bool performer=material==fabric||cast>=0;
+    deform(target,material,strain,blink,style,performer);
+    if(performer)costume(target,independent(style)?0:style);
 }

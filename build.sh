@@ -16,7 +16,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 mkdir -p "$app/Contents/Resources"
-cp Assets/Runner.glb "$app/Contents/Resources/"
+cp Assets/Runner.glb Assets/Cast/*.glb "$app/Contents/Resources/"
 cp Assets/Rooftop/*.jpg "$app/Contents/Resources/"
 cp Assets/Canyon/*.jpg "$app/Contents/Resources/"
 cp Assets/Show/*.jpg Assets/Show/*.png "$app/Contents/Resources/"

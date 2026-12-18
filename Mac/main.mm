@@ -478,6 +478,8 @@ int main(int argc,char**argv){@autoreleasepool{
     makeWorld(view);syncScene(game);
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
+    // Capture runs can pick the performer without touching the saved career.
+    if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];
         bool video=argc>2&&!strcmp(argv[2],"video");
@@ -527,6 +529,31 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         printf("face cam: %d renders, mean %.2f ms, worst %.2f ms (pose + snapshot)\n",FaceCam::renders,FaceCam::renderMs/FaceCam::renders,worstMs);
         return 0;
+    }
+    if(argc>1&&strcmp(argv[1],"--lineup")==0){
+        // Front and side of each performer in the cart grip pose, for model and seam checks.
+        auto studio=[SCNScene scene];auto stage=studio.rootNode;
+        studio.background.contents=rgb(0x30343c);
+        auto key=node(stage,nil,{-2,4,3},0);key.light=[SCNLight light];key.light.type=SCNLightTypeDirectional;key.light.intensity=1000;[key lookAt:xyz({0,1,0})];
+        auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=520;
+        auto lens=node(stage,nil,{},0);lens.camera=[SCNCamera camera];lens.camera.fieldOfView=24;
+        auto r=[SCNRenderer rendererWithDevice:nil options:nil];r.scene=studio;r.pointOfView=lens;
+        auto sheet=[[NSImage alloc]initWithSize:NSMakeSize(4*300,2*560)];
+        for(int who=0;who<4;who++){
+            life.cast=who;wardrobe();
+            auto subject=node(stage,nil,{},0);
+            Game pose;animateRunner(pose,subject,fabric);
+            for(int view=0;view<2;view++){
+                F3 target=simd_make_float3(point(pose.body[0]))+F3{0,.06f,0};
+                lens.simdPosition=target+(view?F3{3.9f,.35f,0}:F3{0,.35f,-3.9f});
+                [lens lookAt:xyz({target.x,target.y,target.z})];
+                auto shot=[r snapshotAtTime:0 withSize:CGSizeMake(300,560) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+                [sheet lockFocus];[shot drawInRect:NSMakeRect(who*300,(1-view)*560,300,560)];[sheet unlockFocus];
+            }
+            [subject removeFromParentNode];
+        }
+        auto bitmap=[NSBitmapImageRep imageRepWithData:sheet.TIFFRepresentation];
+        return [[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:@".build/body01/lineup.jpg" atomically:YES]?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--portrait")==0){
         if(argc>2){life.cast=atoi(argv[2]);wardrobe();}

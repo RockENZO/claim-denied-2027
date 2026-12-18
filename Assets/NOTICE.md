@@ -2,6 +2,12 @@ Runner.glb is the rigged download of [Man in T-Shirt and Jeans](https://grab3d.c
 
 SHA-256 fd28741177f5dda9942aa444b3035d11d07d80f7b70044445ececb1586d98d5f
 
+## Cast
+
+Cast/Kit.glb is the rigged download of [Hiker](https://grab3d.com/models/characters/hiker/) by Grab3D, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), downloaded 2026-12-18 and bundled unmodified. It shares the Runner rig layout (24 joints, 52-byte interleaved vertices). At load time each vertex is moved by its skin-weighted joint offsets so the scan binds to the Runner skeleton. Kit Fox uses it; Show/Kit*.png are fallback stills rendered from it by this game.
+
+SHA-256 1235034c1d7224aeba9a51fe528bf80a19cd37ba67a8897a4a07d8781b96fbb1
+
 ## Rooftop environment
 
 [Poly Haven CC0](https://polyhaven.com/license) assets bundled for offline play.

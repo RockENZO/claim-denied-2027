@@ -8,11 +8,15 @@ static Claims::Face face;
 static SCNRenderer *renderer;
 static SCNNode *bust,*neck,*bindSpace,*lens;
 static SCNMaterial *skin;
-static int cast=-1,keptCount=0;
-static std::vector<uint32_t> kept;        // source vertex for each bust vertex
-static std::vector<float> neckWeight;     // 0 at the collarbone, 1 above the jaw
-static SCNGeometryElement *triangles;
-static SCNGeometrySource *uv;
+static int cast=-1;
+// Head-and-shoulders cut of one scan, built once per scan.
+struct Cut {
+    std::vector<uint32_t> kept;      // source vertex for each bust vertex
+    std::vector<float> neck;         // 0 at the collarbone, 1 above the jaw
+    SCNGeometryElement *triangles=nil;
+    SCNGeometrySource *uv=nil;
+};
+static Cut cuts[5];                  // 0-3: performers with their own scan, 4: shared scan
 static NSImage *frame;
 static double lastClock=-1,lastWall=0,shownAt=-1,renderMs=0;
 static int renders=0;
@@ -21,8 +25,10 @@ static const F3 pivot={0,1.462f,-.012f};
 
 // Expression deltas in bind space, calibrated to the scanned head: eye line at
 // y 1.636, brow ridge 1.662, nose tip 1.59, mouth line 1.553, chin 1.51.
-static F3 perform(F3 p,const Claims::Face &f){
-    if(p.y<1.47f||p.y>1.71f||p.z<.03f)return p;
+static F3 perform(F3 p,const Claims::Face &f,const FaceMap &m){
+    float dy=m.eye-1.636f,dz=m.front-.03f;
+    p.y-=dy;p.z-=dz;
+    if(p.y<1.47f||p.y>1.71f||p.z<.03f)return F3{p.x,p.y+dy,p.z+dz};
     auto band=[](float d){float a=std::max(0.f,1-d*d);return a*a;};
     auto ramp=[](float a,float b,float x){float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
     float ax=std::abs(p.x);
@@ -54,37 +60,45 @@ static F3 perform(F3 p,const Claims::Face &f){
     p.y-=jaw*.019f*open;p.z-=jaw*.006f*open;
     p.x+=p.x*lip*(.30f*tense+.22f*pain-.12f*shock);
     p.y+=corner*.003f*(tense-.8f*pain);p.z-=corner*.004f*(tense+pain);
-    return p;
+    return F3{p.x,p.y+dy,p.z+dz};
 }
-static bool prepare(){
-    if(renderer)return true;
-    if(failed||!sourceData)return false;
-    auto src=(const float*)sourceData.bytes;
-    int count=int(sourceData.length/52);
+static Cut &cutFor(int style){
+    bool own=independent(style);
+    Cut &c=cuts[own?style:4];
+    if(c.triangles)return c;
+    NSData *mesh=own?ownBody[style].data:sourceData;
+    SCNGeometryElement *source=own?ownBody[style].element:element;
+    auto src=(const float*)mesh.bytes;
+    int count=int(mesh.length/52);
     // Keep the head, neck and the top of the shoulders.
     std::vector<int> remap(count,-1);
     for(int i=0;i<count;i++){
         const float *v=src+13*i;
-        if(v[1]>1.25f&&std::abs(v[0])<.34f){remap[i]=int(kept.size());kept.push_back(i);}
+        if(v[1]>1.25f&&std::abs(v[0])<.34f){remap[i]=int(c.kept.size());c.kept.push_back(i);}
     }
-    auto faces=(const uint32_t*)element.data.bytes;
+    auto faces=(const uint32_t*)source.data.bytes;
     std::vector<uint32_t> tris;
-    for(NSInteger t=0;t<element.primitiveCount;t++){
-        uint32_t a=faces[3*t],b=faces[3*t+1],c=faces[3*t+2];
-        if(remap[a]>=0&&remap[b]>=0&&remap[c]>=0)tris.insert(tris.end(),{uint32_t(remap[a]),uint32_t(remap[b]),uint32_t(remap[c])});
+    for(NSInteger t=0;t<source.primitiveCount;t++){
+        uint32_t a=faces[3*t],b=faces[3*t+1],d=faces[3*t+2];
+        if(remap[a]>=0&&remap[b]>=0&&remap[d]>=0)tris.insert(tris.end(),{uint32_t(remap[a]),uint32_t(remap[b]),uint32_t(remap[d])});
     }
-    keptCount=int(kept.size());
-    std::vector<float> coords(keptCount*2);
-    neckWeight.resize(keptCount);
-    for(int i=0;i<keptCount;i++){
-        const float *v=src+13*kept[i];
+    int kept=int(c.kept.size());
+    std::vector<float> coords(kept*2);
+    c.neck.resize(kept);
+    for(int i=0;i<kept;i++){
+        const float *v=src+13*c.kept[i];
         coords[2*i]=v[6];coords[2*i+1]=v[7];
         float t=std::clamp((v[1]-1.40f)/.12f,0.f,1.f);
-        neckWeight[i]=t*t*(3-2*t);
+        c.neck[i]=t*t*(3-2*t);
     }
     NSData *uvData=[NSData dataWithBytes:coords.data() length:coords.size()*4];
-    uv=[SCNGeometrySource geometrySourceWithData:uvData semantic:SCNGeometrySourceSemanticTexcoord vectorCount:keptCount floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:0 dataStride:8];
-    triangles=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tris.data() length:tris.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tris.size()/3 bytesPerIndex:4];
+    c.uv=[SCNGeometrySource geometrySourceWithData:uvData semantic:SCNGeometrySourceSemanticTexcoord vectorCount:kept floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:0 dataStride:8];
+    c.triangles=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tris.data() length:tris.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tris.size()/3 bytesPerIndex:4];
+    return c;
+}
+static bool prepare(){
+    if(renderer)return true;
+    if(failed||!sourceData)return false;
     // Studio: warm key, cool rim and a soft fill, like a handheld on-set light.
     auto studio=[SCNScene scene];auto stage=studio.rootNode;
     studio.background.contents=NSColor.clearColor;
@@ -111,12 +125,12 @@ static bool prepare(){
 }
 static void dress(){
     if(cast==look)return;
-    cast=look;skin=[fabric copy];
+    cast=look;skin=[independent(look)?ownBody[look].material:fabric copy];
     // costume() places head props from rig[17]; author them once in bind space.
     auto orientation=rig[17].simdOrientation;auto position=rig[17].simdPosition;
     rig[17].simdOrientation=simd_quaternion(0.f,F3{0,1,0});
     rig[17].simdPosition=restPos[17]-restPos[17];
-    costume(bindSpace,look);
+    costume(bindSpace,independent(look)?0:look);
     rig[17].simdOrientation=orientation;rig[17].simdPosition=position;
 }
 static void pose(){
@@ -130,23 +144,26 @@ static void pose(){
     auto still=simd_quaternion(0.f,F3{0,1,0});
     for(int i=0;i<=steps;i++)partial[i]=simd_slerp(still,head,float(i)/steps);
     float breath=std::sin(float(f.breath))*(f.reduced?.4f:1.f);
-    auto src=(const float*)fittedMesh(look).bytes;
+    Cut &c=cutFor(look);
+    const FaceMap &map=independent(look)?ownBody[look].map:runnerMap;
+    int keptCount=int(c.kept.size());
+    auto src=(const float*)fittedMesh(look,true).bytes;
     NSMutableData *out=[NSMutableData dataWithLength:keptCount*32];
     auto dst=(simd_float4*)out.mutableBytes;
     for(int i=0;i<keptCount;i++){
-        const float *v=src+13*kept[i];
-        F3 p=perform(F3{v[0],v[1],v[2]},f),n={v[3],v[4],v[5]};
+        const float *v=src+13*c.kept[i];
+        F3 p=perform(F3{v[0],v[1],v[2]},f,map),n={v[3],v[4],v[5]};
         // Chest and shoulders rise slightly with each breath.
-        float chest=1-neckWeight[i];
+        float chest=1-c.neck[i];
         p.y+=chest*.0032f*breath;p.z+=chest*std::max(0.f,v[2])*.012f*breath;
-        auto q=partial[int(neckWeight[i]*steps+.5f)];
+        auto q=partial[int(c.neck[i]*steps+.5f)];
         p=simd_act(q,p-pivot)+pivot;n=simd_act(q,n);
         dst[2*i]=simd_make_float4(p,1);dst[2*i+1]=simd_make_float4(n,0);
     }
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:keptCount floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
     };
-    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),uv] elements:@[triangles]];
+    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),c.uv] elements:@[c.triangles]];
     geo.firstMaterial=skin;bust.geometry=geo;
 }
 // Advance the face on the given clock (simulation seconds), or on wall time when
