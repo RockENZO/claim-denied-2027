@@ -4,7 +4,7 @@
 
 - 最新实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。运行原生应用 `--economy` 可重现 [六格验收图](Economy.jpg)。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 CART-02。沿用 CART-01 的 Game::posture()、skid 与 --preview duel 急刹帧，优先做鞋底摩擦声、擦痕、离把过渡及护栏遮挡检查。加入上车滑行玩法待用户决定。CART-01 的 454 组基线为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 CART-02。沿用 CART-01 的 Game::posture()、skid 与 --preview duel 急刹帧，优先做鞋底摩擦声、擦痕、离把过渡及护栏遮挡检查。Rock 2026-12-18 决定加入上车滑行，与弃车撞箱并存，范围和验收标准见 BACKLOG 的 CART-02。CART-01 的 454 组基线为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
