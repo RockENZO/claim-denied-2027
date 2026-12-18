@@ -95,20 +95,22 @@ static void syncScene(const Game &g){
     cam.position=xyz({p.x+side*distance*cos(orbit),1.56+a*(2.15+.48*p.y)+1.35*lift,
                       p.z-1.68+3.4*a+distance*sin(orbit)});
     [cam lookAt:xyz({p.x,.93+(p.y-.8)*a,p.z-.99+.99*a+.76*lift}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-    if(match.enabled&&!replay){
-        double chase=(1-a)*(1-lift);
-        cam.position=xyz({cam.position.x,cam.position.y+.54*chase,cam.position.z+3.3*chase});
-        [cam lookAt:xyz({p.x,.93+(p.y-.8)*a,p.z-.99+.99*a-.32*chase+.76*lift}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-    }
-    // Keep both performers in frame at the start, then track the selected cart.
-    if(match.enabled&&!replay&&g.time<2.6){
-        double t=std::clamp((g.time-1.1)/1.5,0.,1.);t=t*t*(3-2*t);
-        auto old=cam.position;
-        V wide={-1.2,2.8,p.z+8.5};
-        cam.position=xyz(wide*(1-t)+V{old.x,old.y,old.z}*t);
-        [cam lookAt:xyz(V{0,.85,p.z-1.1}*(1-t)+V{p.x,.93+(p.y-.8)*a,p.z-1.31}*t) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-    }
     cam.camera.fieldOfView=34+7*a;
+    if(match.enabled&&!replay){
+        // Broadside coverage holds both racers until the first impact.
+        V other=opponent().body[0];
+        double mid=(p.z+other.z)*.5;
+        double pull=std::clamp((g.time-.6)/2.6,0.,1.);
+        pull=pull*pull*(3-2*pull);
+        double close=std::clamp((g.fall-.14)/.64,0.,1.);
+        close=close*close*(3-2*close);
+        V track={-8.3-2.2*pull,2.12+.65*pull,mid+3.9-2.9*pull};
+        V crash=track*(1-close)+V{cam.position.x,cam.position.y,cam.position.z}*close;
+        cam.position=xyz(crash);
+        V focus=V{-.9,.92,mid-1.2}*(1-close)+p*close;
+        [cam lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        cam.camera.fieldOfView=42+pull*5-6*close;
+    }
     V eye={cam.position.x,cam.position.y,cam.position.z};
     sky.position=cam.position;
     keyLight.position=xyz(p+V{-12,12,-7});

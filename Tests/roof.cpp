@@ -4,6 +4,18 @@
 using namespace Roof;
 
 int main(){
+    Crate center{},left{},right{};
+    center.kick({0,0,.5},{0,0,-2});
+    left.kick({-.4,0,.5},{0,0,-2});
+    right.kick({.4,0,.5},{0,0,-2});
+    assert(center.omega==0 && left.omega<0 && left.omega==-right.omega);
+    left.rotateBox(true);right.rotateBox(false);
+    assert(left.spin==-right.spin && -left.omega<right.omega);
+    Game folded;
+    folded.body[8]=folded.body[0];folded.prev=folded.body;
+    folded.jointLimits();
+    assert((folded.body[8]-folded.body[0]).len()>0);
+    for(int i=0;i<11;i++)assert((folded.body[i]-folded.prev[i]).len()<1e-9);
     int wins=0, runs=0, plants=0, maxHits=0;
     double slip=0, peak=0;
     for(int launch=0;launch<=600;launch+=4)for(int steer=-1;steer<=1;steer++){

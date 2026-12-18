@@ -102,7 +102,7 @@ static void loadRunner(){
         }
     }
 }
-static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric){
+static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr){
     const F3 up={0,1,0};
     auto turn=simd_quaternion(float(M_PI),up);
     auto lean=simd_mul(simd_quaternion(-.59f,F3{1,0,0}),turn);
@@ -131,9 +131,18 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     for(int s=0;s<2;s++){
         int a=1+4*s,b=13+8*s;
         float sign=s?1:-1;
-        F3 thigh=hip+simd_act(turn,restPos[a]-restPos[0]);
+        F3 thigh=hip+simd_act(loose?lean:turn,restPos[a]-restPos[0]);
         F3 knee=point(g.body[7+2*s]),ankle=point(g.body[8+2*s]);
         F3 toe=ankle+F3{0,-.115f,-.1f};
+        if(shoe)toe=ankle+point(*shoe);
+        else if(loose){
+            // A tumbling shoe follows the shin, with dorsiflexion limited by the calf.
+            F3 shin=ankle-knee;
+            if(simd_length_squared(shin)>1e-7f){
+                auto swing=simd_quaternion(simd_act(lean,-up),simd_normalize(shin));
+                toe=ankle+simd_act(swing,simd_act(lean,F3{0,-.115f,.1f}));
+            }
+        }
         if(run&&!g.feet[s].planted){
             float lift=std::clamp((ankle.y-.15f)*5.f,0.f,1.f);
             toe=simd_mix(toe,ankle+simd_act(turn,legs[a+3]-legs[a+2]),lift);

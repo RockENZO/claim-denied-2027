@@ -181,6 +181,16 @@ static void makeStreet(){
         auto ad=node(rail,[SCNPlane planeWithWidth:4.4 height:.99],{0,.89,.02},white);
         ad.geometry.firstMaterial.diffuse.contents=banner;
     }
+    // Flush iron storm drains on the straight sections, clear of the crosswalks.
+    for(double s:{9.,29.,71.,96.,140.,160.})for(double side:{-1.,1.}){
+        Route r(s);
+        auto grate=node(sidewalks,nil,r.p+r.right*(side*4.58),0);
+        grate.eulerAngles=xyz({0,-r.angle,0});
+        box(grate,{0,.006,0},{.66,.012,1.03},0x514d48);
+        box(grate,{0,.013,0},{.57,.004,.94},0x211f1b);
+        for(int j=-5;j<=5;j++)box(grate,{0,.017,j*.085},{.57,.006,.034},0x67645e);
+        box(grate,{0,.019,0},{.046,.006,.94},0x57544f);
+    }
     Route end(Tow::finish);
     for(int i=0;i<20;i++)for(int j=0;j<2;j++)
         box(sidewalks,end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
@@ -232,7 +242,9 @@ static void syncTow(){
         V v=part-t.board;part={dot(v,route.right),v.y,-dot(v,route.forward)};
     }
     skater.position=xyz(t.board);skater.eulerAngles=xyz({0,-route.angle,0});
-    animateRunner(local,skater,fabric);
+    V foot=t.deckPoint({0,-.115,-.1})-t.board;
+    V shoe={dot(foot,route.right),foot.y,-dot(foot,route.forward)};
+    animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr);
     tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.07}));
     tug.eulerAngles=xyz({0,-tractor.angle,0});
     boardNode.position=xyz(t.deck);

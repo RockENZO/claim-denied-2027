@@ -22,7 +22,18 @@ constexpr double wheelRadius=.056;
 inline double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V unit(V a){return a*(1/std::max(1e-8,a.len()));}
 struct Foot { V anchor; bool planted=false; };
-struct Crate { V p,v; bool hit=false; double spin=0; };
+struct Crate { V p,v; bool hit=false; double spin=0,omega=0;
+    // Yaw torque about the box centre. A 1 m cube has I/m = 1/6.
+    void kick(V contact,V dv){
+        V arm=contact-p;
+        omega=std::clamp(omega+6.*(arm.z*dv.x-arm.x*dv.z),-10.,10.);
+        v=v+dv;
+    }
+    void rotateBox(bool grounded){
+        spin+=omega*dt;
+        omega*=grounded?.947:.998;
+    }
+};
 struct Game {
     enum Phase { Ready, Drive, Fall, Result } phase=Ready;
     V cart{}, vel{};
@@ -94,6 +105,29 @@ struct Game {
         V adjust=d*((1-(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
         body[j.a]=body[j.a]+adjust; body[j.b]=body[j.b]-adjust;
     }
+    // Minimum endpoint separation limits folding at the elbow, knee and neck.
+    // Move both Verlet samples so depenetration does not create launch speed.
+    void separate(int a,int b,double minimum){
+        V axis=body[b]-body[a];
+        double d=axis.len();
+        if(d>=minimum)return;
+        V n=d>1e-7?axis*(1/d):unit(pose[b]-pose[a]);
+        V correction=n*((minimum-d)*.16);
+        double closing=std::max(0.,dot((body[a]-prev[a])-(body[b]-prev[b]),n));
+        body[a]=body[a]-correction;body[b]=body[b]+correction;
+        prev[a]=prev[a]-correction+n*(closing*.1);
+        prev[b]=prev[b]+correction-n*(closing*.1);
+    }
+    void jointLimits(){
+        separate(0,2,.48);
+        for(int s:{0,2}){
+            separate(1,4+s,.235);
+            separate(0,8+s,.28);
+            separate(2,4+s,.225);
+            separate(2,8+s,.275);
+        }
+        separate(8,10,.15);
+    }
     V basketOrigin()const{return cart+V{0,-.456*std::sin(pitch),0};}
     static V rotate(V v,double radians){
         double c=std::cos(radians),s=std::sin(radians);
@@ -163,7 +197,7 @@ struct Game {
                 body[i]=body[i]+n*(depth*.25);
                 c.p=c.p-n*(depth*.75);
                 prev[i]=body[i]-(speed+n*(push*.25))*dt;
-                c.v=c.v-n*(push*.75);
+                c.kick(body[i],n*(-push*.75));
                 if(closing>.65&&!c.hit){c.hit=true;hits++;}
                 if(closing>impact){impact=closing;worst=i;}
             }
@@ -172,6 +206,7 @@ struct Game {
         for(int k=0;k<7;k++){
             for(auto j:bones)constrain(j,1);
             for(auto j:braces)constrain(j,.22);
+            if(k==6)jointLimits();
             for(int i=0;i<11;i++){
                 solid(i,basket,{.34,.22,.51},pitch,vel);
                 solid(i,{0,.21,-26},{8,.21,.20},0,{});
@@ -189,7 +224,7 @@ struct Game {
         }
         for(auto& c:crates){
             c.v.y-=gravity*dt; c.p=c.p+c.v*dt;
-            if(c.hit)c.spin+=dt*std::min(7.,c.v.len()*.62);
+            c.rotateBox(c.p.y<=.51);
             if(c.p.y<.51){c.p.y=.51;c.v={c.v.x*.9,std::abs(c.v.y)*.34,c.v.z*.9};}
         }
         // Resolve stacked box contacts bottom-up, including the boxes above a gap.

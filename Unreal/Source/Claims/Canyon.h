@@ -31,7 +31,8 @@ struct Canyon {
     static double lane(int i){return i==1?3.4:-3.4;}
     // Keep the precise joints in replay snapshots, separate from six scoring zones.
     int hitPart=-1, previousPart=-1, peakPart=-1;
-    V hitLocation{};
+    V hitLocation{},hitVelocity{};
+    double hitSpeed=0;
     static double ground(double x,double z,bool flat=false){
         if(flat)return -.012*x*x+.11*std::sin(z*.24);
         double d=-z;
@@ -81,6 +82,7 @@ struct Canyon {
         hitPart=part;
         if(speed>peak)peakPart=part;
         hitLocation=man.body[part];
+        hitSpeed=speed;hitVelocity=(hitLocation-man.prev[part])*(1./dt);
         last=stamp[id]=time;zone=id;
         best=std::max(best,streak);hits++;
         base+=int(speed*speed*28)+125;
@@ -103,7 +105,7 @@ struct Canyon {
                     if(closing<.65)continue;
                     // Lightweight breakaway parcels. Transfer the impulse once.
                     V impulse=normal*(closing*.82);
-                    box.hit=true;box.v=impulse*(-1);
+                    box.hit=true;box.kick(p,impulse*(-1));
                     man.prev[j]=p-(v+impulse*.22)*dt;
                     parcels++;extraAt=time;lastExtra=850;
                     break;
@@ -116,7 +118,7 @@ struct Canyon {
                 box.p.y=floor;box.v.y=std::abs(box.v.y)*.34;
                 box.v.x*=.965;box.v.z*=.965;
             }
-            box.spin+=box.v.len()*dt*.85;
+            box.rotateBox(box.p.y<=floor);
         }
     }
     void step(double steer,double pitch){
@@ -149,6 +151,7 @@ struct Canyon {
         for(int pass=0;pass<6;pass++){
             for(auto j:bones)man.constrain(j,1);
             for(auto j:braces)man.constrain(j,.21);
+            man.jointLimits();
             for(int i=0;i<11;i++){
                 V &q=p[i];
                 double r=i==2?.22:i<2?.18:.105;

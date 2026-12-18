@@ -7,7 +7,7 @@ static const Canyon& runNow(){return replay?hillTape[cursor]:hill;}
 static SCNScene *roofScene,*valley;
 static SCNNode *lens,*distant,*hero,*sunlight,*hoops[3],*bands[2];
 static SCNNode *packets[Canyon::parcelCount],*pennants[3][2];
-static SCNNode *obstacles[19],*pouch,*dust[18],*contactShade;
+static SCNNode *obstacles[19],*pouch,*dust[18],*contactShade,*shades[Canyon::parcelCount];
 static SCNGeometry *landscape(bool flat){
     std::vector<SCNVector3> pts,normals;
     std::vector<CGPoint> uv;
@@ -79,10 +79,20 @@ static void makeValley(bool flat){
             }
         }
     }
-    contactShade=oval(stage,{}, {1,.009,1},0x2f231c);contactShade.castsShadow=NO;
+    auto falloff=[NSImage imageWithSize:NSMakeSize(96,96) flipped:NO drawingHandler:^BOOL(NSRect rect){
+        auto gradient=[[NSGradient alloc] initWithStartingColor:[NSColor blackColor] endingColor:[NSColor colorWithWhite:0 alpha:0]];
+        [gradient drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:rect] relativeCenterPosition:NSZeroPoint];
+        return YES;
+    }];
+    contactShade=node(stage,nil,{},0);
+    auto patch=node(contactShade,[SCNPlane planeWithWidth:2 height:2],{},white);
+    patch.eulerAngles=xyz({-M_PI_2,0,0});patch.castsShadow=NO;
+    auto ink=patch.geometry.firstMaterial;
+    ink.lightingModelName=SCNLightingModelConstant;ink.diffuse.contents=falloff;ink.writesToDepthBuffer=NO;
     for(auto &n:dust){n=oval(stage,{}, {.1,.1,.1},0xd7b389);n.castsShadow=NO;n.geometry.firstMaterial.writesToDepthBuffer=NO;}
     if(flat){
         for(int i=0;i<Canyon::parcelCount;i++){
+            shades[i]=[contactShade clone];[stage addChildNode:shades[i]];
             packets[i]=[cargo[i] clone];packets[i].opacity=1;[stage addChildNode:packets[i]];
             box(packets[i],{0,.511,0},{.12,.014,1.01},i/5==0?flame:0x376898);
         }
@@ -122,6 +132,13 @@ static void makeValley(bool flat){
         int i=0;
         for(auto b:rocks){
             auto n=obstacles[i++]=prop(stage,@"Boulder",granite,Canyon::center(b));
+            for(int j=0;j<7;j++){
+                double a=i*1.39+j*2.4,d=b.r+.14+.12*(j%4),size=.055+.023*(j%5);
+                V site={b.x+d*cos(a),0,-b.d+d*sin(a)};
+                site.y=Canyon::ground(site.x,site.z);
+                auto chip=[n clone];[stage addChildNode:chip];chip.position=xyz(site);
+                chip.scale=xyz({size,.42*size,1.35*size});chip.eulerAngles=xyz({0,a,0});
+            }
             n.scale=xyz({b.r,b.r,b.r});n.eulerAngles=xyz({0,i*2.39,0});
         }
         for(int gate=0;gate<3;gate++)for(int side=0;side<2;side++){
@@ -153,6 +170,11 @@ static void syncHill(){
         }
         for(int i=0;i<Canyon::parcelCount;i++){
             const auto &crate=c.freight[i];
+            V base=crate.p;base.y=Canyon::ground(base.x,base.z,true);
+            auto shade=shades[i];
+            shade.position=xyz(base+V{0,.035,0});
+            shade.simdOrientation=simd_quaternion(F3{0,1,0},simd_normalize(point({.024*base.x,1,-.0264*cos(.24*base.z)})));
+            shade.scale=xyz({.94,1,.94});shade.opacity=std::clamp(.85-(crate.p.y-base.y)*.61,0.,.55);
             packets[i].position=xyz(crate.p);
             packets[i].eulerAngles=xyz({0,crate.spin,0});
             packets[i].opacity=crate.p.z>hip.z+.4&&std::abs(crate.p.x-hip.x)<1.2?.16:1;
@@ -175,13 +197,15 @@ static void syncHill(){
     double sx=(ground(p.x+.05,p.z)-h)*20,sz=(ground(p.x,p.z+.05)-h)*20;
     contactShade.position=xyz({p.x,h+.032,p.z});
     contactShade.simdOrientation=simd_quaternion(F3{0,1,0},simd_normalize(point({-sx,1,-sz})));
-    contactShade.scale=xyz({.36,.012,.47});contactShade.opacity=std::clamp(.39-(p.y-h)*.24,0.,.36);
+    contactShade.scale=xyz({.62,1,.8});contactShade.opacity=std::clamp(.39-(p.y-h)*.24,0.,.36);
     for(int i=0;i<18;i++){
         auto n=dust[i];double age=c.time-c.last-.008*i;
         n.hidden=age<0||age>.51||c.zone<0;
         if(n.hidden)continue;
-        V q=c.hitLocation+V{sin(i*12.)*age*1.7,age*(1.+.4*sin(i)),cos(i*4.)*age*1.6};
-        double r=.038+age*.49;
+        double strength=std::clamp(c.hitSpeed/8.,.25,1.4);
+        V q=c.hitLocation+c.hitVelocity*(.09*age)+V{sin(i*12.)*age*1.7,age*(1.+.4*sin(i)),cos(i*4.)*age*1.6}*strength;
+        q.y=std::max(q.y,ground(q.x,q.z)+.035);
+        double r=(.038+age*.49)*strength;
         n.position=xyz(q);n.scale=xyz({r*1.4,r,r});n.opacity=.18*(1-age/.51);
     }
     double side=replay?3.2:.85;

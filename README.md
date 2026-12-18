@@ -1,5 +1,7 @@
 # Claim Denied 2027 · Stunt Show
 
+**复刻基准**　第一段 Game Base《Jackass: The Game》（2007）决定小游戏、关卡路线、操作、镜头、界面、计分反馈和喜剧节奏。第二段 AI Will 只用于观察受力、惯性、材质和光照。两者有冲突时以第一段为准。
+
 ![选集](Events.jpg)
 
 [界面改版对照，左旧右新](Broadcast.jpg) · [下山撞击反馈](Downhill.jpg) · [赛后账单](Settlement.jpg)

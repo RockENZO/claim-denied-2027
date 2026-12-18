@@ -144,6 +144,23 @@ static void rooftop(SCNScene *scene){
             box(root,{s*2.36,.005,z},{4.65,.006,.095},0xa05834);
         }
     }
+    // Mechanical plant on the adjacent roof, beyond the two playable lanes.
+    auto plant=node(root,nil,{10.7,0,-12},0);
+    auto pad=box(plant,{0,-.59,0},{5,1,26},white);
+    pad.geometry.firstMaterial=cement(2,9,0xb7b5ac);
+    for(double z:{-6.,-3.,5.}){
+        pipe3(plant,{0,.14,z},{0,3.12,z},1.04,0xb8bab3);
+        oval(plant,{0,3.11,z},{1.04,.38,1.04},0xc1c4bb);
+        for(double y:{.24,1.24,2.74})pipe3(plant,{0,y,z},{0,y+.06,z},1.07,0x656968);
+        pipe3(plant,{-1.05,1.6,z},{-1.59,1.6,z},.11,0xa3412b);
+        pipe3(plant,{-1.59,1.6,z},{-1.59,.39,z},.11,0xa3412b);
+    }
+    pipe3(plant,{-1.59,.39,-11},{-1.59,.39,11},.12,0x9c3828);
+    for(int j=-11;j<=11;j+=2){
+        box(plant,{-1.59,.13,double(j)},{.48,.32,.21},0x747775);
+        pipe3(plant,{-1.59,.39,j-.08},{-1.59,.39,j+.08},.16,0x535653);
+    }
+    for(double z:{-19.,-23.})box(root,{0,.009,z},{15.5,.006,.125},0xac3927);
     loft(1,9,6,31);loft(1,-38,8,36);loft(-1,-13,3,31);
     utilities(1,-5);utilities(1,-23);utilities(-1,-36);utilities(1,-49);
     for(int i=0;i<3;i++)for(double s:{-1.,1.})
