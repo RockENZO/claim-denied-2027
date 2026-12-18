@@ -28,7 +28,8 @@ struct Bumper {
     bool fell()const{return bailed?rider.body[0].y<-.5:cars[0].drop>0;}
     bool won()const{return !bailed&&!cars[0].drop&&rivals()==0;}
     int smashed()const{int n=0;for(unsigned b=broken;b;b>>=1)n+=b&1;return n;}
-    int score()const{return (3-rivals())*650+smashed()*125+(won()?3000:0);}
+    static constexpr int rivalFee=350,ventFee=70,survivorFee=1800;
+    int score()const{return (3-rivals())*rivalFee+smashed()*ventFee+(won()?survivorFee:0);}
     void boost(){
         auto &c=cars[0];
         if(phase==Driving&&c.cooldown<=0){c.v=c.v+c.nose()*9.8;c.cooldown=2.8;}

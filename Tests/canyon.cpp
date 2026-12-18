@@ -8,7 +8,7 @@ int main(){
     score.time=.16;score.award(2,6);
     assert(score.hits==1&&score.peak==4&&score.previousPart==-1);
     score.time=.25;score.award(3,3);
-    assert(score.streak==2&&score.bonus>0);
+    assert(score.streak==2&&score.bonus==0);
     assert(score.hitPart==3&&score.previousPart==2&&score.peakPart==2);
     Canyon replayFrame=score;
     score.time=2.1;score.award(4,3);
@@ -19,6 +19,7 @@ int main(){
         score.time+=.6;score.award(i,8+i);
         assert(score.hitPart==i&&score.peakPart==i);
     }
+    assert(score.best>=5&&score.bonus==score.best/5*Canyon::comboFee);
     int finishes=0,perfect=0,miss=0,gold=0,delivery=0;
     for(int i=-8;i<=8;i++){
         Canyon h;
@@ -32,7 +33,7 @@ int main(){
             for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.36);
         }
         assert(h.state==Canyon::Done&&h.hits>0&&h.abrasion>0&&h.peak<50);
-        assert(h.gates>=0&&h.gates<=3&&h.extra()==1800*h.gates);
+        assert(h.gates>=0&&h.gates<=3&&h.extra()==Canyon::gateFee*h.gates);
         if(h.win()&&h.gates)gold++;
         finishes+=h.win();
         int total=h.score();h.step(1,0);assert(total==h.score());
@@ -46,10 +47,10 @@ int main(){
         h.launch();
         assert((pocket-h.man.body[0]).len()<1e-8);
         for(int f=0;f<700;f++)h.step(0,0);
-        assert(h.state==Canyon::Done&&h.style==h.rings()*3500);
+        assert(h.state==Canyon::Done&&h.style==h.rings()*Canyon::ringFee);
         int broken=0;
         for(auto &parcel:h.freight){broken+=parcel.hit;assert(std::isfinite(parcel.p.len()));}
-        assert(broken==h.parcels&&h.extra()==broken*850);
+        assert(broken==h.parcels&&h.extra()==broken*Canyon::parcelFee);
         if(h.win()&&broken>=2)delivery++;
         if(angle==38&&ticks==80)assert(h.rings()==3&&broken>=2);
         auto total=h.score();h.step(1,0);assert(h.score()==total);
