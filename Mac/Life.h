@@ -19,7 +19,14 @@ static NSString *profile(int cast=-1){
 }
 static Tow freshTow(){Tow t;t.balance=life.performer().balance;return t;}
 static NSString *wallet(){
-    return [NSString stringWithFormat:@"%@    $%lld    /    injury %d%%    /    fans %d  x%.1f",talent(),life.cash,life.injury,int(life.hype),Career::multiplier(life.hype)];
+    return [NSString stringWithFormat:@"%@    $%lld    /    injury %d%%",talent(),life.cash,life.injury];
+}
+// Popularity sets the multiplier of the next take, not the one just paid.
+static NSString *fans(){
+    return [NSString stringWithFormat:@"fans %d  (x%.1f next take)",int(life.hype),Career::multiplier(life.hype)];
+}
+static double textWidth(NSString *s,double size){
+    return [s sizeWithAttributes:@{NSFontAttributeName:[NSFont fontWithName:@"HelveticaNeue-Bold" size:size]?:[NSFont boldSystemFontOfSize:size]}].width;
 }
 static NSDictionary *record(){
     return @{@"forcedRestart":@(life.forcedRestart),@"coma":@(life.coma),@"completed":@(life.completed),@"paid":@(life.paid),@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),
@@ -73,11 +80,18 @@ static void payout(int money,double speed,int contacts,int job=-1){
 }
 static void careerBar(){
     cut(28,23,1225,51,blackInk);
-    type(wallet(),51,31,24);
-    type([NSString stringWithFormat:@"hospital   $%d",life.cost()],644,31,24,life.grounded()?0xff7373:paper);
-    if(life.last.take==life.takes-1)
-        type([NSString stringWithFormat:@"credited +$%d   ($%d x%.1f%@  +  pain $%d  +  fans $%d)",life.last.total,life.last.fee,life.last.multiplier,life.last.clean?@" x0.5 clean":@"",life.last.pain,life.last.stipend],51,116,23,0x9fe3a0);
-    if(life.ready())type([NSString stringWithFormat:@"sponsor   +$%d   /   collect in district",life.ready()],1215,116,23,0xffcf5a,1);
+    // Hospital ends before the widest district prompt; the status line shrinks to fit beside it.
+    NSString *care=[NSString stringWithFormat:@"hospital   $%d",life.cost()];
+    double careEnd=940,careStart=careEnd-textWidth(care,24);
+    type(care,careEnd,31,24,life.grounded()?0xff7373:paper,1);
+    type([NSString stringWithFormat:@"%@    /    %@",wallet(),fans()],51,31,24,paper,0,@"HelveticaNeue-Bold",true,careStart-30-51);
+    // The receipt sits right of the result heading, above the settlement table.
+    if(life.last.take==life.takes-1){
+        type([NSString stringWithFormat:@"credited   +$%d",life.last.total],1144,104,25,0x9fe3a0,1);
+        type([NSString stringWithFormat:@"$%d x%.1f this take%@    +    pain $%d    +    fans $%d",life.last.fee,life.last.multiplier,life.last.clean?@" x0.5 clean":@"",life.last.pain,life.last.stipend],
+             1144,138,19,paper,1,@"HelveticaNeue-Bold",true,560);
+    }
+    if(life.ready())type([NSString stringWithFormat:@"sponsor   +$%d   /   collect in district",life.ready()],120,651,23,0xffcf5a);
     prompt(life.grounded()?@"treatment required":@"district",padUI?@"LB":@"TAB",31,1221);
 }
 static void drawBlackout(){
@@ -108,5 +122,5 @@ static void drawBlackout(){
     type(@"New performer. No cash, car or property. Records and 15% of the fans stay.",640,397,23,paper,.5);
     type([@"next hire   " stringByAppendingString:talent(life.cast+1)],640,470,27,0xffcc64,.5);
     type(profile(life.cast+1),640,512,20,paper,.5);
-    prompt(@"wake up",padUI?@"A":@"SPACE",510,760);
+    prompt(@"wake up",padUI?@"A":@"SPACE",580,760);
 }

@@ -723,6 +723,7 @@ int main(int argc,char**argv){@autoreleasepool{
             assert(life.takes==1&&life.last.fee==money&&life.last.total==life.last.paid+life.last.pain&&life.cash==10000+life.last.total);
             printf("Event %d: $%d fee + $%d pain at %d ticks, %d injury\n",mode,money,life.last.pain,frames,life.injury);
             if(mode==20)shot(@"earned");
+            if(mode==18)shot(@"ready");
             auto settled=record();
             tap(profile.buttonY);assert(replay);
             [view simulate:(frames+10)*dt*2];assert(!replay&&[record() isEqual:settled]);
