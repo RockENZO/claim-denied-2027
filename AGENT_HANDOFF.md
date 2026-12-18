@@ -3,9 +3,14 @@
 
 > **用户长期要求（2026-12-18，Codex 与 Claude 都要遵守）：**「细节打磨都是要参考原版视频的，可以有更多创新但是不能少细节，记住」。每轮开工前先逐帧列出该玩法在原版视频里的细节，完工时逐条核对。没做到的写进 BACKLOG。创新加在原版细节之上，不能代替它们。
 
+> **全游戏长期 UI 要求（2026-12-19）** 简洁、精致、有克制的黑色幽默。颜色跟随环境、玩法和情绪，不强制黑白。保持排版层级、色彩语义、按键提示和可逆动效一致。每屏突出一个重点，明细按需展开。笑点用大字短句，匹配实际事件，风险、确认和费用始终明确。所有新旧界面都按此方向打磨。
+
 ## 接手位置
 
-- 最新实现 `285cbdd`（Claude，TOW-02）。路边物件与行人的布局和物理在 Unreal/Source/Claims/Kerb.h，画面在 Mac/KerbScene.h，Tow 通过 stepKerb()、rideThrough()、strikeProps() 调用。所有状态必须留在 Tow 内，回放按拍复制整个对象。goal(0) 是骷髅，规则是我们暂定的。改 sites[] 或 beats[] 后先跑 Tests/tow.cpp，22、99、163 米处有花坛，物件别放在它们旁边。`--street kerb` 重现撞桶，`--street folk` 重现撞人。
+- 最新实现 `0837caf`（UX-02）和 `e24f14e`（AIR-03、VO-01）。看 [Booth.jpg](Booth.jpg)。收据 I / RT，街区 Tab / LB。左侧按本局最强身体撞击显示模拟 X 光，右侧账单，合起还原。不要用车速猜伤处。Mac/Receipt.h 与 XRay.h 共用一条动画时间线。
+- Mac/Booth.h 管理离线两人配音。Ryan 主持开拍、事故与双车胜利，Aiden 负责医院、经济、暂停和换角。避免恢复系统朗读。只在实时事件触发，不在绘制或回放里发声。Mac/FinalTake.h 按 bankrupt() 区分普通欠费与救活，forcedRestart 仅控制自动继续。暂停 Return / Menu，暂停中 M / X 切换评论音量。
+
+- 较早实现 `285cbdd`（Claude，TOW-02）。路边物件与行人的布局和物理在 Unreal/Source/Claims/Kerb.h，画面在 Mac/KerbScene.h，Tow 通过 stepKerb()、rideThrough()、strikeProps() 调用。所有状态必须留在 Tow 内，回放按拍复制整个对象。goal(0) 是骷髅，规则是我们暂定的。改 sites[] 或 beats[] 后先跑 Tests/tow.cpp，22、99、163 米处有花坛，物件别放在它们旁边。`--street kerb` 重现撞桶，`--street folk` 重现撞人。
 - 较早实现 `4ee29e9`（Claude，CAR-01）。车型尺寸与质量在 Vehicle.h 的 shape()，渲染尺寸在 Mac/Motor.h 的 trim()，两处车型顺序必须一致。模型朝 -z。motor() 造车，crumple() 按凹痕推车身和玻璃，spinWheels() 转车轮。车漆遮罩在打包贴图的红色通道，借 emission 传入着色器后清零。traffic[] 中 |x|>5 的是路边停车，不计擦身奖金；加车时先跑 Tests/tow.cpp，固定路线不能被挡。Yard 的轿车仍用统一碰撞盒，不要放货车。`--street crash` 重现撞车。
 - 较早实现 `f2b20e4`（Claude，AIR-02）。住宅弹射改为整片街区，物理与布局在 Unreal/Source/Claims/Yard.h，画面在 Mac/YardScene.h。离弹弓的距离为 -z。两边共用 Yard::solids 的顺序，改动数组前先查 YardScene 按下标取用的地方（11–14 温室基座，17–21 车库，22–23 白车）。一局三次发射共用一个 Canyon，落地停稳后 regroup() 回到 Ready，hits 为全局累计，throwHits 只算本次。圆环和包裹接口已删除。下山分支逐位不变。`--air glass|parked|smash|slide|pool|bay|traffic|forward [等待拍数] [video]` 可重现每个落点，traffic 用 60。
 - 较早实现 `ea8eecf`（Claude，RIOT-01）。碰碰车越过楼边后先以边缘为支点翻转（Car::lean、teeter()），翻过去才算出局（drop）。resolved() 决定何时结算，弃车后要等身体停稳或坠楼，因此收尾不再固定 1.6 秒。vent[k].hit 表示通风机被撞松，broken 才是玩家计费。`--arena rim` 和 `--arena bail` 可重现边缘翻落和弃车坠楼。
@@ -15,8 +20,8 @@
 - 较早实现 `032a5d3`（Claude，HILL-01）。`Game::side` 是身体左右轴，由 trackRoll() 每拍更新，只供渲染；新的布娃娃模式要在步进末尾调用它，开始时按朝向设初值，换局部坐标时一并转换。`limbContacts()` 目前只用于 Canyon。
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
-- 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。运行原生应用 `--economy` 可重现 [六格验收图](Economy.jpg)。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 AIR-03。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
+- 下一条 READY 是 AIR-04。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
