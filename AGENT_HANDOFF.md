@@ -3,7 +3,7 @@
 ## 接手位置
 
 - 最新实现提交 `c77e79f`（Claude，CART-01）：推车姿态由 `Game::posture()` 计算，状态是 `lean`（躯干俯仰，0.59 为原推车值）、`crouchAmount`（起跑蹲姿）、`drive`、`skid`。`Duel::setup` 会让双方 `crouch()`。渲染端 `animateRunner` 读取 `g.lean`，其他玩法构造的 `Game` 默认 0.59，不受影响。双车镜头在 `syncScene` 的 `match.enabled` 分支。`--preview [duel]` 新增 10012/10036/10072 三张急刹帧，并打印前倾、髋高、握把拉伸和两车投影高度。交接提交本身的哈希用 `git log -1` 查询。
-- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（HILL-01）。CART-02 记录推车剩余问题，其中“上车滑行”需要用户决定。
+- 本轮发布前远端已合并 PR #1（ECON-01 经济重平衡），已在本地合并并重跑测试。下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（ECON-02，Mac 端视觉验收），然后 HILL-01。CAST-01 的生成演员属性在 `Unreal/Source/Claims/Performer.h`，存档字段 `salt` 不能丢。CART-02 记录推车剩余问题，其中“上车滑行”需要用户决定。
 - 风险：弃车起始姿态改变后，454 组中弃车成功由 29 降到 27，最多撞箱 7→6，峰值冲击 13.47→11.89 m/s，纸箱推动距离（Heft）28.1→36.0 m。配件穿插、实机 60 FPS 和实体 Xbox 手柄仍未验收。
 
 ## 双方共用的流程

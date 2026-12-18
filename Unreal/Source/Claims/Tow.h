@@ -22,7 +22,9 @@ struct Tow {
     Tow(){poseRider();}
     double distance()const{return std::clamp(station,0.,finish);}
     bool won()const{return phase==Done&&distance()>=finish&&fall==0;}
-    int score()const{return int(distance()*10)+cleared*600+nearMiss*400+(won()?2000:0);}
+    static constexpr int mileFee=5,jumpFee=320,closeFee=200,finishFee=1100;
+    int mileage()const{return int(distance()*mileFee);}
+    int score()const{return mileage()+cleared*jumpFee+nearMiss*closeFee+(won()?finishFee:0);}
     V vehicle(int i)const{
         auto car=traffic[i];
         Route lane(car.start);

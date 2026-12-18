@@ -20,7 +20,8 @@ struct Canyon {
     static constexpr int parcelCount=15;
     int gateMask=0,gates=0, parcels=0, lastExtra=0;
     double extraAt=-10;
-    int extra()const{return (sling?parcels*850:gates*1800);}
+    static constexpr int gateFee=300,parcelFee=300,ringFee=600,comboFee=80,abrasionFee=4;
+    int extra()const{return (sling?parcels*parcelFee:gates*gateFee);}
     std::array<Crate,parcelCount> freight{};
     static V drop(int index){
         int row=index/5;
@@ -59,7 +60,7 @@ struct Canyon {
         if(sling)for(int i=0;i<parcelCount;i++)freight[i].p=drop(i);
         man.phase=Game::Fall;
     }
-    int score()const{return base+bonus+style+extra()+int(abrasion*38);}
+    int score()const{return base+bonus+style+extra()+int(abrasion*abrasionFee);}
     int rings()const{return (targets&1)+((targets>>1)&1)+((targets>>2)&1);}
     bool win()const{return sling?rings()>=2:distance>=finish;}
     void press(){if(state==Ready){if(sling)state=Charging;else launch();}}
@@ -85,8 +86,8 @@ struct Canyon {
         hitSpeed=speed;hitVelocity=(hitLocation-man.prev[part])*(1./dt);
         last=stamp[id]=time;zone=id;
         best=std::max(best,streak);hits++;
-        base+=int(speed*speed*28)+125;
-        bonus+=std::min(20,streak-1)*95;
+        base+=int(speed*speed*1.5)+10;
+        if(streak%5==0)bonus+=comboFee;
         peak=std::max(peak,speed);
     }
     void delivery(){
@@ -107,7 +108,7 @@ struct Canyon {
                     V impulse=normal*(closing*.82);
                     box.hit=true;box.kick(p,impulse*(-1));
                     man.prev[j]=p-(v+impulse*.22)*dt;
-                    parcels++;extraAt=time;lastExtra=850;
+                    parcels++;extraAt=time;lastExtra=parcelFee;
                     break;
                 }
             }
@@ -188,7 +189,7 @@ struct Canyon {
             for(int i=0;i<3;i++){
                 V c=ring(i),d=p[0]-c;
                 if(before< -c.z&&-p[0].z>=-c.z&&d.x*d.x+d.y*d.y<1.85*1.85){
-                    targets|=1<<i;style+=3500;
+                    targets|=1<<i;style+=ringFee;
                 }
             }
             delivery();
@@ -196,9 +197,9 @@ struct Canyon {
         }else{
             for(int i=0;i<3;i++)if(distance>=splits[i]&&before<splits[i]&&-p[0].z>=splits[i]&&
                 !(gateMask&(1<<i))&&std::abs(p[0].x-lane(i))<2.1){
-                gateMask|=1<<i;gates++;extraAt=time;lastExtra=1800;
+                gateMask|=1<<i;gates++;extraAt=time;lastExtra=gateFee;
             }
-            if(distance>=finish){style=2500+int((30-time)*100);state=Done;}
+            if(distance>=finish){style=200+int((30-time)*20);state=Done;}
             if(time>=30.-1e-8)state=Done;
         }
     }

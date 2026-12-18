@@ -162,7 +162,8 @@ struct Game {
         for(int i=0;i<11;i++)
             prev[i]=body[i]-(vel+V{(i%2?.4:-.4),voluntary?4.35:1.25,-.25-pose[i].y*1.65})*dt;
     }
-    int score()const{return hits*500+int(impact*45)+(manual&&hits?750:0);}
+    static constexpr int boxFee=200,impactFee=20,bailFee=300;
+    int score()const{return hits*boxFee+int(impact*impactFee)+(manual&&hits?bailFee:0);}
     void constrain(Joint j,double strength){
         V d=body[j.b]-body[j.a];
         V adjust=d*((1-(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);

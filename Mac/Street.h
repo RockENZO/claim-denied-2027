@@ -409,8 +409,8 @@ static void drawTow(){
     if(t.phase==Tow::Done&&!replay){
         bill(t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
             t.won()?@"Your commute is no longer reimbursable.":@"The board made it. HR has questions.",
-            @[@[@"mileage",cash(int(t.distance()*10))],@[[NSString stringWithFormat:@"jumps   × %d",t.cleared],cash(t.cleared*600)],
-              @[[NSString stringWithFormat:@"close calls   × %d",t.nearMiss],cash(t.nearMiss*400)],@[@"finish bonus",cash(t.won()?2000:0)]],
+            @[@[@"mileage",cash(t.mileage())],@[[NSString stringWithFormat:@"jumps   × %d",t.cleared],cash(t.cleared*Tow::jumpFee)],
+              @[[NSString stringWithFormat:@"close calls   × %d",t.nearMiss],cash(t.nearMiss*Tow::closeFee)],@[@"finish bonus",cash(t.won()?Tow::finishFee:0)]],
             cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
         type([NSString stringWithFormat:@"best    $%d",streetBest],1144,183,23,paper,1);
         headshot(114,288,280,t.won()?0:-8);return;
