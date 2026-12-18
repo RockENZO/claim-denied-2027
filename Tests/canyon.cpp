@@ -72,6 +72,23 @@ int main(){
         perfect+=h.rings()==3;
         miss+=!h.win();
     }
+    {
+        // Nobody stays pinned against a boulder: ground covered, over many fixed inputs.
+        double stalled=0,total=0,longest=0;int done=0;
+        for(int r=-30;r<=30;r++){
+            Canyon h,twin;h.press();twin.press();V spot=h.man.body[0];double since=0;
+            while(h.state!=Canyon::Done){
+                h.step(std::sin(r*.5*h.time),0);if(r%10==0){twin.step(std::sin(r*.5*twin.time),0);assert((twin.man.body[0]-h.man.body[0]).len()==0);}
+                total+=dt;since+=dt;
+                if((h.man.body[0]-spot).len()>.5){if(since>1.5)stalled+=since;spot=h.man.body[0];since=0;}
+                longest=std::max(longest,since);
+            }
+            if(since>1.5)stalled+=since;
+            done+=h.win();
+        }
+        printf("Pinned: %.1f%% of time, longest %.1f s, %d/61 fixed inputs finish\n",100*stalled/total,longest,done);
+        assert(longest<8&&stalled/total<.15&&done>25);
+    }
     assert(gold>0&&gold<finishes&&delivery>0);
     printf("Sponsor runs: %d gold finishes, %d freight finishes\n",gold,delivery);
     assert(finishes>0&&miss>0&&perfect>0);

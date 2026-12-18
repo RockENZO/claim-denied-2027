@@ -36,6 +36,21 @@ struct Canyon {
     int hitPart=-1, previousPart=-1, peakPart=-1;
     V hitLocation{},hitVelocity{};
     double hitSpeed=0;
+    // Pinned against the uphill face of a boulder: how long, and which way round it.
+    double pinned=0,around=0;V anchor{};
+    double slip()const{return std::clamp((pinned-.7)/.8,0.,1.);}
+    // The player picks the side. Without input, or where the valley wall closes the gap, take the open one.
+    double wayRound(double steer)const{
+        V hip=man.body[0];const Boulder *rock=nullptr;double near=1.2*man.stature;
+        for(auto &b:rocks){
+            double ahead=b.d+hip.z,gap=(hip-center(b)).len()-b.r;
+            if(ahead>-.3*b.r&&gap<near){near=gap;rock=&b;}
+        }
+        if(!rock)return std::abs(steer)>.3?std::copysign(1.,steer):0;
+        for(double side:{-1.,1.})if(6.4-(side*rock->x+rock->r)<.5)return -side;
+        if(std::abs(steer)>.3)return std::copysign(1.,steer);
+        return hip.x>=rock->x?1:-1;
+    }
     static double ground(double x,double z,bool flat=false){
         if(flat)return -.012*std::min(81.,x*x)+.11*std::sin(z*.24);
         double d=-z;
@@ -145,11 +160,19 @@ struct Canyon {
         time+=dt;
         auto &p=man.body,&old=man.prev;
         double before=-p[0].z;
+        if(!sling){
+            // Judge by ground covered: contact solving leaves a resting body with a nonzero step.
+            if((p[0]-anchor).len()>.45){anchor=p[0];pinned*=.6;}
+            else pinned=std::min(2.,pinned+dt);
+            if(pinned<=.7||std::abs(steer)>.3)around=wayRound(steer);
+        }
+        double loose=sling?0:slip();
         for(int i=0;i<11;i++){
             V v=(p[i]-old[i])*(sling?.9998:.9984);
             old[i]=p[i];
             // Bias the shoulders more than the feet so tilt also rolls the body.
             double lateral=steer*control()*(sling?5.5:6.)*(i==2?1.9:i>=7?.6:1);
+            lateral+=around*loose*7.;
             if(std::abs(p[i].x)>5.6)lateral-=std::copysign(14.*(std::abs(p[i].x)-5.6),p[i].x);
             p[i]=p[i]+v+V{lateral,-gravity,0}*(dt*dt);
         }
@@ -172,7 +195,7 @@ struct Canyon {
                     V tangent=v+n*inward;
                     slide=std::max(slide,tangent.len());
                     q=q+n*depth;
-                    old[i]=q-(tangent*(1-std::min(.17,inward*.21/(1e-6+tangent.len())))+n*(bounce*inward));
+                    old[i]=q-(tangent*(1-(1-.85*loose)*std::min(.17,inward*.21/(1e-6+tangent.len())))+n*(bounce*inward));
                 };
                 double edge=7.35-r;
                 if(std::abs(q.x)>edge)contact({q.x>0?-1.:1.,0,0},std::abs(q.x)-edge,.5);

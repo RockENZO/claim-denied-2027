@@ -261,9 +261,14 @@ static void syncHill(){
     [lens lookAt:xyz({p.x,p.y+(c.sling?(.54+.8*std::max(0.,1.-(c.state>=Canyon::Flying?c.time:0.)*2)):-.55),p.z-1.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     distant.position=lens.position;sunlight.position=xyz(p+V{-9,12,4});
     if(!c.sling)for(int i=0;i<19;i++){
-        V d=Canyon::center(rocks[i])-eye,line=p-eye;
-        double t=dot(d,line)/dot(line,line);
-        obstacles[i].opacity=t>0&&t<1.09&&(d-line*t).len()<rocks[i].r+.65?.12:1;
+        // Fade a boulder only where it really covers the hips, head or a foot, and keep it readable.
+        bool covers=false;
+        for(int k:{0,2,8,10}){
+            V line=c.man.body[k]-eye,d=Canyon::center(rocks[i])-eye;
+            double length=line.len(),along=dot(d,line)/length,off=(d-line*(along/length)).len(),r=rocks[i].r*.97;
+            if(off<r&&along-std::sqrt(r*r-off*off)<length-.15&&along>0)covers=true;
+        }
+        obstacles[i].opacity=covers?.34:1;
     }
     [SCNTransaction commit];
 }
