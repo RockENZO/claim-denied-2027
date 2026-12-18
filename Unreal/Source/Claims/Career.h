@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "Performer.h"
 
 namespace Roof {
 struct Career {
@@ -23,8 +24,10 @@ struct Career {
     static constexpr int critical=80;
     int64_t cash=0;
     int injury=0,lease=0,cast=0,takes=0;
+    uint32_t salt=0;   // per-save seed for generated performers; 0 for old saves
+    Claims::Performer performer()const{return Claims::Performer::make(cast,salt);}
     bool car=false,home=false,coma=false,forcedRestart=false;
-    int cost()const{return injury*60;}
+    int cost()const{return int(std::lround(injury*60*performer().care));}
     bool unconscious()const{return coma||cash<cost();}
     bool grounded()const{return injury>=critical;}
     int price(Place p)const{return p==Hospital?cost():prices[p];}
@@ -43,8 +46,9 @@ struct Career {
     }
     void settle(int payout,double speed,int contacts,int job=-1){
         if(unconscious()||grounded())return;
-        int damage=speed>0?std::clamp(int(std::round(speed*1.25))+std::min(contacts,48),1,75):0;
-        int recovery=home?12:lease?6:0;
+        auto who=performer();
+        int damage=speed>0?std::clamp(int(std::round((std::round(speed*1.25)+std::min(contacts,48))*who.damageScale())),1,75):0;
+        int recovery=int(std::lround((home?12:lease?6:0)*who.recovery));
         injury=std::clamp(injury+damage-recovery,0,100);
         if(lease)--lease;
         cash+=std::max(0,payout);
@@ -64,9 +68,9 @@ struct Career {
         if(coma&&cash>=cost()){
             cash-=cost();injury=0;coma=false;return;
         }
-        int next=cast+1;
+        int next=cast+1;uint32_t seed=salt;
         *this=Career{};
-        cast=next;
+        cast=next;salt=seed;
     }
 };
 struct District {

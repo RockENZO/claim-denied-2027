@@ -207,7 +207,7 @@ static void panel(double x,double y,double w,double h,int c){
         self.scene=arena;self.pointOfView=boom;syncArena();
     }else if(street){
         if(!avenue){[SCNTransaction begin];[SCNTransaction setDisableActions:YES];makeStreet();[SCNTransaction commit];}
-        tow=Tow();self.scene=avenue;self.pointOfView=chase;
+        tow=freshTow();self.scene=avenue;self.pointOfView=chase;
         streetBest=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"towBest"];
         syncTow();
     }else if(outdoors){
@@ -275,7 +275,7 @@ static void panel(double x,double y,double w,double h,int c){
     if(street){
         if(k==8){helmet=!helmet;syncTow();return;}
         if(k==15||(k==49&&tow.phase==Tow::Done&&!replay)){
-            replay=false;tow=Tow();streetTape.clear();syncTow();
+            replay=false;tow=freshTow();streetTape.clear();syncTow();
         }else if(k==35&&tow.phase==Tow::Done&&!streetTape.empty()){
             replay=!replay;cursor=0;syncTow();
         }else if(!replay&&k==49)tow.jump();
@@ -557,6 +557,46 @@ int main(int argc,char**argv){@autoreleasepool{
         auto bitmap=[NSBitmapImageRep imageRepWithData:sheet.TIFFRepresentation];
         return [[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:@".build/body01/lineup.jpg" atomically:YES]?0:1;
     }
+    if(argc>1&&strcmp(argv[1],"--hires")==0){
+        // Generated hires for one save seed, front view with the hire sheet under each.
+        int first=argc>2?atoi(argv[2]):4;uint32_t seed=argc>3?uint32_t(strtoul(argv[3],nullptr,10)):0xC1A1D;
+        auto studio=[SCNScene scene];auto stage=studio.rootNode;
+        studio.background.contents=rgb(0x30343c);
+        auto key=node(stage,nil,{-2,4,-3},0);key.light=[SCNLight light];key.light.type=SCNLightTypeDirectional;key.light.intensity=1000;[key lookAt:xyz({0,1,1.2})];
+        auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=520;
+        auto lens=node(stage,nil,{},0);lens.camera=[SCNCamera camera];lens.camera.fieldOfView=24;
+        auto r=[SCNRenderer rendererWithDevice:nil options:nil];r.scene=studio;r.pointOfView=lens;
+        constexpr int across=4,rows=2,w=300,h=560,label=92;
+        auto sheet=[[NSImage alloc]initWithSize:NSMakeSize(across*w,rows*(h+label))];
+        [sheet lockFocus];[NSColor.blackColor setFill];NSRectFill(NSMakeRect(0,0,across*w,rows*(h+label)));[sheet unlockFocus];
+        life.salt=seed;
+        for(int k=0;k<across*rows;k++){
+            life.cast=first+k;wardrobe();
+            auto subject=node(stage,nil,{},0);
+            Game pose;animateRunner(pose,subject,fabric);
+            F3 target=simd_make_float3(point(pose.body[0]))+F3{0,.06f,0};
+            lens.simdPosition=target+F3{0,.35f,-3.9f};
+            [lens lookAt:xyz({target.x,target.y,target.z})];
+            auto shot=[r snapshotAtTime:0 withSize:CGSizeMake(w,h) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+            double x=(k%across)*w,y=(rows-1-k/across)*(h+label);
+            auto p=life.performer();
+            NSDictionary *big=@{NSFontAttributeName:[NSFont boldSystemFontOfSize:19],NSForegroundColorAttributeName:NSColor.whiteColor};
+            NSDictionary *small=@{NSFontAttributeName:[NSFont systemFontOfSize:13],NSForegroundColorAttributeName:[NSColor colorWithWhite:.85 alpha:1]};
+            NSString *a=[NSString stringWithFormat:@"age %d  %.0f cm  %.0f kg  %@",p.age,p.height*100,p.mass,@[@"runner",@"hiker",@"boxer",@"fisher"][p.base]];
+            NSString *b=[NSString stringWithFormat:@"grit %d  bal %d  nerve %d  heal %d  care x%.2f",
+                Claims::Performer::rating(p.toughness),Claims::Performer::rating(p.balance),Claims::Performer::rating(p.nerve),Claims::Performer::rating(p.recovery/1.3),p.care];
+            [sheet lockFocus];
+            [shot drawInRect:NSMakeRect(x,y+label,w,h)];
+            [talent() drawAtPoint:NSMakePoint(x+12,y+62) withAttributes:big];
+            [a drawAtPoint:NSMakePoint(x+12,y+38) withAttributes:small];
+            [b drawAtPoint:NSMakePoint(x+12,y+16) withAttributes:small];
+            [sheet unlockFocus];
+            [subject removeFromParentNode];
+        }
+        [NSFileManager.defaultManager createDirectoryAtPath:@".build/cast01" withIntermediateDirectories:YES attributes:nil error:nil];
+        auto bitmap=[NSBitmapImageRep imageRepWithData:sheet.TIFFRepresentation];
+        return [[bitmap representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cast01/hires%d.jpg",first] atomically:YES]?0:1;
+    }
     if(argc>1&&strcmp(argv[1],"--portrait")==0){
         if(argc>2){life.cast=atoi(argv[2]);wardrobe();}
         auto studio=[SCNScene scene];auto stage=studio.rootNode;
@@ -730,6 +770,13 @@ int main(int argc,char**argv){@autoreleasepool{
         life.cash=0;payout(40,17,3);blackout=3;
         assert(life.unconscious());shot(@"blackout");tap(profile.buttonA);
         assert(town&&!life.cash&&!life.car&&!life.home&&life.cast==1);shot(@"awake");
+        // The fourth recast is the first generated hire: same person after a save roundtrip.
+        life.cast=3;wardrobe();life.cash=0;payout(40,17,3);blackout=3;tap(profile.buttonA);
+        assert(town&&life.cast==4&&!life.performer().founder);
+        NSString *hire=talent();auto hired=record();life=Career{};loadLife(hired);
+        assert([talent() isEqualToString:hire]&&look==life.performer().base&&match.heft==life.performer().heft());
+        assert(life.salt==[hired[@"salt"] unsignedIntValue]&&life.salt!=0);
+        shot(@"hire");
         selection=1;tap(profile.buttonB);tap(profile.buttonA);assert(outdoors&&!town);
         puts("District input, blackout and save roundtrip passed");
         return 0;

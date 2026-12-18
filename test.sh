@@ -21,3 +21,6 @@ clang++ -O2 -std=c++17 Tests/bumper.cpp -o .build/bumper
 
 clang++ -O2 -std=c++17 Tests/face.cpp -o .build/face
 .build/face
+
+clang++ -O2 -std=c++17 Tests/performer.cpp -o .build/performer
+.build/performer

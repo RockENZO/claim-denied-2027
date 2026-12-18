@@ -54,6 +54,7 @@ struct Game {
     double time=0,fall=0,rest=0,impact=0;
     int hits=0, worst=0;
     bool manual=false;
+    double heft=1;   // performer mass relative to the 79 kg reference
     bool won()const{return manual&&hits>=5;}
     double lane;
     Game(double center=0):lane(center){
@@ -233,12 +234,13 @@ struct Game {
                 double depth=radius-delta.len();
                 V speed=(body[i]-prev[i])*(1/dt);
                 double closing=dot(c.v-speed,n);
-                // Effective body segment mass 6 kg, empty carton 2 kg.
+                // Effective body segment mass 6 kg (scaled by heft), empty carton 2 kg.
                 double push=1.18*std::max(0.,closing);
-                body[i]=body[i]+n*(depth*.25);
-                c.p=c.p-n*(depth*.75);
-                prev[i]=body[i]-(speed+n*(push*.25))*dt;
-                c.kick(body[i],n*(-push*.75));
+                double share=2./(2.+6.*heft);
+                body[i]=body[i]+n*(depth*share);
+                c.p=c.p-n*(depth*(1-share));
+                prev[i]=body[i]-(speed+n*(push*share))*dt;
+                c.kick(body[i],n*(-push*(1-share)));
                 if(closing>.65&&!c.hit){c.hit=true;hits++;}
                 if(closing>impact){impact=closing;worst=i;}
             }

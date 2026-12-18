@@ -9,11 +9,27 @@ static NSData *sourceData;
 static SCNGeometryElement *element;
 static SCNMaterial *fabric;
 static int look=0;
+static float bulk=0,jitters=1;   // jitters: how strongly strain reaches the face (nerve)
+   // generated performer's build: -1 slim .. 1 heavy, player body only
+// Bind-space build. Pushes the torso and limbs along their normals, with extra belly
+// for heavy builds. Head, hands and feet stay untouched so the rig seams hold.
+static simd_float3 build(const float *v,float girth){
+    simd_float3 p={v[0],v[1],v[2]},n={v[3],v[4],v[5]};
+    if(girth==0||p.y<.16f||p.y>1.47f)return p;
+    auto ramp=[](float a,float b,float x){float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
+    // Hands, feet and the neck up keep their scanned shape.
+    auto ids=(const unsigned char*)(v+8);float fixed=0;
+    for(int j=0;j<4;j++){int b=ids[j];if(b==15||b==23||b==3||b==4||b==7||b==8||(b>=16&&b<=19))fixed+=v[9+j];}
+    float mask=ramp(.16f,.30f,p.y)*(1-ramp(1.38f,1.47f,p.y))*std::clamp(1-1.6f*fixed,0.f,1.f);
+    float belly=girth>0?ramp(.0f,.12f,p.z)*ramp(.86f,.98f,p.y)*(1-ramp(1.16f,1.30f,p.y))*(1-ramp(.12f,.22f,std::abs(p.x))):0;
+    float push=mask*girth*(girth>0?.034f:.016f)+belly*girth*.075f;
+    return p+n*push;
+}
 // Facial landmarks per scanned head, in bind space. Expression regions are placed from these.
 struct FaceMap {float eye=1.636f,mouth=1.553f,front=.03f;};
 // A performer with their own scan: mesh, topology, UVs, material and face landmarks,
 // retargeted onto the shared skeleton so physics and posing stay identical.
-struct Body {NSData *data=nil;SCNGeometryElement *element=nil;SCNGeometrySource *uv=nil;SCNMaterial *material=nil;FaceMap map;};
+struct Body {NSData *data=nil,*faces=nil,*diffuse=nil;SCNGeometryElement *element=nil;SCNGeometrySource *uv=nil;SCNMaterial *material=nil;FaceMap map;};
 static Body ownBody[4];
 static FaceMap runnerMap;
 static bool independent(int style){return style>=0&&style<4&&ownBody[style].data;}
@@ -51,6 +67,119 @@ static void costume(SCNNode *target,int style){
     hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);
 }
 static SCNGeometrySource *texcoords;
+static NSData *runnerDiffuse,*runnerFaces;
+// UV-space region map of one scan: each texel gets the code of the bind-space
+// triangle covering it, grown 4 texels into the gutter so filtering never
+// samples an undyed border. Head-weighted triangles are skipped.
+static std::vector<uint8_t> regions(NSData *mesh,NSData *faces,int W,int H,uint8_t (*kind)(float y)){
+    std::vector<uint8_t> region(size_t(W)*H,0);
+    auto v=(const float*)mesh.bytes;auto idx=(const uint32_t*)faces.bytes;
+    auto head=[](const float *v){auto ids=(const unsigned char*)(v+8);float w=0;for(int j=0;j<4;j++)if(ids[j]>=17&&ids[j]<=19)w+=v[9+j];return w;};
+    for(size_t t=0;t<faces.length/12;t++){
+        const float *a=v+13*idx[3*t],*b=v+13*idx[3*t+1],*c=v+13*idx[3*t+2];
+        if(head(a)+head(b)+head(c)>.9f)continue;
+        uint8_t k=kind((a[1]+b[1]+c[1])/3);
+        if(!k)continue;
+        float ax=a[6]*W,ay=a[7]*H,bx=b[6]*W,by=b[7]*H,cx=c[6]*W,cy=c[7]*H;
+        int x0=std::max(0,int(std::min({ax,bx,cx}))),x1=std::min(W-1,int(std::max({ax,bx,cx}))+1);
+        int y0=std::max(0,int(std::min({ay,by,cy}))),y1=std::min(H-1,int(std::max({ay,by,cy}))+1);
+        float area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+        if(std::abs(area)<1e-9f)continue;
+        for(int py=y0;py<=y1;py++)for(int px=x0;px<=x1;px++){
+            float sx=px+.5f,sy=py+.5f;
+            float w0=((bx-sx)*(cy-sy)-(by-sy)*(cx-sx))/area,w1=((cx-sx)*(ay-sy)-(cy-sy)*(ax-sx))/area,w2=1-w0-w1;
+            if(w0>=-.02f&&w1>=-.02f&&w2>=-.02f)region[size_t(py)*W+px]=k;
+        }
+    }
+    for(int pass=0;pass<4;pass++){
+        auto grown=region;
+        for(int y=1;y<H-1;y++)for(int x=1;x<W-1;x++){
+            size_t i=size_t(y)*W+x;if(region[i])continue;
+            grown[i]=region[i-1]|region[i+1]?std::max(region[i-1],region[i+1]):std::max(region[i-W],region[i+W]);
+        }
+        region.swap(grown);
+    }
+    return region;
+}
+static NSBitmapImageRep *rgba(NSData *encoded){
+    auto source=[NSBitmapImageRep imageRepWithData:encoded];
+    auto rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nullptr pixelsWide:source.pixelsWide pixelsHigh:source.pixelsHigh bitsPerSample:8 samplesPerPixel:4
+        hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:source.pixelsWide*4 bitsPerPixel:32];
+    [NSGraphicsContext saveGraphicsState];
+    NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [source drawInRect:NSMakeRect(0,0,source.pixelsWide,source.pixelsHigh)];
+    [NSGraphicsContext restoreGraphicsState];
+    return rep;
+}
+static NSImage *picture(NSBitmapImageRep *rep){
+    auto image=[[NSImage alloc]initWithSize:NSMakeSize(rep.pixelsWide,rep.pixelsHigh)];[image addRepresentation:rep];
+    return image;
+}
+// Re-dye the shared scan's tee and jeans for a generated hire. Colour tests keep skin, hair and seams.
+static NSImage *dyed(const float tee[3],int pants){
+    static NSBitmapImageRep *base=rgba(runnerDiffuse);
+    int W=int(base.pixelsWide),H=int(base.pixelsHigh);
+    // 1 tee, 2 jeans, 3 the hem where either can show: decided by colour.
+    static auto region=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.f&&y<1.58f?1:y>.86f&&y<=1.f?3:y>.13f&&y<=.86f?2:0;});
+    constexpr float denim[][3]={{.16f,.2f,.36f},{.09f,.09f,.1f},{.42f,.36f,.24f},{.25f,.26f,.27f},{.12f,.22f,.16f}};
+    const float *jean=denim[pants%5];
+    NSBitmapImageRep *out=[base copy];
+    uint8_t *p=out.bitmapData;
+    for(size_t i=0;i<size_t(W)*H;i++){
+        uint8_t kind=region[i];if(!kind)continue;
+        uint8_t *q=p+4*i;
+        float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*g+.11f*b;
+        float rgb[3];
+        bool jeans=kind==2||(kind==3&&b-r>.02f);
+        if(!jeans){
+            // Grey cotton only: skin is warm, hair and the collar shadow are dark.
+            float cotton=std::clamp(1-(r-b-.01f)/.05f,0.f,1.f)*std::clamp((lum-.07f)/.07f,0.f,1.f);
+            if(cotton<=0)continue;
+            for(int k=0;k<3;k++)rgb[k]=(1-cotton)*q[k]/255.f+cotton*std::min(1.f,lum*tee[k]/.38f);
+        }else{
+            float blue=std::clamp((b-r-.01f)/.03f,0.f,1.f);
+            if(blue<=0)continue;
+            for(int k=0;k<3;k++)rgb[k]=(1-blue)*q[k]/255.f+blue*std::min(1.f,lum*jean[k]/.19f);
+        }
+        for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(rgb[k]*255.f+.5f,0.f,255.f));
+    }
+    return picture(out);
+}
+// The scanned hires' signature garment (Kit's jacket, Sam's trunks and gloves, Vic's
+// raincoat), found by hue and saturation inside the body region and re-dyed.
+static SCNMaterial *ownDress;   // the player's dyed copy of a scan material, nil for the stock look
+static NSImage *garment(int style,const float colour[3]){
+    struct Spec {float hue,width,sat,low;};
+    constexpr Spec specs[4]={{0,0,1,0},{355,18,.50f,.5f},{352,16,.55f,0},{42,16,.62f,0}};
+    const Spec s=specs[style];
+    static NSBitmapImageRep *bases[4];static std::vector<uint8_t> maps[4];
+    Body &b=ownBody[style];
+    if(!bases[style]){
+        bases[style]=rgba(b.diffuse);
+        static float low;low=s.low;
+        maps[style]=regions(b.data,b.faces,int(bases[style].pixelsWide),int(bases[style].pixelsHigh),[](float y)->uint8_t{return y>low&&y<1.58f?1:0;});
+    }
+    NSBitmapImageRep *out=[bases[style] copy];
+    size_t n=size_t(out.pixelsWide)*out.pixelsHigh;
+    uint8_t *p=out.bitmapData;
+    auto weight=[&](const uint8_t *q){
+        float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,hi=std::max({r,g,b}),lo=std::min({r,g,b});
+        if(hi<.04f)return 0.f;
+        float sat=(hi-lo)/hi,h=hi==lo?0:hi==r?60*std::fmod((g-b)/(hi-lo)+6,6.f):hi==g?60*((b-r)/(hi-lo)+2):60*((r-g)/(hi-lo)+4);
+        float d=std::abs(std::fmod(h-s.hue+540,360.f)-180);
+        return std::clamp((sat-s.sat)/.1f,0.f,1.f)*std::clamp((s.width-d)/6,0.f,1.f);
+    };
+    double sum=0,count=0;
+    for(size_t i=0;i<n;i++)if(maps[style][i]){float w=weight(p+4*i);if(w>.5f){auto q=p+4*i;sum+=std::max({q[0],q[1],q[2]})/255.;count++;}}
+    float value=count?float(sum/count):.6f;
+    for(size_t i=0;i<n;i++){
+        if(!maps[style][i])continue;
+        uint8_t *q=p+4*i;float w=weight(q);if(w<=0)continue;
+        float shade=std::max({q[0],q[1],q[2]})/255.f/value;
+        for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(((1-w)*q[k]/255.f+w*std::min(1.f,colour[k]*1.1f*shade))*255.f+.5f,0.f,255.f));
+    }
+    return picture(out);
+}
 // Author the cast in bind space once. The wrist, ankle and neck seams stay pinned.
 static NSData *fittedMesh(int style,bool cast=false){
     if(cast&&independent(style))return ownBody[style].data;
@@ -120,7 +249,8 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     bool own=cast&&independent(style);
     NSData *mesh=own?ownBody[style].data:sourceData;
     const FaceMap &map=own?ownBody[style].map:runnerMap;
-    if(own)material=ownBody[style].material;
+    bool heavy=material==fabric&&bulk!=0;   // only the player's performer carries the generated build
+    if(own)material=material==fabric?(ownDress?:ownBody[style].material):ownBody[style].material;
     // Dual-quaternion skinning keeps twisted sleeves and bent knees full.
     simd_float4 real[24],dual[24];
     for(int j=0;j<24;j++){
@@ -144,7 +274,8 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
-        F3 v=simd_act(rotation,expression(F3{src[0],src[1],src[2]},strain,blink,map))+translation;
+        F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]};
+        F3 v=simd_act(rotation,expression(rest,strain,blink,map))+translation;
         F3 n=simd_normalize(simd_act(rotation,F3{src[3],src[4],src[5]}));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
@@ -202,7 +333,7 @@ static void loadPerformer(int style,NSString *name,FaceMap map){
     b.element=[SCNGeometryElement geometryElementWithData:faces primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:faces.length/12 bytesPerIndex:4];
     b.uv=[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticTexcoord vectorCount:count floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:24 dataStride:52];
     b.material=scanMaterial(chunk(1),chunk(0),chunk(2));
-    b.map=map;b.data=data;
+    b.map=map;b.data=data;b.faces=faces;b.diffuse=chunk(1);
 }
 static void loadRunner(){
     NSURL *url=[NSBundle.mainBundle URLForResource:@"Runner" withExtension:@"glb"];
@@ -233,6 +364,7 @@ static void loadRunner(){
     cloth.roughness.contents=channels;cloth.roughness.textureComponents=SCNColorMaskGreen;
     cloth.metalness.contents=channels;cloth.metalness.textureComponents=SCNColorMaskBlue;
     cloth.diffuse.mipFilter=SCNFilterModeLinear;cloth.diffuse.maxAnisotropy=8;
+    runnerDiffuse=chunk(1);runnerFaces=faces;
     actor=mesh;sourceData=data;element=el;fabric=geo.firstMaterial;texcoords=src(SCNGeometrySourceSemanticTexcoord,24,2);
     NSData *matrices=chunk(5);
     for(int i=0;i<24;i++){
