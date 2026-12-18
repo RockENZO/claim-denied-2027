@@ -19,6 +19,13 @@ struct Tow {
     bool won()const{return phase==Done&&distance()>=finish&&fall==0;}
     int score()const{return int(distance()*10)+cleared*600+nearMiss*400+(won()?2000:0);}
     V vehicle(int i)const{return {traffic[i].x,0,-traffic[i].start+time*traffic[i].speed};}
+    double deckPitch()const{return velocity.y*.042;}
+    double deckYaw()const{return -velocity.x*.052+fall*1.5;}
+    V deckPoint(V local)const{
+        double angle=deckYaw();
+        V turned={local.x*std::cos(angle)+local.z*std::sin(angle),local.y,local.z*std::cos(angle)-local.x*std::sin(angle)};
+        return board+Game::rotate(turned,deckPitch());
+    }
     void poseRider(){
         man.phase=Game::Fall;
         constexpr V riding[]={{0,.92,.05},{0,1.27,-.13},{0,1.53,-.23},
@@ -27,6 +34,10 @@ struct Tow {
         for(int i=0;i<11;i++){
             man.body[i]=board+riding[i];
             man.body[i].x+=riding[i].y*velocity.x*.038;
+            double tuck=std::min(1.,board.y);
+            if(i<7)man.body[i].y-=tuck*.19;
+            if(i==7||i==9){man.body[i].z-=tuck*.133;man.body[i].y-=tuck*.068;}
+            if(i==8||i==10)man.body[i]=deckPoint(riding[i]);
         }
     }
     void jump(){

@@ -6,7 +6,7 @@ static std::vector<Canyon> hillTape;
 static const Canyon& runNow(){return replay?hillTape[cursor]:hill;}
 static SCNScene *roofScene,*valley;
 static SCNNode *lens,*distant,*hero,*sunlight,*hoops[3],*bands[2];
-static SCNNode *obstacles[19];
+static SCNNode *obstacles[19],*pouch,*dust[18],*contactShade;
 static SCNGeometry *landscape(bool flat){
     std::vector<SCNVector3> pts,normals;
     std::vector<CGPoint> uv;
@@ -25,28 +25,6 @@ static SCNGeometry *landscape(bool flat){
     repeatMap(geo.firstMaterial.normal,surface(@"dry_ground_rocksnor_gl"),1,1);
     return geo;
 }
-// Weathered sandstone with sloping strata. Keep the collision silhouette close
-// to the inscribed sphere while breaking up the horizon on the canyon walls.
-static SCNGeometry *outcrop(int seed,bool obstacle){
-    std::vector<SCNVector3> positions,normals;
-    std::vector<CGPoint> coords;
-    std::vector<unsigned> indices;
-    const int n=22;
-    for(int j=0;j<=n;j++)for(int i=0;i<=n;i++){
-        double u=i*6.2831853/n,v=(j*1./n-.5)*3.14159265;
-        V p={cos(u)*cos(v),sin(v),sin(u)*cos(v)};
-        auto shape=[&](double x){return std::copysign(pow(std::abs(x),obstacle?.81:.53),x);};
-        double scale=1+(obstacle?.042:.095)*(sin(p.x*6+p.z*3+seed)+cos(p.y*14+seed+p.x*2)+.4*sin(p.z*13+p.y*38));
-        V q={shape(p.x),shape(p.y),shape(p.z)};
-        q.x+=p.y*(obstacle?.04:.19)*sin(seed);
-        positions.push_back(xyz(q*scale));
-        normals.push_back(xyz(unit({p.x,p.y+.17*cos(14*p.y+seed+p.x*2),p.z})));
-        coords.push_back(CGPointMake(i*1./n,j*1./n));
-        if(i&&j){unsigned k=j*(n+1)+i;indices.insert(indices.end(),{k-n-2,k,k-n-1,k-n-2,k-1,k});}
-    }
-    auto elem=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices.data() length:indices.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices.size()/3 bytesPerIndex:4];
-    return [SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:positions.data() count:positions.size()],[SCNGeometrySource geometrySourceWithNormals:normals.data() count:normals.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:coords.data() count:coords.size()]] elements:@[elem]];
-}
 static void makeValley(bool flat){
     valley=[SCNScene scene];auto stage=valley.rootNode;
     valley.fogColor=rgb(0xe7c5a4);valley.fogStartDistance=26;valley.fogEndDistance=208;
@@ -63,51 +41,72 @@ static void makeValley(bool flat){
     sun.orthographicScale=13;sun.shadowMapSize=CGSizeMake(2048,2048);
     auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;
     fill.light.intensity=610;fill.light.color=rgb(0xc6dafa);
-    auto floor=node(stage,landscape(flat),{},white);
-    repeatMap(floor.geometry.firstMaterial.diffuse,surface(@"dry_ground_rocksDiffuse"),1,1);
-    auto stone=surface(@"sandstone_cracksDiffuse"),bump=surface(@"sandstone_cracksnor_gl");
-    auto rock=[&](V p,V size,int tint){
-        auto shape=outcrop(int(p.z*21),tint==0xc2ac94);
-        auto b=node(stage,shape,p,tint);b.scale=xyz(size);
-        auto mat=shape.firstMaterial;mat.doubleSided=YES;
-        repeatMap(mat.diffuse,stone,std::max(1.,size.x*1.55),std::max(1.,size.y*.7));
-        repeatMap(mat.normal,bump,std::max(1.,size.x*1.55),std::max(1.,size.y*.7));
-        mat.multiply.contents=rgb(tint);
-        return b;
-    };
-    for(int i=0;i<55;i++){
-        double side=i%2?1:-1,z=5.-i*2.65,x=side*(15+i*11%5);
+    auto terrain=landscape(flat);
+    auto floor=[SCNNode nodeWithGeometry:terrain];[stage addChildNode:floor];
+    auto face=skin(@"rock_face_01_diff_1k",@"rock_face_01_nor_gl_1k");
+    auto granite=skin(@"namaqualand_boulder_03_diff_1k",@"namaqualand_boulder_03_nor_gl_1k");
+    face.doubleSided=YES;granite.doubleSided=YES;
+    auto scrub=[SCNNode node];
+    for(int j=0;j<3;j++)
+        prop(scrub,[NSString stringWithFormat:@"Shrub%d",j],skin(@"wild_rooibos_bush_diff_1k",nil,j==2?nil:@"wild_rooibos_bush_opacity"));
+    for(int i=0;i<(flat?32:56);i++){
+        double side=i%2?1:-1,z=5.-i*2.65,x=side*(13+i*11%4);
         double h=Canyon::ground(side*9,z,flat);
-        double r=3.4+(i*7%13)*.21;
-        auto b=rock({x,h,z},{r,2.+i*17%8,5.1},i%3?0xc99878:0xcca58a);
-        b.eulerAngles=xyz({.13*sin(i),i*.52,.14*cos(i)});
-        for(int k=0;k<4;k++){
-            double px=side*(8.6+.45*k),pz=z+.73*k;
-            double scale=.12+.19*(i*k%4);
-            rock({px,Canyon::ground(px,pz,flat),pz},{scale,.84*scale,scale},0xad8260);
+        if(flat){
+            // Irregular low outcrops along the airfield leave an open horizon.
+            double ridge=2.9+1.6*sin(.41*i)+1.1*cos(i*1.75);
+            auto outcrop=prop(stage,@"Boulder",granite,{x,h-.7,z+sin(3.7*i)});
+            outcrop.scale=xyz({3.6+cos(i*3.),ridge,4.8+sin(i)});
+            outcrop.eulerAngles=xyz({.21*sin(i),i*2.39,.18*cos(i)});
+        }else{
+        auto wall=prop(stage,@"Cliff",face,{x,h+.32,z});
+        wall.scale=xyz({5.4,3.6+(i*7)%6,3.4});
+        wall.eulerAngles=xyz({0,-side*M_PI_2+.15*sin(i),.45*side});
         }
-        if(i%3==0){
-            V p={side*8.35,Canyon::ground(side*8.35,z,flat)-.15,z};
-            pipe3(stage,p,p+V{0,1.65,0},.102,0x495d37);
-            for(double s:{-1.,1.}){
-                V a=p+V{0,.73+s*.15,0},b=a+V{s*.32,.08,0};
-                pipe3(stage,a,b,.069,0x566941);pipe3(stage,b,b+V{0,.42,0},.07,0x566941);
+        for(int k=0;k<3;k++){
+            double px=side*(8.7+.61*k),pz=z+.83*k;
+            double scale=.15+.14*((i+2*k)%5);
+            V loc={px,Canyon::ground(px,pz,flat),pz};
+            auto rock=prop(stage,@"Boulder",granite,loc);
+            rock.scale=xyz({scale,scale*.68,scale*1.3});rock.eulerAngles=xyz({0,i+k*.65,0});
+            if(k==0){
+                auto plant=[scrub clone];[stage addChildNode:plant];
+                double sz=1.1+.85*cos(i*19);
+                double lateral=side*(7.8+.53*sin(i));
+                plant.position=xyz({lateral,Canyon::ground(lateral,pz-1,flat)-.04,pz-1});
+                plant.eulerAngles=xyz({0,i*2.39,0});plant.scale=xyz({sz,sz,sz});
             }
         }
     }
+    contactShade=oval(stage,{}, {1,.009,1},0x2f231c);contactShade.castsShadow=NO;
+    for(auto &n:dust){n=oval(stage,{}, {.1,.1,.1},0xd7b389);n.castsShadow=NO;n.geometry.firstMaterial.writesToDepthBuffer=NO;}
     if(flat){
+        pouch=box(stage,{}, {.71,.36,.17},0x653524,.065);
+        for(double x:{-.28,.28})box(pouch,{x,0,.085},{.039,.35,.017},0xcfad77);
         for(int i=0;i<3;i++){
             auto ring=node(stage,[SCNTorus torusWithRingRadius:1.85 pipeRadius:.083],Canyon::ring(i),flame);
+            for(double side:{-1.,1.}){
+                V p=Canyon::ring(i)+V{side*1.85,0,0};
+                pipe3(stage,{p.x,-.3,p.z},p,.045,0x6a6a63);
+                pipe3(stage,{p.x,-.3,p.z},{p.x,.65,p.z},.11,0x252829);
+                box(stage,{p.x,.04,p.z},{.74,.26,.81},0x686258,.045);
+            }
             ring.eulerAngles=xyz({M_PI_2,0,0});hoops[i]=ring;
         }
         for(int i=0;i<2;i++){
             double x=i?1.4:-1.4;
             pipe3(stage,{x,-.2,-1},{x,2.1,-1},.13,0x68422e);
+            pipe3(stage,{x,-.2,.5},{x,1.55,-1},.09,0x805634);
+            for(double y:{.3,1.56,2.06})pipe3(stage,{x,y-.08,-1},{x,y+.08,-1},.145,0x34312c);
+            box(stage,{x,0,-.34},{.51,.23,2.43},0x6c6458,.03);
             bands[i]=pipe3(stage,{0,0,0},{0,1,0},.048,0x392b27);
         }
     }else{
         int i=0;
-        for(auto b:rocks)obstacles[i++]=rock(Canyon::center(b),{b.r,b.r,b.r},0xc2ac94);
+        for(auto b:rocks){
+            auto n=obstacles[i++]=prop(stage,@"Boulder",granite,Canyon::center(b));
+            n.scale=xyz({b.r,b.r,b.r});n.eulerAngles=xyz({0,i*2.39,0});
+        }
         for(double x:{-6.,6.}){
             V p={x,Canyon::ground(x,-Canyon::finish),-Canyon::finish};
             pipe3(stage,p,p+V{0,5,0},.09,white);
@@ -123,13 +122,33 @@ static void syncHill(){
     V hip=c.man.body[0],p=hip;
     if(c.sling){
         for(int i=0;i<3;i++)hoops[i].geometry.firstMaterial.diffuse.contents=rgb(c.targets&(1<<i)?lime:flame);
+        double release=c.state>=Canyon::Flying?c.time:0;
+        V pocket=hip+V{0,-.055,.145};
+        if(c.state>=Canyon::Flying){
+            double snap=std::min(1.,release/.14);
+            pocket={0,1.98-(.755+.18*c.power)*(1-snap),-.95+(1.095+1.15*c.power)*(1-snap)+.33*exp(-6*release)*sin(35*release)};
+        }
+        pouch.position=xyz(pocket);
         for(int i=0;i<2;i++){
-            bands[i].hidden=c.state>=Canyon::Flying;
             V start={i?1.4:-1.4,2.1,-1};
-            aim(bands[i],start,hip);bands[i].scale=xyz({1,(hip-start).len(),1});
+            V end=pocket+V{i?.32:-.32,0,0};
+            aim(bands[i],start,end);bands[i].scale=xyz({1,(end-start).len(),1});
         }
     }
     double h=Canyon::ground(p.x,p.z,c.sling);
+    auto ground=[&](double x,double z){return Canyon::ground(x,z,c.sling);};
+    double sx=(ground(p.x+.05,p.z)-h)*20,sz=(ground(p.x,p.z+.05)-h)*20;
+    contactShade.position=xyz({p.x,h+.032,p.z});
+    contactShade.simdOrientation=simd_quaternion(F3{0,1,0},simd_normalize(point({-sx,1,-sz})));
+    contactShade.scale=xyz({.36,.012,.47});contactShade.opacity=std::clamp(.39-(p.y-h)*.24,0.,.36);
+    for(int i=0;i<18;i++){
+        auto n=dust[i];double age=c.time-c.last-.008*i;
+        n.hidden=age<0||age>.51||c.zone<0;
+        if(n.hidden)continue;
+        V q=c.hitLocation+V{sin(i*12.)*age*1.7,age*(1.+.4*sin(i)),cos(i*4.)*age*1.6};
+        double r=.038+age*.49;
+        n.position=xyz(q);n.scale=xyz({r*1.4,r,r});n.opacity=.18*(1-age/.51);
+    }
     double side=replay?3.2:.85;
     V eye={p.x+side,std::max(h+(c.sling?2.6:4.6),p.y+2.15),p.z+(c.sling?4.4+2.2*std::max(0.,1.-(c.state==Canyon::Flying||c.state==Canyon::Done?c.time:0.)*2):5.6)};
     if(!c.sling){
@@ -142,7 +161,7 @@ static void syncHill(){
             if(extra>0)eye.y+=std::min(.7,extra/t);
         }
     }
-    lens.position=xyz(eye);lens.camera.fieldOfView=c.sling?49:48;
+    lens.position=xyz(eye);lens.camera.fieldOfView=c.sling?49:44;
     [lens lookAt:xyz({p.x,p.y+(c.sling?(.54+.8*std::max(0.,1.-(c.state>=Canyon::Flying?c.time:0.)*2)):-.55),p.z-1.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     distant.position=lens.position;sunlight.position=xyz(p+V{-9,12,4});
     if(!c.sling)for(int i=0;i<19;i++){

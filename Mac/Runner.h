@@ -121,7 +121,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);
         auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
         F3 shoulder=hip+simd_act(lean,restPos[b]-restPos[0]);
-        F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.29f,1.055f,.64f};
+        F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.245f,1.06f,.65f};
         F3 elbow=loose?point(g.body[3+s*2]):(shoulder+wrist)*.5f+F3{sign*.08f,-.078f,.065f};
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
     }

@@ -17,3 +17,10 @@ Poly Haven CC0 materials. The original files were verified against the Poly Have
 - [Valley of Desolation](https://polyhaven.com/a/valley_of_desolation) — Desert.jpg, tone-mapped sky resized to 4096 pixels wide.
 - [Dry Ground Rocks](https://polyhaven.com/a/dry_ground_rocks) and [Sandstone Cracks](https://polyhaven.com/a/sandstone_cracks) — 2K diffuse and 1K OpenGL normal maps.
 - Assets/Show contains selection thumbnails rendered by this game. The X-ray diagram is drawn at runtime. No frames or sounds from the reference video are bundled.
+
+## Scenery
+
+The offline meshes and JPEG maps in Scenery are derived from CC0 assets.
+
+- Grab3D — [Shopping Cart](https://grab3d.com/models/props/shopping-cart/) and [1980s Sedan](https://grab3d.com/models/vehicles/1980s-sedan/). Converted to indexed position, normal and UV buffers. Cart wheels and sedan windows use separate meshes. The numbered maps contain normals, base color and packed roughness/metallic data respectively.
+- Poly Haven — [Tree Small 02](https://polyhaven.com/a/tree_small_02), [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush), [Rock Face 01](https://polyhaven.com/a/rock_face_01), [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03) and [Asphalt 02](https://polyhaven.com/a/asphalt_02). Reduced geometry, sampled foliage cards and 1K maps for real-time use.

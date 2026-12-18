@@ -14,6 +14,10 @@ int main(){
     int finishes=0,perfect=0,miss=0;
     for(int i=-8;i<=8;i++){
         Canyon h;
+        for(int i:{8,10}){
+            V ankle=h.man.body[i];
+            assert(std::abs(ankle.y-Canyon::ground(ankle.x,ankle.z)-.15)<1e-8);
+        }
         h.press();
         for(int f=0;f<3600;f++){
             h.step(std::sin(i*h.time),0);
@@ -27,7 +31,10 @@ int main(){
         Canyon h(true);h.angle=angle;h.press();
         for(int t=0;t<ticks;t++)h.step(0,0);
         assert(h.state==Canyon::Charging&&h.power>=0&&h.power<=1);
+        V pocket=h.man.body[0];
+        assert(std::abs(pocket.z-h.power*1.15)<1e-8);
         h.launch();
+        assert((pocket-h.man.body[0]).len()<1e-8);
         for(int f=0;f<700;f++)h.step(0,0);
         assert(h.state==Canyon::Done&&h.style==h.rings()*3500);
         if(angle==38&&ticks==80)assert(h.rings()==3);

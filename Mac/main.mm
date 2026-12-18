@@ -32,6 +32,7 @@ static const Game& opponent(){return replay?rivalTape[cursor]:match.rival;}
 static int best;
 static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 #include "Runner.h"
+#include "Scenery.h"
 #include "Models.h"
 #include "Rooftop.h"
 #include "CanyonScene.h"
@@ -474,7 +475,7 @@ int main(int argc,char**argv){@autoreleasepool{
             [view selectEvent:k];hillHigh=0;
             grab(k==20?@"hill":@"air");
             [view action:49];
-            if(k==21){for(int i=0;i<80;i++)hill.step(0,0);[view releaseKey:49];}
+            if(k==21){for(int i=0;i<80;i++)hill.step(0,0);syncHill();grab(@"charge");[view releaseKey:49];}
             for(int i=0;i<3700&&hill.state!=Canyon::Done;i++){
                 hill.step(k==20?sin(hill.time*-1):0,0);
                 if(i==110||i==365||i==810||hill.state==Canyon::Done){

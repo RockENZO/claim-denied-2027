@@ -18,7 +18,7 @@ constexpr V pose[]={{0,.96,1.26},{0,1.29,1.03},{0,1.54,.93},{-.36,1.1,.9},{-.29,
 constexpr double dt=1./120;
 constexpr double gravity=9.81;
 constexpr double stride=2.82;
-constexpr double wheelRadius=.114*.84;
+constexpr double wheelRadius=.056;
 inline double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V unit(V a){return a*(1/std::max(1e-8,a.len()));}
 struct Foot { V anchor; bool planted=false; };
@@ -94,7 +94,7 @@ struct Game {
         V adjust=d*((1-(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
         body[j.a]=body[j.a]+adjust; body[j.b]=body[j.b]-adjust;
     }
-    V basketOrigin()const{return cart+V{0,-.53*.84*std::sin(pitch),0};}
+    V basketOrigin()const{return cart+V{0,-.456*std::sin(pitch),0};}
     static V rotate(V v,double radians){
         double c=std::cos(radians),s=std::sin(radians);
         return {v.x,c*v.y-s*v.z,s*v.y+c*v.z};
@@ -173,7 +173,7 @@ struct Game {
             for(auto j:bones)constrain(j,1);
             for(auto j:braces)constrain(j,.22);
             for(int i=0;i<11;i++){
-                solid(i,basket,{.39,.21,.49},pitch,vel);
+                solid(i,basket,{.34,.22,.51},pitch,vel);
                 solid(i,{0,.21,-26},{8,.21,.20},0,{});
                 auto& p=body[i];
                 double floor=i==2?.21:.115;

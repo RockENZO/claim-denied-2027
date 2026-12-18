@@ -1,0 +1,43 @@
+// Bundled static geometry: counts, interleaved float position/normal/UV, then uint32 triangle indices.
+static NSImage *surface(NSString *name);
+static SCNGeometry *geometry(NSString *name){
+    static NSMutableDictionary *cache=[NSMutableDictionary dictionary];
+    if(cache[name])return cache[name];
+    NSData *data=[NSData dataWithContentsOfURL:[NSBundle.mainBundle URLForResource:name withExtension:@"mesh"]];
+    if(data.length<8)abort();
+    uint32_t header[2];memcpy(header,data.bytes,8);
+    NSUInteger count=header[0],indices=header[1],offset=8+count*32;
+    if(data.length!=offset+indices*4||indices%3)abort();
+    auto src=[&](NSString *kind,int pos,int n){
+        return [SCNGeometrySource geometrySourceWithData:data semantic:kind vectorCount:count floatComponents:YES componentsPerVector:n bytesPerComponent:4 dataOffset:8+pos dataStride:32];
+    };
+    auto tris=[SCNGeometryElement geometryElementWithData:[data subdataWithRange:NSMakeRange(offset,indices*4)] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices/3 bytesPerIndex:4];
+    auto geo=[SCNGeometry geometryWithSources:@[src(SCNGeometrySourceSemanticVertex,0,3),src(SCNGeometrySourceSemanticNormal,12,3),src(SCNGeometrySourceSemanticTexcoord,24,2)] elements:@[tris]];
+    cache[name]=geo;return geo;
+}
+static SCNMaterial *skin(NSString *base,NSString *normal=nil,NSString *mask=nil){
+    SCNMaterial *m=[SCNMaterial material];
+    m.diffuse.contents=surface(base);
+    m.diffuse.mipFilter=SCNFilterModeLinear;m.diffuse.maxAnisotropy=8;
+    if(normal){m.normal.contents=surface(normal);m.normal.intensity=.64;}
+    if(mask){
+        m.doubleSided=YES;m.transparencyMode=SCNTransparencyModeRGBZero;
+        m.transparent.contents=surface(mask);
+        m.shaderModifiers=@{SCNShaderModifierEntryPointFragment:
+            @"#pragma transparent\n#pragma body\nif (_output.color.a < 0.46) discard_fragment();"};
+    }
+    return m;
+}
+static SCNNode *prop(SCNNode *parent,NSString *name,SCNMaterial *m,V p={}){
+    SCNGeometry *g=[geometry(name) copy];g.firstMaterial=m;
+    auto n=[SCNNode nodeWithGeometry:g];n.position=xyz(p);
+    [parent addChildNode:n];return n;
+}
+static SCNMaterial *paintedMetal(NSString *model){
+    SCNMaterial *m=skin([model stringByAppendingString:@"1"],[model stringByAppendingString:@"0"]);
+    m.lightingModelName=SCNLightingModelPhysicallyBased;
+    auto packed=surface([model stringByAppendingString:@"2"]);
+    m.roughness.contents=packed;m.roughness.textureComponents=SCNColorMaskGreen;
+    m.metalness.contents=packed;m.metalness.textureComponents=SCNColorMaskBlue;
+    m.doubleSided=YES;return m;
+}

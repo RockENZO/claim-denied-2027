@@ -16,6 +16,7 @@ struct Canyon {
     int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0, targets=0;
     double stamp[6]={-9,-9,-9,-9,-9,-9};
     Game man;
+    V hitLocation{};
     static double ground(double x,double z,bool flat=false){
         if(flat)return -.012*x*x+.11*std::sin(z*.24);
         double d=-z;
@@ -27,6 +28,12 @@ struct Canyon {
     static V ring(int i){return {i==0?-1.:i==1?1.3:0.,i==0?4.7:i==1?6.:3.8,-7.-i*7.};}
     explicit Canyon(bool launch=false):sling(launch){
         for(int i=0;i<11;i++)man.body[i]=pose[i]+V{0,.32,-1.26};
+        if(!sling)for(int i:{8,10}){
+            V &ankle=man.body[i];
+            double dy=ground(ankle.x,ankle.z)+.15-ankle.y;
+            ankle.y+=dy;
+            man.body[i-1].y+=dy*.5;
+        }
         man.phase=Game::Fall;
     }
     int score()const{return base+bonus+style+int(abrasion*38);}
@@ -48,6 +55,7 @@ struct Canyon {
         int id=part<=2?part:part<=4?3:part<=6?4:5;
         if(speed<1.38||time-last<.14||time-stamp[id]<.51)return;
         streak=time-last<1.7?streak+1:1;
+        hitLocation=man.body[part];
         last=stamp[id]=time;zone=id;
         best=std::max(best,streak);hits++;
         base+=int(speed*speed*28)+125;
@@ -58,7 +66,14 @@ struct Canyon {
         if(state==Done)return;
         if(state==Charging||state==Ready){
             if(sling)angle=std::clamp(angle+pitch*dt*42.,18.,65.);
-            if(state==Charging){time+=dt;power=.5-.5*std::cos(time*3.);}
+            if(state==Charging){
+                time+=dt;power=.5-.5*std::cos(time*3.);
+                // Pull the sling and hips back together while leaving the release angle controllable.
+                for(int i=0;i<11;i++){
+                    double bend=i>=7?.06:.18;
+                    man.body[i]=pose[i]+V{0,.32-bend*power,-1.26+power*1.15};
+                }
+            }
             return;
         }
         time+=dt;
