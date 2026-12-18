@@ -2,14 +2,15 @@
 
 ## 接手位置
 
-- 最新实现 `ae47ac3`（Claude，AIR-01）。弹弓松手后先有约 0.3 秒的推送过程（Canyon::cradled()），身体由弹兜带着加速，结束时回到原来的抛物线，因此穿环难度基本保留。seat() 是蓄力坐姿，thrown() 是飞行姿势，tone 在首次碰撞前保持身体伸展。散落的包裹现在是实体。`--air` 可重现固定输入的整次弹射。
+- 最新实现 `ea8eecf`（Claude，RIOT-01）。碰碰车越过楼边后先以边缘为支点翻转（Car::lean、teeter()），翻过去才算出局（drop）。resolved() 决定何时结算，弃车后要等身体停稳或坠楼，因此收尾不再固定 1.6 秒。vent[k].hit 表示通风机被撞松，broken 才是玩家计费。`--arena rim` 和 `--arena bail` 可重现边缘翻落和弃车坠楼。
+- 较早实现 `ae47ac3`（Claude，AIR-01）。弹弓松手后先有约 0.3 秒的推送过程（Canyon::cradled()），身体由弹兜带着加速，结束时回到原来的抛物线，因此穿环难度基本保留。seat() 是蓄力坐姿，thrown() 是飞行姿势，tone 在首次碰撞前保持身体伸展。散落的包裹现在是实体。`--air` 可重现固定输入的整次弹射。
 - 较早实现 `bcd4595`（Claude，TOW-01）。Tow::carve 是身体倾角，slide 是侧滑程度，都由物理更新，供姿势、镜头和摩擦声读取。张力上限由 38 改为 26，界面张力条已同步。转向力 27 配合抓地上限，改小会走不通内线草地。第一人称镜头跟随头部，改骑行姿势后要检查 `--street ramp` 有没有露出脸的内侧。`--street` 另有 cut、wide、letgo 三种演示。
 - 较早实现 `f5397d9`（Claude，HILL-02）。Canyon::pinned 按实际位移判断卡住，不能用单拍速度，静止身体的求解步长仍约 0.9 m/s。
 - 较早实现 `032a5d3`（Claude，HILL-01）。`Game::side` 是身体左右轴，由 trackRoll() 每拍更新，只供渲染；新的布娃娃模式要在步进末尾调用它，开始时按朝向设初值，换局部坐标时一并转换。`limbContacts()` 目前只用于 Canyon。
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。运行原生应用 `--economy` 可重现 [六格验收图](Economy.jpg)。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 RIOT-01。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 LIGHT-01。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
