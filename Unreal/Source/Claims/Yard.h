@@ -1,6 +1,5 @@
 #pragma once
-#include "Vehicle.h"
-#include <cstdint>
+#include "People.h"
 namespace Roof {
 // The block behind the launch garden, in metres. Distance from the sling runs along -z.
 // Garden, patio and trampoline, court and greenhouse, pool, repair shop, live road, building site.
@@ -28,7 +27,8 @@ struct Yard {
         // House frame, lumber stack and slabs on the site.
         {{-6,1.3,-85.6},{.12,1.3,.12},.3},{{-1.2,1.3,-85.6},{.12,1.3,.12},.3},{{-3.6,2.55,-85.6},{2.5,.12,.12},.3},
         {{-1.2,1.3,-81},{.12,1.3,.12},.3},{{-1.2,2.55,-83.3},{.12,.12,2.4},.3},{{-9.6,.4,-79},{1.1,.4,2},.2},
-        {{7.05,.39,-27.7},{.46,.39,3.1},.2},{{11.95,.39,-27.7},{.46,.39,3.1},.2}      // greenhouse benches
+        {{7.05,.39,-27.7},{.46,.39,3.1},.2},{{11.95,.39,-27.7},{.46,.39,3.1},.2},     // greenhouse benches
+        {{-.5,3.15,-32.45},{.72,.5,.05},.45}      // backboard
     };
     static constexpr int parkedA=22,parkedB=23;
     // Water: an oval pool with a vertical wall, and the shallow site pond.
@@ -124,6 +124,37 @@ struct Yard {
     double lift=1.75,liftRate=0,liftShake=0;bool leaking=false;
     static constexpr V hoist={8.6,0,-53.2};
     Solid raised()const{return {{hoist.x,lift+.55,hoist.z},{.86,.5,2.1},.15};}
+    // Round bars: the swing frame, four splayed legs under one beam.
+    struct Rod {V a,b;double r;};
+    static constexpr Rod frame[]={{{-.9,0,-18.55},{-.9,2.35,-17.6},.045},{{-.9,0,-16.65},{-.9,2.35,-17.6},.045},
+        {{2.5,0,-18.55},{2.5,2.35,-17.6},.045},{{2.5,0,-16.65},{2.5,2.35,-17.6},.045},{{-1,2.35,-17.6},{2.6,2.35,-17.6},.05}};
+    // Swings hang on chains. Angle is positive with the seat toward the pool.
+    struct Swing {double angle=.1,rate=0;};
+    std::array<Swing,2> swing{};
+    static constexpr double beam=2.35,chain=1.77,seatMass=4;
+    static V pivot(int k){return {.1+1.35*k,beam,-17.6};}
+    // Hoop: a sprung rim that stays bent after a hard hang, and a net that drags and swings.
+    static constexpr V hoop={-.5,2.85,-32.16};static constexpr double hoopR=.23;
+    double droop=0,droopRate=0;bool bent=false;V net{},netPace{};
+    // Sunflowers in the raised bed. Bend is the lean of the stem along x and z.
+    static constexpr int flowerCount=64;
+    struct Flower {float x=0,z=0,rx=0,rz=0;bool broken=false,off=false,landed=false;float at[3]{},pace[3]{};};
+    std::array<Flower,flowerCount> flowers{};
+    static V root(int i){return {-6.3+.2*i+.05*std::sin(i*5.),.42,-8.5+.24*std::sin(i*2.3)};}
+    static double stem(int i){return .5+.17*std::sin(i*3.7);}
+    // The dog wanders the launch garden, scratches, and gets out of the way faster than anybody else.
+    struct Dog {enum Mode:uint8_t {Scratch,Walk,Flee,Sniff} mode=Scratch;V p{-3.4,0,-4.6},v{};double yaw=.9,phase=0,wait=4,sit=1,bark=-9;int spot=0;bool bumped=false;};
+    Dog dog;
+    static constexpr double dogMass=24;
+    // People on the block, west to east as the 2007 level has them, plus our site worker.
+    enum Who {Neighbour,Bather,Mechanic,Courier,Worker,crowd};
+    // notice: how long before the landing they look up. reaction comes off that.
+    struct Post {double x,z,yaw,range,pace,notice,reaction,legs;People::Role role;};
+    static constexpr Post posts[crowd]={{10.7,-18.2,2.6,0,0,.70,.40,2.2,People::Magenta},{7.2,-41.4,-1.2,0,0,.70,.50,1.8,People::Cap},{-9.9,-51.7,3.3,0,0,.65,.42,2.2,People::Magenta},
+        {-3,-70.1,1.5708,6.5,1.1,.72,.36,2.4,People::Magenta},{-1.4,-78.2,.3,0,0,.66,.36,2.2,People::Cap}};
+    struct Person:People::Walker {double yaw=0,walk=0;};
+    std::array<Person,crowd> people{};
+    int bystanders()const{int n=0;for(auto &w:people)n+=w.struck;return n;}
     double clock=0;
     double sag=0;                                     // trampoline bed depth, for drawing and the next push
     struct Splash {V at;double time=-9,size=0;};
@@ -155,6 +186,7 @@ struct Yard {
             c.x=-loop+(i/2)*28.+(i%2?9:0);if(c.lane)c.x=-c.x;
             c.cruise=c.v=c.lane?9.6:11.2;
         }
+        for(int i=0;i<crowd;i++){auto &w=people[i];w.p={posts[i].x,0,posts[i].z};w.yaw=posts[i].yaw;w.phase=i*1.7;place(i);}
     }
     void ripple(V at,double size){
         if(size<.6)return;
@@ -192,6 +224,224 @@ struct Yard {
         V after=tangent*(1-std::min(.4,inward*rub/(1e-6+tangent.len())))+n*(bounce*inward);
         old=q-surface*dt-after;
         return (after-v)*(1/dt);
+    }
+    static V facing(double yaw){return {std::sin(yaw),0,-std::cos(yaw)};}
+    void place(int i){
+        auto &w=people[i];V face=facing(w.yaw),right={-face.z,0,face.x},local[11];
+        w.p.y=std::max(0.,ground(w.p.x,w.p.z));
+        People::stance(posts[i].role,w.phase,w.alarm,w.walk>.5,local);
+        for(int k=0;k<11;k++)w.body[k]=w.p+right*local[k].x+V{0,local[k].y,0}-face*local[k].z;
+        w.side=right;
+    }
+    // Room for somebody to stand: off the water, clear of walls and furniture.
+    bool clear(double x,double z)const{
+        if(inPool(x,z)||inPond(x,z)||std::abs(x)>side-.5)return false;
+        for(auto &s:solids)if(s.c.y-s.h.y<1.6&&std::abs(x-s.c.x)<s.h.x+.3&&std::abs(z-s.c.z)<s.h.z+.3)return false;
+        for(auto &o:loose){V e=o.extent();if(o.p.y-e.y<1.6&&std::abs(x-o.p.x)<e.x+.25&&std::abs(z-o.p.z)<e.z+.25)return false;}
+        return true;
+    }
+    // Where a flying body will come down to chest height, and how soon.
+    struct Threat {V at,v;double in=99;};
+    static Threat threat(const Game &m){
+        V p=m.body[0],v;for(int k=0;k<11;k++)v=v+(m.body[k]-m.prev[k])*(1/(11*dt));
+        double drop=p.y-1;Threat t{p,v,0};
+        if(drop>0)t.in=(v.y+std::sqrt(v.y*v.y+2*gravity*drop))/gravity;
+        t.at=p+V{v.x,0,v.z}*t.in;t.at.y=0;return t;
+    }
+    // How close the rest of the flight passes to a spot on the ground. along: seconds until then.
+    static double pass(const Threat &t,V spot,double &along){
+        V d=spot-t.at;d.y=0;V v={t.v.x,0,t.v.z};double pace=v.len();
+        // After landing a body still slides on for a moment.
+        double more=pace>.5?std::clamp(dot(d,v)/(pace*pace),0.,.7):0;along=t.in+more;
+        return (d-v*more).len();
+    }
+    void stroll(int i,const Threat *t){
+        auto &w=people[i];auto &post=posts[i];V before=w.p;
+        double when=99,miss=t?pass(*t,w.p,when):99;bool danger=miss<1.4&&when<post.notice&&(t->v.len()>1.5);
+        w.noticed=danger?w.noticed+dt:std::max(0.,w.noticed-dt*.3);
+        if(danger&&w.noticed>post.reaction){
+            if(w.state==Person::Stroll){
+                // Pick a side once: away from the line of flight, unless something is in the way.
+                V line=unit(V{t->v.x,0,t->v.z}+V{0,0,-1e-6}),across={-line.z,0,line.x};
+                w.sense=dot(w.p-t->at,across)<0?-1:1;
+                V go=w.p+across*(w.sense*.8);if(!clear(go.x,go.z))w.sense*=-1;
+                w.state=Person::Dodge;
+            }
+            V line=unit(V{t->v.x,0,t->v.z}+V{0,0,-1e-6}),step=V{-line.z,0,line.x}*(w.sense*post.legs*dt);
+            if(miss<1.3&&clear(w.p.x+step.x,w.p.z+step.z))w.p=w.p+step;
+        }
+        bool near=t&&std::hypot(t->at.x-w.p.x,t->at.z-w.p.z)<5&&t->in<post.notice;
+        bool alarmed=(danger&&w.noticed>post.reaction)||(w.state==Person::Dodge&&near);
+        w.alarm+=((alarmed?1.:0.)-w.alarm)*std::min(1.,dt*(alarmed?11:2.2));
+        double want=post.yaw;w.walk=0;
+        if(w.state==Person::Dodge){
+            if(near){V d=t->at-w.p;want=std::atan2(d.x,-d.z);}
+            if(!alarmed&&w.alarm<.04){w.state=Person::Stroll;w.sense=w.p.x>post.x?-1:1;}
+        }else if(w.alarm<.1){
+            // Rounds on the pavement, or back to where they were standing.
+            V goal={post.x+(post.range>0?post.range*w.sense:0),0,post.z},d=goal-w.p;d.y=0;
+            if(d.len()>.08){
+                V go=unit(d)*(std::max(.9,post.pace)*dt);
+                // Walk round whatever has been knocked into the way; otherwise stay put.
+                if(!clear(w.p.x+go.x,w.p.z+go.z)){V aside=V{-go.z,0,go.x};go=clear(w.p.x+aside.x,w.p.z+aside.z)?aside:V{};}
+                if(go.len()>0){w.p=w.p+go;w.walk=1;want=std::atan2(go.x,-go.z);}
+                else if(post.range>0)w.sense*=-1;
+            }else if(post.range>0)w.sense*=-1;
+        }
+        double turn=std::remainder(want-w.yaw,2*M_PI);w.yaw+=std::clamp(turn,-7*dt,7*dt);
+        w.phase+=dt*(w.walk>.5?6.6:w.alarm>.3?4:1.6);
+        V base=w.p;place(i);w.v=(base-before)*(1/dt);w.v.y=0;
+    }
+    void topple(Person &w,bool performer){
+        if(w.state==Person::Down)return;
+        w.state=Person::Down;w.struck=performer;w.still=0;
+        for(int k=0;k<11;k++)w.prev[k]=w.body[k]-w.v*dt;
+    }
+    // A bystander who has been hit falls by the same rules as the performer: walls, water, glass, cars.
+    void tumble(Person &w){
+        bool road=-w.body[0].z>kerb&&-w.body[0].z<verge;
+        if(w.still>.7&&!road)return;
+        static thread_local Game m;Report r;bool wet=false,bed=false;
+        m.body=w.body;m.prev=w.prev;m.side=w.side;m.stature=1;m.phase=Game::Fall;
+        for(int i=0;i<11;i++){
+            V v=(m.body[i]-m.prev[i])*.9998,a=force(m,i,v*(1/dt),wet,bed);
+            m.prev[i]=m.body[i];m.body[i]=m.body[i]+v+(a+V{0,-gravity,0})*(dt*dt);
+        }
+        for(int pass=0;pass<6;pass++){
+            for(auto j:bones)m.constrain(j,1);
+            for(auto j:braces)m.constrain(j,.21);
+            m.jointLimits();if(pass==0)m.torsoContacts();m.limbContacts();
+            for(int i=0;i<11;i++)contacts(m,i,70./11,r);
+        }
+        double pace=0;for(int i=0;i<11;i++)pace+=(m.body[i]-m.prev[i]).len()/dt/11;
+        m.trackRoll();w.body=m.body;w.prev=m.prev;w.side=m.side;w.impact=std::max(w.impact,r.speed);
+        w.p={m.body[0].x,surfaceAt(m.body[0].x,m.body[0].z),m.body[0].z};w.still=pace<(wet?.6:.45)?w.still+dt:0;
+    }
+    void moveDog(const Threat *t,const Game *m){
+        static constexpr V spots[]={{-3.4,0,-4.6},{-5.9,0,-3.9},{-2.7,0,-6.2},{-4.6,0,-6.9}};
+        Dog &d=dog;V home=spots[d.spot%4];
+        if(d.p.y>0||d.v.y>0){// Airborne after a shove: it lands on its feet.
+            d.v.y-=gravity*dt;d.p=d.p+d.v*dt;if(d.p.y<=0){d.p.y=0;d.v=d.v*.6;d.v.y=0;}
+        }else{
+            double when=99,miss=t?pass(*t,d.p,when):99;
+            bool danger=miss<1.7&&when<.9&&t->v.len()>1.5,lying=m&&t->v.len()<1.2&&t->in<.2&&m->body[0].z>-7.6;
+            if(danger&&d.mode!=Dog::Flee){d.mode=Dog::Flee;d.wait=1.1;d.bark=clock;}
+            V want{};double pace=0;
+            if(d.mode==Dog::Flee){
+                V away=d.p-t_at(t,d.p);away.y=0;want=away.len()>.05?unit(away):V{-1,0,0};
+                // Along the fence rather than into it.
+                if((d.p.z<-7.1&&want.z<0)||(d.p.z>-2.4&&want.z>0))want=unit(V{want.x<0?-1.:1.,0,0});
+                pace=5.4;d.wait-=dt;if(d.wait<=0){d.mode=Dog::Walk;}
+            }else if(lying){
+                // Somebody has come to rest on the lawn. Worth a sniff.
+                V head=m->body[2];V gap=V{head.x,0,head.z}-d.p;d.mode=gap.len()>.62?Dog::Walk:Dog::Sniff;d.wait=1;
+                if(gap.len()>.62){want=unit(gap);pace=2.6;}else{want=unit(gap);pace=0;}
+            }else if(d.mode==Dog::Walk){
+                V gap=home-d.p;gap.y=0;
+                if(gap.len()<.1){d.mode=Dog::Scratch;d.wait=5;}else{want=unit(gap);pace=1.1;}
+            }else if((d.wait-=dt)<0){d.mode=Dog::Walk;d.spot++;}
+            V wish=want*pace-d.v;double grip=(d.mode==Dog::Flee?22:9)*dt,l=wish.len();
+            d.v=l>grip?d.v+wish*(grip/l):want*pace;d.v.y=0;d.p=d.p+d.v*dt;d.p.y=0;
+            if(want.len()>0){double turn=std::remainder(std::atan2(want.x,-want.z)-d.yaw,2*M_PI);d.yaw+=std::clamp(turn,-9*dt,9*dt);}
+            d.phase+=d.v.len()*dt*7;
+        }
+        if(std::abs(d.p.x)>12.6){d.p.x=std::copysign(12.6,d.p.x);d.v.x=0;}
+        if(d.p.z<-7.55){d.p.z=-7.55;d.v.z=std::max(0.,d.v.z);}if(d.p.z>-1.7){d.p.z=-1.7;d.v.z=std::min(0.,d.v.z);}
+        d.sit+=((d.mode==Dog::Scratch||d.mode==Dog::Sniff?1.:0.)-d.sit)*std::min(1.,dt*(d.mode==Dog::Flee?16:7));
+    }
+    static V t_at(const Threat *t,V from){return t?t->at:from+V{1,0,0};}
+    // Things that give way. Once per tick, before the solver passes tidy up the bones.
+    void yield(Game &m,double mass,Report &r){
+        V hip=m.body[0];
+        auto felt=[&](int part,double speed){if(speed>r.speed){r.part=part;r.speed=speed;}r.touched=true;};
+        for(auto &w:people){
+            V d=w.body[0]-hip;if(d.len()>2.6)continue;
+            if(w.state!=Person::Down){if(!People::meets(m,w))continue;topple(w,true);noteHit=int(&w-&people[0]);}
+            auto blow=People::tangle(m,mass,w,70./11);if(blow.part>=0&&blow.speed>.3)felt(blow.part,blow.speed);
+        }
+        if((dog.p-hip).len()<2.4){
+            V c=dog.p+V{0,.32,0};
+            for(auto &l:People::limbs){
+                V &a=m.body[l.a],&b=m.body[l.b],u=b-a;double s=std::clamp(dot(c-a,u)/std::max(1e-9,dot(u,u)),0.,1.);
+                V gap=a+u*s-c;double reach=.23+l.r*m.stature,g=gap.len();if(g>=reach||g<1e-6)continue;
+                V n=gap*(1/g),pace=((a-m.prev[l.a])*(1-s)+(b-m.prev[l.b])*s)*(1/dt)-dog.v;
+                double f0=1-s,f1=s,closing=std::max(0.,-dot(pace,n)),kick=closing*1.05/((f0*f0+f1*f1)/mass+1/dogMass);
+                V push=n*(kick/mass*dt),move=n*((reach-g)*.5);
+                a=a+move*f0;m.prev[l.a]=m.prev[l.a]+(move-push)*f0;b=b+move*f1;m.prev[l.b]=m.prev[l.b]+(move-push)*f1;
+                V given=n*(-kick/dogMass);given.y=std::min(1.6,std::max(given.y,0.)+.12*closing);dog.v=dog.v+given;dog.v=dog.v*std::min(1.,5/std::max(5.,dog.v.len()));
+                V out=n*((g-reach)*.5);dog.p=dog.p+V{out.x,0,out.z};
+                if(closing>.8){dog.bumped=true;if(dog.mode!=Dog::Flee)dog.bark=clock;dog.mode=Dog::Flee;dog.wait=1.6;felt(s<.5?l.a:l.b,kick/mass*std::max(f0,f1));}
+            }
+        }
+        for(int i=0;i<11;i++){
+            V &q=m.body[i],&old=m.prev[i];double rad=m.stature*(i==2?.17:i<2?.16:.08);
+            if(q.z<-7.6&&q.z>-9.4&&q.y<1.6&&std::abs(q.x)<7){
+                V v=(q-old)*(1/dt);double flat=std::hypot(v.x,v.z);
+                for(int k=0;k<flowerCount;k++){
+                    auto &f=flowers[k];V b=root(k);double h=stem(k);
+                    if(std::abs(q.x-b.x)>.75||q.y>b.y+h+rad+.06||(f.broken&&q.y>b.y+.3))continue;
+                    double u=std::clamp((q.y-b.y)/h,.25,1.);V d={q.x-b.x-f.x*h*u,0,q.z-b.z-f.z*h*u};double l=d.len(),reach=rad+.05;if(l>=reach)continue;
+                    V way=flat>.4?V{v.x/flat,0,v.z/flat}:l>1e-5?d*(-1/l):V{0,0,-1};
+                    double lean=std::min(.5,(reach-l)/(h*u));f.x+=float(way.x*lean);f.z+=float(way.z*lean);
+                    double swing=std::min(flat,6.)/h;f.rx=float(way.x*swing);f.rz=float(way.z*swing);
+                    // A stem takes about twelve newtons before it lies down.
+                    double pace=v.len();if(pace>.05)old=old+v*(std::min(1.,12/mass*dt/pace)*dt);
+                    if(!f.off&&pace>6&&u>.55){f.off=true;V head=b+V{f.x*h,h,f.z*h},go=v*.55+V{.8*std::sin(k*3.),1.3,0};
+                        f.at[0]=float(head.x);f.at[1]=float(head.y);f.at[2]=float(head.z);f.pace[0]=float(go.x);f.pace[1]=float(go.y);f.pace[2]=float(go.z);}
+                }
+            }
+            if(q.z<-15.4&&q.z>-19.8&&q.y<beam+.2&&q.x>-.6&&q.x<2)for(int k=0;k<2;k++){
+                auto &w=swing[k];V o=pivot(k);double c=std::cos(w.angle),n=std::sin(w.angle),dx=std::abs(q.x-o.x);
+                V dir={0,-c,-n},perp={0,n,-c},rel=q-o;double along=dot(rel,dir),off=dot(rel,perp);
+                if(along<.15||along>chain+rad+.03)continue;
+                bool seat=along>chain-rad-.03&&dx<.25+rad;
+                if(!seat&&std::abs(dx-.2)>rad)continue;
+                double reach=rad+(seat?.1:.01);if(std::abs(off)>=reach)continue;
+                V v=(q-old)*(1/dt);double sink=rad+.02-std::abs(along-chain);
+                if(seat&&along<chain&&dot(v,dir)>0&&sink<reach-std::abs(off)){
+                    // Sat on it: the chains take the weight.
+                    press(m,i,dir*-1,std::max(0.,sink),.1,.5,perp*(w.rate*along),1,r);continue;
+                }
+                double was=dot(old-o,perp),sign=std::abs(was)>1e-4?std::copysign(1.,was):std::copysign(1.,off);V face=perp*sign;
+                double inertia=seatMass*chain*chain,closing=w.rate*along*sign-dot(v,face),depth=reach-off*sign;
+                double hand=1/(1/mass+along*along/inertia),share=hand/mass;
+                q=q+face*(std::min(depth,.1)*share);old=old+face*(std::min(depth,.1)*share);w.angle-=sign*std::min(depth,.1)*(1-share)/along;
+                if(closing<=0)continue;
+                double kick=closing*1.15*hand;old=old-face*(kick/mass*dt);w.rate-=sign*kick*along/inertia;
+                if(closing>1)felt(i,kick/mass);if(closing>2&&clock-rattle>.35)rattle=clock;
+            }
+            V in=q-hoop;
+            if(std::hypot(in.x,in.z)<hoopR+.1&&in.y<.05&&in.y>-.5){
+                V v=(q-old)*(1/dt);netPace=netPace+(v-netPace)*(10*dt);old=old+v*(dt*std::min(1.,5*dt));
+                if(v.len()>2&&clock-rattle>.35)rattle=clock;
+            }
+        }
+    }
+    double rattle=-9;int noteHit=-1;                  // for sound and captions
+    void sway(){
+        for(auto &f:flowers){
+            if(f.off&&!f.landed){
+                f.pace[1]-=float(gravity*dt);for(int k=0;k<3;k++)f.at[k]+=float(f.pace[k]*dt);
+                // Stay on the near side of the picket fence unless it clears the top.
+                if(f.at[2]<-9.1f&&f.at[2]>-9.4f&&f.at[1]<1.05f){f.at[2]=-9.1f;f.pace[2]*=-.25f;}
+                double low=surfaceAt(f.at[0],f.at[2])+.05;if(std::abs(f.at[2]+8.5)<.45&&std::abs(f.at[0])<6.6)low=.5;
+                if(f.at[1]<low){f.at[1]=float(low);f.pace[1]*=-.2f;f.pace[0]*=.6f;f.pace[2]*=.6f;
+                    f.landed=std::abs(f.pace[0])+std::abs(f.pace[1])+std::abs(f.pace[2])<.12f;}
+            }
+            double lean=std::hypot(f.x,f.z);if(lean<1e-4&&std::abs(f.rx)+std::abs(f.rz)<1e-3)continue;
+            if(lean>1.05)f.broken=true;
+            double k=f.broken?0:90,c=f.broken?9:3.2;
+            f.rx+=float((-k*f.x-c*f.rx)*dt);f.rz+=float((-k*f.z-c*f.rz)*dt);
+            if(f.broken&&lean<1.35){f.rx+=float(f.x/lean*14*dt);f.rz+=float(f.z/lean*14*dt);}
+            f.x+=float(f.rx*dt);f.z+=float(f.rz*dt);lean=std::hypot(f.x,f.z);
+            if(lean>1.4){f.x*=float(1.4/lean);f.z*=float(1.4/lean);f.rx=f.rz=0;}
+        }
+        for(int k=0;k<2;k++){
+            auto &w=swing[k];w.rate+=(-gravity/chain*std::sin(w.angle)-(std::abs(w.rate)>1?.35:.15)*w.rate+.045*std::sin(clock*2.3+k*1.4))*dt;
+            w.angle+=w.rate*dt;if(std::abs(w.angle)>1.9){w.angle=std::copysign(1.9,w.angle);w.rate*=-.3;}
+        }
+        droopRate+=(-380*(droop-(bent?.42:0))-9*droopRate)*dt;droop=std::clamp(droop+droopRate*dt,-.1,.9);
+        netPace=netPace+(net*-120-netPace*5)*dt;net=net+netPace*dt;double far=net.len();if(far>.3)net=net*(.3/far);
     }
     // Everything one body point can touch. Called inside the solver passes.
     void contacts(Game &m,int i,double mass,Report &r){
@@ -235,6 +485,21 @@ struct Yard {
                 r.goals|=1<<Parked;
                 if(dv.len()>4&&parkedDents<int(parkedDent.size()))parkedDent[parkedDents++]={{q.z+50.6,q.y,-q.x-2.6},std::min(.2,dv.len()*.011)};
             }
+        }
+        auto round=[&](V at,double thick,V surface,double bounce)->V{
+            V d=q-at;double l=d.len(),reach=rad+thick;
+            return l<reach&&l>1e-6?press(m,i,d*(1/l),reach-l,bounce,.4,surface,1,r):V{};
+        };
+        if(z>16&&z<19.4&&q.x>-1.3&&q.x<2.9)for(auto &k:frame){
+            V u=k.b-k.a;round(k.a+u*std::clamp(dot(q-k.a,u)/dot(u,u),0.,1.),k.r,{},.25);
+        }
+        if(std::abs(q.x-hoop.x)<.6&&std::abs(q.z-hoop.z)<.6&&std::abs(q.y-hoop.y)<.6){
+            // Nearest point of the ring, hinged at the board.
+            V d=q-hoop;double flat=std::hypot(d.x,d.z);V at=hoop+(flat>1e-6?V{d.x,0,d.z}*(hoopR/flat):V{hoopR,0,0});
+            double arm=at.z+32.40;at.y-=arm*std::sin(droop);
+            V dv=round(at,.016,{0,-arm*droopRate,0},.2);
+            if(dv.y>0){droopRate=std::min(14.,droopRate+dv.y*mass/9*arm*2.2);if(dv.y>4)bent=true;}
+            if(dv.len()>2&&clock-rattle>.35)rattle=clock;
         }
         if(z>24&&z<31.6&&q.x>5.8&&q.x<13.2)for(int k=0;k<paneCount;k++){
             if(shattered[k])continue;
@@ -390,6 +655,10 @@ struct Yard {
                     if(std::abs(p.z-c.z())<1.35&&p.y<1.9&&ahead>-.2&&ahead<26){seen=true;if(c.noticed>.5)gap=std::min(gap,ahead-1.2);}
                 }
             }
+            for(auto &w:people)if(w.state==Person::Down){
+                double ahead=(w.body[0].x-c.x)*c.dir()-c.length()-.5;
+                if(std::abs(w.body[0].z-c.z())<1.7&&ahead>-.2&&ahead<26){seen=true;if(c.noticed>.5)gap=std::min(gap,ahead-1.2);}
+            }
             c.noticed=seen?c.noticed+dt:0;
             if(c.noticed>.5&&c.horn<clock-1.4&&c.v>2)c.horn=clock;
             if(c.struck){c.wait=3.2;c.struck=false;c.noticed=std::max(c.noticed,.2);}
@@ -410,6 +679,9 @@ struct Yard {
             if(!caught){liftRate=-.9;lift=std::max(.28,lift+liftRate*dt);}
         }
         moveTraffic(m,aboard);moveLoose();
+        Threat coming;if(m)coming=threat(*m);const Threat *t=m?&coming:nullptr;
+        for(int i=0;i<crowd;i++)if(people[i].state==Person::Down)tumble(people[i]);else stroll(i,t);
+        moveDog(t,m);sway();
     }
 };
 }

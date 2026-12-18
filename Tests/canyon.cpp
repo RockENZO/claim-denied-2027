@@ -87,6 +87,9 @@ int main(){
         Canyon h(true);throwTo(h,36,56,9.5);assert(h.goals>>Yard::Glasshouse&1);
         throwTo(h,64,77,0);assert(h.goals>>Yard::Pool&1);throwTo(h,24,92,8);assert(h.goals>>Yard::Bay&1);
         assert(h.state==Canyon::Done&&h.win());won++;
+        // And one that breaks site stock on the way to its three.
+        Canyon freight(true);throwTo(freight,36,56,9.5);throwTo(freight,44,104,-3.8);throwTo(freight,64,77,0);
+        assert(freight.win()&&freight.yard.smashed>=2);delivery++;
         printf("Planned take: %d addresses, $%d\n",h.addresses(),h.score());
     }
     {
@@ -163,6 +166,76 @@ int main(){
         printf("Traffic: a standing body costs the car %.2f m/s, lumber truck %.2f, mattress truck %.2f; thrown at %.1f/%.1f/%.1f m/s, felt %.1f/%.1f/%.1f; dropped on lumber %.1f, on mattresses %.1f; hip inside bodywork %d of %d; braking truck stops %.1f m short\n",
             slow[0],slow[1],slow[2],thrown2[0],thrown2[1],thrown2[2],hurt[0],hurt[1],hurt[2],landing[0],landing[1],inside,tries,closest);
         assert(inside<tries/200&&closest>0);
+    }
+    {
+        // Put a flying body anywhere on the block with a given speed.
+        auto place=[](Canyon &h,V at,V velocity){
+            h.press();h.step(0,0);h.launch();h.state=Canyon::Flying;h.stroke=1;V shift=at-h.man.body[0];
+            for(int k=0;k<11;k++){h.man.body[k]=h.man.body[k]+shift;h.man.prev[k]=h.man.body[k]-velocity*dt;}
+        };
+        auto push=[](const std::array<V,11> &b,const std::array<V,11> &p,double m){V t;for(int k=0;k<11;k++)t=t+(b[k]-p[k])*(m/dt);return t;};
+        // Everybody on the block can be bowled over, by momentum that the performer gives up.
+        for(int who=0;who<Yard::crowd;who++){
+            Canyon h(true);V spot=h.yard.people[who].p;
+            place(h,spot+V{0,1,.75},{0,0,-9});
+            {   // The exchange itself, before anything touches the ground.
+                auto y=h.yard;auto m=h.man;Yard::Report r;auto &w=y.people[who];
+                for(int k=0;k<11;k++){V v=m.body[k]-m.prev[k];m.body[k]=m.body[k]+V{0,0,-.5};m.prev[k]=m.body[k]-v;}
+                V before=push(m.body,m.prev,h.mass);y.topple(w,true);before=before+push(w.body,w.prev,70./11);
+                y.yield(m,h.mass,r);V after=push(m.body,m.prev,h.mass)+push(w.body,w.prev,70./11);
+                assert((after-before).len()<1e-6*before.len()&&push(w.body,w.prev,70./11).z<-20);
+            }
+            double stretch=0,slow=9,low=9;int ticks=0;
+            for(;h.state==Canyon::Flying&&ticks<900;ticks++){
+                h.step(0,0);auto &w=h.yard.people[who];if(h.state!=Canyon::Flying)break;
+                if(w.state!=Yard::Person::Down)continue;
+                for(auto j:bones)stretch=std::max(stretch,std::abs((w.body[j.a]-w.body[j.b]).len()/(pose[j.a]-pose[j.b]).len()-1));
+                for(auto p:w.body){assert(std::isfinite(p.len()));low=std::min(low,p.y-Yard::ground(p.x,p.z));}
+                double v=0;for(int k=0;k<11;k++)v-=(h.man.body[k].z-h.man.prev[k].z)/dt/11;slow=std::min(slow,v);
+            }
+            auto &w=h.yard.people[who];assert(w.state==Yard::Person::Down&&w.struck&&h.claims()==Canyon::bystanderFee*h.yard.bystanders());
+            assert(h.score()==std::max(0,h.base+h.bonus+h.style+h.extra()+int(h.abrasion*Canyon::abrasionFee)-h.claims()));
+            // They come to rest, and stay put for the next launch.
+            for(int k=0;k<600&&h.state!=Canyon::Done;k++)h.step(0,0);double pace=0;for(int k=0;k<11;k++)pace+=(w.body[k]-w.prev[k]).len()/dt/11;
+            static const char *names[]={"neighbour","bather","mechanic","courier","worker"};
+            printf("Bystander %-9s felt %.1f m/s, performer %.1f, limbs stretch %.0f%%, lowest joint %.2f m, carried %.1f m, still for %.1f s\n",names[who],w.impact,h.peak,stretch*100,low,(w.body[0]-spot).len(),w.still);
+            assert(w.impact>3&&stretch<.35&&low>-.02&&(w.still>.6||pace<1.2));
+        }
+        // Seen in time, they step aside: the same arc, aimed at each of them from the sling side.
+        int dodged=0,struck=0;
+        for(int who=0;who<Yard::crowd;who++)for(double up:{6.,9.,12.}){
+            Canyon h(true);double air=2*up/gravity;V spot=h.yard.people[who].p;place(h,spot+V{0,1,9*air},{0,up,-9});
+            for(int k=0;k<int(air/dt)+30&&h.state==Canyon::Flying;k++)h.step(0,0);
+            (h.yard.people[who].struck?struck:dodged)++;
+        }
+        assert(dodged>=3&&struck>=3);
+        // The dog leaves early, and shrugs off what it cannot dodge.
+        Canyon warned(true);place(warned,{-3.4,4.5,-1.2},{0,0,-3.2});for(int k=0;k<130;k++)warned.step(0,0);
+        Canyon surprised(true);place(surprised,{-3.4,.9,-3.9},{0,0,-9});double flung=0,high=0;
+        for(int k=0;k<240&&surprised.state==Canyon::Flying;k++){surprised.step(0,0);auto &d=surprised.yard.dog;flung=std::max(flung,d.v.len());high=std::max(high,d.p.y);assert(d.p.y>=0&&std::abs(d.p.x)<13&&d.p.z<-1.6&&d.p.z>-7.6);}
+        assert(!warned.yard.dog.bumped&&(warned.yard.dog.p-V{-3.4,0,-4.6}).len()>.8);
+        assert(surprised.yard.dog.bumped&&surprised.yard.dog.p.y==0&&flung>2&&flung<12);
+        // Same input, same take, down to the last petal: replays copy this state tick by tick.
+        Canyon one(true),two(true);throwTo(one,30,72,9.9);throwTo(two,30,72,9.9);assert(one.yard.people[Yard::Bather].struck&&one.score()==two.score());
+        for(int i=0;i<Yard::crowd;i++)for(int k=0;k<11;k++)assert((one.yard.people[i].body[k]-two.yard.people[i].body[k]).len()==0);
+        // The bill is for people, once each, however many launches they are lying there for.
+        int owed=one.claims();while(one.state!=Canyon::Done)throwTo(one,30,72,9.9);assert(owed==Canyon::bystanderFee&&one.claims()==one.yard.bystanders()*Canyon::bystanderFee&&one.yard.people[Yard::Bather].struck);
+        // Sunflowers: lean back up after a brush, lie down after a body.
+        Canyon bed(true);place(bed,{0,1.05,-7.0},{0,0,-9});double fast=0;while(bed.state==Canyon::Flying)bed.step(0,0);
+        int flat=0,heads=0;for(auto &f:bed.yard.flowers){flat+=f.broken;heads+=f.off;fast=std::max(fast,double(std::hypot(f.x,f.z)));assert(std::isfinite(f.x)&&std::isfinite(f.at[1]));if(f.off)assert(f.at[1]>-.1&&f.at[1]<3);}
+        Yard calm;calm.flowers[10].x=.5f;for(int k=0;k<600;k++)calm.step(nullptr,false);
+        assert(flat>=2&&flat<40&&heads>0&&fast<=1.41&&!calm.flowers[10].broken&&std::abs(calm.flowers[10].x)<.02);
+        // Swings: idle ones barely move, a body sends one up and slows down, and nothing gains energy.
+        double idle=0;for(int k=0;k<7200;k++){calm.step(nullptr,false);for(auto &w:calm.swing)idle=std::max(idle,std::abs(w.angle));}
+        Canyon seat(true);place(seat,{.1,.95,-16.6},{0,0,-7});double arc=0;for(int k=0;k<240&&seat.state==Canyon::Flying;k++){seat.step(0,0);arc=std::max(arc,std::abs(seat.yard.swing[0].angle));}
+        assert(idle>.03&&idle<.35&&arc>.5&&arc<=1.9);
+        // Hoop: the rim gives and springs back from a brush, stays bent after a fall, and nobody drops through the board.
+        Canyon dunk(true);place(dunk,{-.5,4.6,-31.95},{0,-2,-.6});double droop=0,net=0;
+        for(int k=0;k<360&&dunk.state==Canyon::Flying;k++){dunk.step(0,0);droop=std::max(droop,dunk.yard.droop);net=std::max(net,dunk.yard.net.len());}
+        Canyon board(true);place(board,{-.5,3.1,-31.3},{0,1,-8});double through=0;
+        for(int k=0;k<90;k++){board.step(0,0);V q=board.man.body[0];if(std::abs(q.y-3.15)<.45&&std::abs(q.x+.5)<.65)through=std::min(through,q.z+32.45);}
+        assert(droop>.1&&droop<=.9&&dunk.yard.bent&&net>.02&&net<=.31&&through>-.01);
+        printf("Give: %d of 15 step aside, dog flung at %.1f m/s (hop %.2f m), %d stems down and %d heads off, swing idles at %.2f rad and flies to %.2f, rim drops %.2f rad, net swings %.2f m\n",dodged,flung,high,flat,heads,idle,arc,droop,net);
     }
     {
         // Water stops a dive without touching the tiles hard; the same drop on the lawn hurts.

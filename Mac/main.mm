@@ -489,8 +489,9 @@ static bool resultVisible(){
                     int prior=hill.hits,splashes=hill.yard.splashes;double horn=-9;
                     int panes=int(std::count_if(hill.yard.shattered.begin(),hill.yard.shattered.end(),[](double t){return t>0;}));
                     for(auto &v:hill.yard.traffic)horn=std::max(horn,v.horn);
+                    int struck=hill.yard.bystanders();double bark=hill.yard.dog.bark,rattle=hill.yard.rattle;
                     hill.step(horizontal(),vertical());
-                    if(hill.sling)hearYard(hill.yard,panes,splashes,horn);
+                    if(hill.sling)hearYard(hill.yard,panes,splashes,horn,struck,bark,rattle);
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
                     if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
@@ -1046,10 +1047,11 @@ int main(int argc,char**argv){@autoreleasepool{
         return tow.won()||((crash||kerb)&&struck)?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--air")==0){
-        // One aimed launch from fixed inputs: --air [glass|parked|smash|slide|pool|bay|traffic|forward] [wait ticks] [all|video].
-        static const char *goals[]={"glass","parked","smash","slide","pool","bay","traffic","forward"};
-        static const double plans[][3]={{36,56,9.5},{52,77,-2.6},{44,104,-3.8},{28,101,0},{64,77,0},{24,92,8},{32,98,0},{56,32,7.6}};
-        int goal=4;for(int i=0;i<8;i++)if(argc>2&&!strcmp(argv[2],goals[i]))goal=i;
+        // One aimed launch from fixed inputs: --air [glass|parked|smash|slide|pool|bay|traffic|forward|neighbour|bather|mechanic|courier|worker|dog|flowers|swing|hoop] [wait ticks] [all|video].
+        static const char *goals[]={"glass","parked","smash","slide","pool","bay","traffic","forward","neighbour","bather","mechanic","courier","worker","dog","flowers","swing","hoop"};
+        static const double plans[][3]={{36,56,9.5},{52,77,-2.6},{44,104,-3.8},{28,101,0},{64,77,0},{24,92,8},{32,98,0},{56,32,7.6},
+            {60,24,7.7},{30,72,9.9},{36,76,-9.9},{36,96,3.3},{33,92,-1.1},{18,8,-11},{57,12,7.7},{18,40,2.2},{18,88,-1.1}};
+        int goal=4;for(int i=0;i<int(std::size(goals));i++)if(argc>2&&!strcmp(argv[2],goals[i]))goal=i;
         int wait=argc>3?atoi(argv[3]):0;bool video=argc>4&&!strcmp(argv[4],"video");
         [view selectEvent:21];hill.angle=plans[goal][0];
         for(int i=0;i<wait;i++)hill.step(0,0);
@@ -1060,17 +1062,22 @@ int main(int argc,char**argv){@autoreleasepool{
             [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/air-%s-%@.jpg",goals[goal],name] atomically:YES];
         };
         grab(@"00ready");Booth::slate=2.35;grab(@"action");[view action:49];for(int i=0;i<int(plans[goal][1]);i++)hill.step(0,0);
-        grab(@"01drawn");hill.launch();int shot=0,landed=-1;
+        grab(@"01drawn");hill.launch();int shot=0,landed=-1;double swung=0;
         for(int i=1;i<1800&&hill.state==Canyon::Flying;i++)@autoreleasepool{
             V q=hill.man.body[0],v=(q-hill.man.prev[0])*(1/dt);
             hill.step(std::clamp((plans[goal][2]-q.x)*.6-v.x*.45,-1.,1.),0);
             if(hill.state!=Canyon::Flying)break;
+            for(auto &w:hill.yard.swing)swung=std::max(swung,std::abs(w.angle));if(goal==16)swung=std::max(swung,hill.yard.net.len()*3);
             if(landed<0&&(hill.touchdown>=0||hill.wet||hill.sprung))landed=i;
             int since=i-landed;
             bool take=video?i%4==0:landed<0?i==24||i%70==0:since==0||since==8||since==20||since==45||since==90||since==160||since==260||since==400;
             if(take)grab(video?[NSString stringWithFormat:@"v%04d",i/4]:[NSString stringWithFormat:@"%02d",10+shot++]);
         }
         Canyon take=hill;
+        if(goal>=8&&goal<13){
+            // The bill with a third party on it.
+            hill.state=Canyon::Done;Receipt::progress=1;Receipt::open=true;grab(@"receipt");Receipt::reset();hill=take;
+        }
         for(int scene=0;scene<2;scene++){
             // Cost of one drawn frame over sixty, next to the downhill level as a yardstick.
             if(scene){[view selectEvent:20];hill.press();for(int i=0;i<120;i++)hill.step(0,0);syncHill();(void)view.snapshot;}
@@ -1082,7 +1089,10 @@ int main(int argc,char**argv){@autoreleasepool{
             printf("%s: %.1f ms update, %.1f ms draw with readback\n",scene?"downhill":"sling",sync,draw);
         }
         printf("%s: goals %x, %d hits, peak %.1f m/s, $%d\n",goals[goal],take.goals,take.hits,take.peak,take.score());
-        return take.goals>>goal&1?0:1;
+        const auto &yard=take.yard;int down=0;for(auto &f:yard.flowers)down+=f.broken;
+        if(goal>=8)printf("struck %d, dog %s, %d stems down, rim %s\n",yard.bystanders(),yard.dog.bumped?"bumped":"clear",down,yard.bent?"bent":"true");
+        bool met=goal<8?take.goals>>goal&1:goal<13?yard.people[goal-8].struck:goal==13?yard.dog.bumped:goal==14?down>0:swung>.4;
+        return met?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
         [view selectEvent:20];[view action:49];

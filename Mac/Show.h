@@ -108,14 +108,18 @@ static NSString *injuryName(int part,double speed){
     static NSArray *bones=@[@"pelvis",@"ribs",@"skull",@"left elbow",@"left wrist",@"right elbow",@"right wrist",@"left knee",@"left ankle",@"right knee",@"right ankle"];
     return [NSString stringWithFormat:@"%@ %@",speed>13?@"shattered":speed>8?@"fractured":speed>4?@"sprained":@"scuffed",bones[part]];
 }
+static NSString *metName(int who){
+    static NSArray *names=@[@"met the neighbour",@"no lifeguard on duty",@"mechanic needs a mechanic",@"signed for by the courier",@"site visitor, unannounced"];
+    return names[who];
+}
 static void drawNotes(const Canyon &h){
     int shown=0;
     for(int k=h.noted-1;k>=std::max(0,h.noted-4);k--){
         auto &n=h.notes[k%4];double age=h.time-n.at;if(n.kind<0||age>3.2)continue;
         double fade=std::clamp((3.2-age)*1.6,0.,1.)*(1-.2*shown);
-        NSString *line=n.kind==0?injuryName(n.id,n.power):n.kind==1?[NSString stringWithFormat:@"smashed %@",@(Yard::spec(std::max(0,n.id)).name)]:goalName(n.id);
+        NSString *line=n.kind==0?injuryName(n.id,n.power):n.kind==1?[NSString stringWithFormat:@"smashed %@",@(Yard::spec(std::max(0,n.id)).name)]:n.kind==3?metName(n.id):goalName(n.id);
         auto look=[NSGraphicsContext currentContext];[look saveGraphicsState];CGContextSetAlpha(look.CGContext,fade);
-        type(line,640,548+29*shown,25,n.kind==0?white:n.kind==1?0xffd75e:lime,.5,@"HelveticaNeue-Bold");[look restoreGraphicsState];
+        type(line,640,548+29*shown,25,n.kind==0?white:n.kind==1?0xffd75e:n.kind==3?0xff9268:lime,.5,@"HelveticaNeue-Bold");[look restoreGraphicsState];
         shown++;
     }
 }
@@ -125,7 +129,8 @@ static void drawHill(){
         settlement(h.peakPart,h.peak,h.win()?@"claim approved":@"claim denied",h.sling?[NSString stringWithFormat:@"%d of %d addresses reached. Three were required.",h.addresses(),int(Yard::GoalCount)]:@"Mountain rescue charged by the bounce.",
             @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*Canyon::abrasionFee))],@[@"combo bonus",cash(h.bonus)],
               @[h.sling?@"delivery bonus":@"finish bonus",cash(h.style)],
-              @[h.sling?@"property damage":@"gold gates",cash(h.extra())]],
+              h.claims()?@[[NSString stringWithFormat:@"property $%d   third parties × %d",h.extra(),h.yard.bystanders()],[NSString stringWithFormat:@"%@$%d",h.extra()<h.claims()?@"-":@"",std::abs(h.extra()-h.claims())]]
+                        :@[h.sling?@"property damage":@"gold gates",cash(h.extra())]],
             cash(h.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
         if(Receipt::progress>=.45)return;
         rotatePrint(700+600*MenuMotion::ease(Receipt::progress/.45),-48,0);

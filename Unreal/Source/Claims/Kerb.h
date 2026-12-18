@@ -1,9 +1,10 @@
 #pragma once
 #include "TowRoute.h"
+#include "People.h"
 #include <cstdint>
 namespace Roof {
 // What stands along the kerb in the 2007 street: wheelie bins, two kinds of mailbox and people on foot.
-struct Kerb {
+struct Kerb:People {
     enum Kind:uint8_t {Bin,Tin,Wood};
     struct Site {double s,x;Kind kind;};
     // Bins wait at the kerb edge, mailboxes where the pavement meets the grass.
@@ -23,21 +24,11 @@ struct Kerb {
     std::array<Prop,count> props{};
 
     // People. Positions are station and offset until somebody knocks them over.
-    enum Role:uint8_t {Sweeper,Cane,Magenta,Cap};
     struct Beat {double s,x,range,pace;Role role;};
     static constexpr Beat beats[]={{16,6.7,0,0,Sweeper},{41,-6.6,2,1.1,Magenta},{78,6.9,4,.55,Cane},{80,-6.8,3.5,1.2,Cap},
         {106,-6.9,2.5,.5,Cane},{143,6.8,2.2,1.1,Magenta},{157,-6.7,0,0,Sweeper},{167.5,6.6,1.2,1,Cap}};
     static constexpr int crowd=sizeof(beats)/sizeof(beats[0]);
-    struct Walker {
-        enum State:uint8_t {Stroll,Dodge,Down} state=Stroll;
-        double s=0,x=0,sense=1,phase=0,alarm=0,noticed=0,still=0,impact=0;
-        bool struck=false;          // by the performer, not by a car
-        V p,v,side{1,0,0};
-        std::array<V,11> body{},prev{};
-    };
     std::array<Walker,crowd> people{};
-    static double reaction(Role r){return r==Cane?.62:.28;}
-    static double legs(Role r){return r==Cane?.75:2.5;}
 
     Kerb(){
         for(int i=0;i<count;i++){
@@ -46,33 +37,6 @@ struct Kerb {
             o.spin=-r.angle;
         }
         for(int i=0;i<crowd;i++){auto &w=people[i];w.s=beats[i].s;w.x=beats[i].x;w.phase=i*1.7;place(i);}
-    }
-    // Facing local -z, like every other pose in the game.
-    static void stance(Role role,double phase,double alarm,bool walking,V *out){
-        double swing=walking?1:0,c=std::cos(phase),n=std::sin(phase);
-        out[0]={0,.95-.05*alarm,0};out[1]={0,1.35-.06*alarm,-.02+.05*alarm};out[2]={0,1.61-.06*alarm,-.03+.06*alarm};
-        if(role==Cane){out[1].z-=.09;out[2].z-=.15;out[2].y-=.03;}
-        for(int k=0;k<2;k++){
-            double sign=k?1:-1,step=k?c:-c,lift=std::max(0.,(k?-n:n))*swing;
-            double reach=role==Cane?.13:.25;
-            V ankle={sign*(.12+.1*alarm),.15+.09*lift*(1-alarm),-step*reach*swing*(1-alarm)+sign*.12*alarm};
-            out[8+2*k]=ankle;
-            V hip=out[0]+V{sign*.1,-.09,0},leg=ankle-hip;V along=unit(leg),bend=unit(V{0,0,-1}-along*dot(V{0,0,-1},along));
-            out[7+2*k]=(hip+ankle)*.5+bend*std::sqrt(std::max(.0004,.395*.395-dot(leg,leg)*.25));
-            V elbow={sign*.27,1.06,.02+step*.10*swing},wrist={sign*.26,.83,-.10+step*.2*swing};
-            if(role==Sweeper){
-                // Both hands on the handle, brushing across the pavement.
-                double brush=.16*std::sin(phase);
-                elbow={sign*.27,1.06,-.14};wrist={brush*(k?1:.6)+.04*sign,k?.92:1.14,-.33};
-            }else if(role==Cane&&k){elbow={.25,1.07,-.08};wrist={.26,.86,-.26+.05*step*swing};}
-            // Startled: arms out, weight low.
-            double flail=.07*std::sin(phase*3+k*2);
-            V wideElbow={sign*.40,1.20+flail,-.06},wideWrist={sign*.60,1.38+2*flail,-.16};
-            elbow=elbow*(1-alarm)+wideElbow*alarm;wrist=wrist*(1-alarm)+wideWrist*alarm;
-            // Keep the solver's limb lengths, so nothing snaps when the body is let go.
-            out[3+2*k]=out[1]+unit(elbow-out[1])*(pose[3]-pose[1]).len();
-            out[4+2*k]=out[3+2*k]+unit(wrist-out[3+2*k])*(pose[4]-pose[3]).len();
-        }
     }
     void place(int i){
         auto &w=people[i];if(w.state==Walker::Down)return;

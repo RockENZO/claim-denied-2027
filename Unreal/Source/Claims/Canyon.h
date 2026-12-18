@@ -21,7 +21,7 @@ struct Canyon {
     static constexpr double splits[]={22,60,101};
     int gateMask=0,gates=0,lastExtra=0;
     double extraAt=-10;
-    static constexpr int gateFee=300,goalFee=200,comboFee=80,abrasionFee=4;
+    static constexpr int gateFee=300,goalFee=200,comboFee=80,abrasionFee=4,bystanderFee=120;
     // Sling takes: three launches into the same block on one 90 second clock. Damage stays between launches.
     static constexpr int launches=3,quota=3;static constexpr double shift=90,draw=1.7;
     Yard yard;
@@ -145,7 +145,8 @@ struct Canyon {
         }
         man.phase=Game::Fall;
     }
-    int score()const{return base+bonus+style+extra()+int(abrasion*abrasionFee);}
+    int claims()const{return sling?yard.bystanders()*bystanderFee:0;}
+    int score()const{return std::max(0,base+bonus+style+extra()+int(abrasion*abrasionFee)-claims());}
     bool win()const{return sling?addresses()>=quota:distance>=finish;}
     void press(){if(state==Ready){if(sling)state=Charging;else launch();}}
     void launch(){
@@ -173,7 +174,7 @@ struct Canyon {
         }
         time=0;
     }
-    // Last few events for the caption under the performer: an injury, a struck object, or a goal.
+    // Last few events for the caption under the performer: an injury, a struck object, a goal, or a bystander.
     struct Note {int kind=-1,id=0;double power=0,at=-9;};
     std::array<Note,4> notes{};int noted=0;
     void note(int kind,int id,double power=0){notes[noted++%notes.size()]={kind,id,power,time};}
@@ -331,6 +332,7 @@ struct Canyon {
             if(Yard::inPool(p[0].x,p[0].z))reach(Yard::Pool);
         }
         Yard::Report r;
+        yard.yield(man,mass,r);
         for(int pass=0;pass<6;pass++){
             for(auto j:bones)man.constrain(j,1);
             if(!throwHits&&!wet){
@@ -356,6 +358,7 @@ struct Canyon {
         if(r.vehicle>=0&&r.aboard)aboard=true;
         else if(aboard&&p[0].y<.6)aboard=false;
         if(touchdown>=0&&Yard::inBay(p[0]))reach(Yard::Bay);
+        if(yard.noteHit>=0){note(3,yard.noteHit);yard.noteHit=-1;}
         if(yard.smashed!=broken){broken=yard.smashed;note(1,yard.lastKind,broken);}
         if(yard.smashed>=2)reach(Yard::Smash);
         // Yards covered along the ground, not through the air or on the back of a truck.

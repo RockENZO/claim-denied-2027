@@ -1,7 +1,8 @@
 // The block behind the launch garden, after the 2007 backyard level: garden with a dog, sunflowers and
 // picket fence; patio, swings and trampoline; court and greenhouse; pool; repair shop; live road; building site.
 static SCNNode *looseNodes[Yard::looseCount],*vehicles[Yard::vehicleCount],*panes[Yard::paneCount],*shards[Yard::paneCount];
-static SCNNode *liftCar,*liftArms,*parkedCar,*redWreck,*bedNode,*waters[2],*rings3[6],*spray[26],*pouch,*strands[2][10],*dogTail,*dogLeg,*dogHead,*bather,*worker,*walker,*swings[2],*crowns[2];
+static SCNNode *liftCar,*liftArms,*parkedCar,*redWreck,*bedNode,*waters[2],*rings3[6],*spray[26],*pouch,*strands[2][10],*dogBody,*dogTail,*dogHead,*dogNeck,*dogLegs[4][2],*swings[2],*stems[Yard::flowerCount],*blooms[Yard::flowerCount],*rimNode,*netNode,*locals[Yard::crowd],*localHats[Yard::crowd],*crowns[2];
+static SCNMaterial *localCloth[Yard::crowd];
 static SCNScene *yardStage;
 static double easeIn(double t){t=std::clamp(t,0.,1.);return t*t*(3-2*t);}
 static int dentsShown[Yard::vehicleCount+1];
@@ -65,8 +66,98 @@ static void flatbed(SCNNode *car,bool soft){
     if(!soft)for(double x:{-2.4,.5})box(car,{x,1.44,0},{.07,.56,1.96},0x2e3236);
     auto shade=oval(car,{0,.03,0},{3.7,.002,1.25},0x0d1015);shade.opacity=.4;shade.castsShadow=NO;
 }
-static SCNNode *person(SCNNode *stage,int role,V p,double yaw){
-    auto n=node(stage,nil,p,0);n.eulerAngles=xyz({0,yaw,0});n.geometry=crewPose[role][0];return n;
+// Small painted meshes: one draw per object however many petals it has.
+struct Painted {
+    std::vector<SCNVector3> p,n;std::vector<float> c;std::vector<unsigned> tri;
+    unsigned add(V at,V normal,int col){
+        p.push_back(xyz(at));n.push_back(xyz(normal));
+        for(int s:{16,8,0})c.push_back(std::pow(float(col>>s&255)/255.f,2.2f));c.push_back(1);return unsigned(p.size()-1);
+    }
+    void tube(V a,V b,double r0,double r1,int col,int around=6){
+        V d=unit(b-a),u=unit(std::abs(d.y)>.9?V{d.y,-d.x,0}:V{d.z,0,-d.x}),w={d.y*u.z-d.z*u.y,d.z*u.x-d.x*u.z,d.x*u.y-d.y*u.x};unsigned first=unsigned(p.size());
+        for(int k=0;k<=around;k++){double t=k*2*M_PI/around;V o=u*cos(t)+w*sin(t);add(a+o*r0,o,col);add(b+o*r1,o,col);}
+        for(int k=0;k<around;k++){unsigned i=first+2*k;tri.insert(tri.end(),{i,i+1,i+3,i,i+3,i+2});}
+    }
+    // A pointed blade, slightly cupped along its length.
+    void blade(V from,V along,V across,V up,int root,int tip){
+        static constexpr double wide[]={.25,.85,1,.62,0};unsigned first=unsigned(p.size());
+        for(int i=0;i<5;i++){double t=i/4.;V mid=from+along*t+up*(.22*along.len()*t*t);int col=i<2?root:tip;
+            add(mid-across*wide[i]+up*.012,up,col);add(mid,up,root);add(mid+across*wide[i]+up*.012,up,col);}
+        for(int i=0;i<4;i++)for(int k=0;k<2;k++){unsigned j=first+3*i+k;tri.insert(tri.end(),{j,j+1,j+4,j,j+4,j+3});}
+    }
+    void dome(V c,V axis,double r,double high,int col,int edge){
+        V u=unit(std::abs(axis.y)>.9?V{1,0,0}:V{axis.z,0,-axis.x}),w={axis.y*u.z-axis.z*u.y,axis.z*u.x-axis.x*u.z,axis.x*u.y-axis.y*u.x};
+        unsigned top=add(c+axis*high,axis,col),last=0;
+        for(int ring=1;ring<3;ring++)for(int k=0;k<=12;k++){double t=k*M_PI/6,f=ring*.5;V o=u*cos(t)+w*sin(t);last=add(c+o*(r*f)+axis*(high*(1-f*f)),unit(axis+o*(f*.9)),ring==1?col:edge);
+            if(!k)continue;if(ring==1)tri.insert(tri.end(),{top,last-1,last});else tri.insert(tri.end(),{last-14,last-1,last,last-14,last,last-13});}
+    }
+    SCNGeometry *made()const{
+        auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+        auto paint=[SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:c.data() length:c.size()*4] semantic:SCNGeometrySourceSemanticColor vectorCount:p.size() floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16];
+        auto g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p.data() count:p.size()],[SCNGeometrySource geometrySourceWithNormals:n.data() count:n.size()],paint] elements:@[el]];
+        g.firstMaterial.doubleSided=YES;g.firstMaterial.diffuse.contents=NSColor.whiteColor;return g;
+    }
+};
+// Unit-height stalk with the broad leaves of the original's bed, and a head facing the sling.
+static SCNGeometry *stalk(int seed){
+    Painted m;m.tube({0,0,0},{0,1,0},.014,.011,0x55732d);
+    for(int k=0;k<6;k++){double a=k*2.4+seed,h=.08+.15*k,l=.27-.018*k;V out={cos(a),0,sin(a)};
+        m.blade({0,h,0},out*l+V{0,.10,0},V{-out.z,0,out.x}*(.092-.007*k),unit(V{0,1,0}-out*.35),k%2?0x4a7a2e:0x5a8c38,k%2?0x69993f:0x7cab4a);}
+    auto g=m.made();g.firstMaterial.selfIllumination.contents=rgb(0x3c3c3c);return g;
+}
+static SCNGeometry *bloom(int seed){
+    Painted m;V z={0,0,1};m.tube({0,-.03,-.035},{0,0,0},.012,.02,0x55732d);
+    for(int ring=0;ring<2;ring++)for(int k=0;k<13;k++){double a=(k+.5*ring)*2*M_PI/13+seed*.2,l=ring?.088:.10;V out={cos(a),sin(a),0};
+        m.blade(out*.05+z*(.004+.006*ring),out*l+z*.004,V{-out.y,out.x,0}*.026,z,0xfbb414,ring?0xffd42a:0xffc41c);}
+
+    m.dome(z*.008,z,.060,.024,0x2c1708,0x7a4a16);
+    auto g=m.made();g.firstMaterial.selfIllumination.contents=rgb(0xc8b4a0);return g;
+}
+// A dog in pieces: trunk, neck, head, tail and two bones per leg, posed from its state.
+static constexpr int rust=0x7b4522;
+static void makeDog(SCNNode *stage){
+    dogBody=node(stage,nil,{},0);auto trunk=node(dogBody,nil,{},0);trunk.name=@"trunk";
+    auto smooth=[](SCNNode *n){((SCNSphere*)n.geometry).segmentCount=28;return n;};
+    smooth(oval(trunk,{0,.005,-.40},{.115,.150,.17},rust));smooth(oval(trunk,{0,.02,-.22},{.102,.115,.22},rust));smooth(oval(trunk,{0,0,-.02},{.108,.125,.145},rust));
+    smooth(oval(trunk,{0,-.06,-.44},{.075,.085,.10},0x96592f));
+    dogTail=node(trunk,nil,{0,.07,.10},0);pipe3(dogTail,{0,0,0},{0,.07,.16},.024,rust);pipe3(dogTail,{0,.07,.16},{0,.20,.25},.016,0x96592f);
+    dogNeck=pipe3(dogBody,{},{0,1,0},.070,rust);
+    dogHead=node(dogBody,nil,{},0);smooth(oval(dogHead,{0,.03,0},{.083,.085,.10},rust));smooth(oval(dogHead,{0,0,-.12},{.044,.042,.085},0x96592f));oval(dogHead,{0,.018,-.20},{.019,.016,.013},0x15100d);
+    for(double s:{-1.,1.}){auto ear=oval(dogHead,{s*.082,.03,.025},{.017,.085,.048},0x532d15);ear.eulerAngles=xyz({.1,0,s*.22});oval(dogHead,{s*.038,.052,-.083},{.012,.012,.009},0x0d0b0a);}
+    node(dogHead,[SCNTorus torusWithRingRadius:.078 pipeRadius:.011],{0,-.065,.035},0xb3171c).eulerAngles=xyz({.5,0,0});
+    for(int k=0;k<4;k++)for(int j=0;j<2;j++){dogLegs[k][j]=pipe3(dogBody,{},{0,1,0},j?.024:.036,j?0x8d5530:rust);if(j)oval(dogLegs[k][1],{0,.48,0},{.034,.05,.034},0x96592f);}
+}
+static void stretch(SCNNode *n,V a,V b){aim(n,a,b);n.scale=xyz({1,(b-a).len(),1});}
+static void syncDog(const Yard &y){
+    auto &d=y.dog;double now=y.clock,sit=d.sit,pace=d.v.len(),hop=std::min(1.,d.p.y*6);bool scratching=d.mode==Yard::Dog::Scratch&&sin(now*.7)>-.3&&sit>.8;
+    dogBody.position=xyz(d.p);dogBody.eulerAngles=xyz({0,-d.yaw,0});
+    double run=std::clamp((pace-1.6)/2.5,0.,1.)*(1-sit),gait=d.phase,tilt=.88*sit+.10*run*sin(gait)+.25*hop;
+    V hips={0,.40*(1-sit)+.145*sit+.03*run*cos(gait),.20};auto trunk=[dogBody childNodeWithName:@"trunk" recursively:NO];trunk.position=xyz(hips);trunk.eulerAngles=xyz({tilt,0,.10*(scratching?sin(now*26):0)});
+    auto on=[&](V q){return hips+V{q.x,q.y*cos(tilt)-q.z*sin(tilt),q.y*sin(tilt)+q.z*cos(tilt)};};
+    V withers=on({0,.07,-.46}),skull=withers+V{0,.15+.05*sit,-.13+.05*sit}*(1-.0*run);
+    if(d.mode==Yard::Dog::Sniff)skull=withers+V{.02*sin(now*9),-.10,-.22};
+    stretch(dogNeck,withers+V{0,-.05,.03},skull);dogHead.position=xyz(skull);
+    dogHead.eulerAngles=xyz({d.mode==Yard::Dog::Sniff?-.7:scratching?.12+.05*sin(now*26):.05*sin(now*1.3),scratching?.35:.25*sit*sin(now*.9),scratching?-.45:0});
+    dogTail.eulerAngles=xyz({-.5*run,.5*sin(now*(d.mode==Yard::Dog::Sniff?16:7))*(1-run),0});
+    for(int k=0;k<4;k++){
+        bool hind=k>1;double side=k%2?1:-1;V joint=on({side*.072,hind?-.02:-.05,hind?0.:-.43});
+        double step=gait+(run>.5?(hind?2.4:0)+.35*(k%2):(k==0||k==3?0:M_PI)),reach=(.10+.13*run)*std::min(1.,pace/.6)*(1-sit);
+        V foot={side*.075,.03+std::max(0.,cos(step))*reach*.6+hop*.14,(hind?.22:-.24)-sin(step)*reach};
+        if(sit>0){V set=hind?V{side*.13,.03,-.02}:V{side*.07,.03,-.20};foot=foot*(1-sit)+set*sit;}
+        V bend=hind?V{0,0,-1}:V{0,0,1};
+        if(scratching&&hind&&side>0){foot=skull+V{.07,-.07+.035*sin(now*26),.03};bend={1,0,-.3};}
+        double upper=hind?.20:.21,lower=hind?.23:.20;V leg=foot-joint;double l=std::min(leg.len(),(upper+lower)*.995);V along=unit(leg);foot=joint+along*l;
+        double a=(upper*upper-lower*lower+l*l)/(2*l);V out=unit(bend-along*dot(bend,along)),knee=joint+along*a+out*std::sqrt(std::max(0.,upper*upper-a*a));
+        stretch(dogLegs[k][0],joint,knee);stretch(dogLegs[k][1],knee,foot);
+    }
+}
+static SCNGeometry *netting(const Yard &y){
+    // Diamond mesh from the rim to a narrower mouth that trails the sway.
+    Painted m;double arm=y.hoop.z+32.40;
+    auto knot=[&](int level,double k){double a=k*2*M_PI/10,r=level==0?.23:level==1?.175:.125;V p={r*cos(a),-.2*level,r*sin(a)};
+        double low=(arm+p.z)*sin(y.droop);return Yard::hoop+p+y.net*(level*.5)-V{0,level?arm*sin(y.droop):low,0};};
+    for(int l=0;l<2;l++)for(int k=0;k<10;k++)for(double s:{-.5,.5})m.tube(knot(l,k+.5*l),knot(l+1,k+.5*l+s),.0065,.0065,0xf4f1e6,4);
+    return m.made();
 }
 static SCNNode *looseModel(SCNNode *stage,int kind,int index){
     auto n=node(stage,nil,{},0);V h=Yard::spec(kind).h;
@@ -124,25 +215,19 @@ static void makeYard(SCNNode *stage){
     };
     // Launch garden: raised sunflower bed, picket fence.
     box(still,{0,.2,-8.5},{13.2,.42,1},0x6b5a49,.02);box(still,{0,.42,-8.5},{13,.03,.84},0x2d2118);
-    for(int i=0;i<64;i++){
-        double x=-6.3+.2*i+.05*sin(i*5.),z=-8.5+.24*sin(i*2.3),h=.5+.17*sin(i*3.7);V b={x,.42,z};
-        pipe3(still,b,b+V{0,h,0},.013,0x4d6a2a);
-        V face=b+V{0,h,.03};for(int k=0;k<9;k++)oval(still,face+V{.085*cos(k*.698),.085*sin(k*.698),0},{.05,.05,.012},k%2?0xfcc21e:0xf7ae12);
-        oval(still,face+V{0,0,.012},{.058,.058,.02},0x4b2b10);
-        for(int k=0;k<3;k++)oval(still,b+V{.09*cos(k*2.1+i),.12+.12*k,.07*sin(k*2.1+i)},{.1,.035,.07},k%2?0x47692a:0x5a7f34);
+    // Ground cover under the stems: overlapping leaves, painted as one mesh.
+    Painted cover;for(int i=0;i<620;i++){double a=i*2.39996,x=-6.42+12.84*fmod(i*.61803,1.),z=-8.5+.36*sin(i*1.7);V out={cos(a),0,sin(a)};
+        cover.blade({x,.43,z},out*(.16+.05*sin(i*3.1))+V{0,.10+.05*sin(i*1.3),0},V{-out.z,0,out.x}*.055,unit(V{0,1,0}-out*.4),i%3?0x3c6626:0x4b7a30,i%3?0x598a39:0x6d9c45);}
+    auto leafage=cover.made();leafage.firstMaterial.selfIllumination.contents=rgb(0x343434);node(stage,nil,{},0).geometry=leafage;
+    static SCNGeometry *stalks[4],*heads[3];
+    for(int i=0;i<Yard::flowerCount;i++){
+        auto &g=stalks[i%4],&f=heads[i%3];if(!g)g=stalk(i);if(!f)f=bloom(i);
+        stems[i]=node(stage,nil,Yard::root(i),0);stems[i].geometry=g;blooms[i]=node(stage,nil,{},0);blooms[i].geometry=f;
     }
     for(int i=0;i<150;i++)box(still,{-14.9+.2*i,.5,-9.3},{.13,.92,.03},0xf1ede2);
     for(int i=0;i<150;i++)box(still,{-14.9+.2*i,.98,-9.3},{.092,.092,.028},0xf1ede2).eulerAngles=xyz({0,0,M_PI_4});
     for(double y:{.3,.76})box(still,{0,y,-9.34},{30,.09,.04},0xe2dccd);
-    // Dog, forever scratching.
-    auto dog=node(stage,nil,{-3.4,0,-4.6},0);dog.eulerAngles=xyz({0,.9,0});constexpr int coat=0x7b4522;
-    oval(dog,{0,.33,.04},{.14,.24,.16},coat).eulerAngles=xyz({.35,0,0});oval(dog,{0,.17,.15},{.16,.15,.2},coat);
-    for(double s:{-1.,1.})pipe3(dog,{s*.07,.3,-.1},{s*.07,.02,-.15},.034,coat);
-    dogLeg=node(dog,nil,{.12,.17,.12},0);pipe3(dogLeg,{0,0,0},{.07,.17,-.1},.034,coat);pipe3(dogLeg,{.07,.17,-.1},{.05,.28,-.2},.026,coat);
-    pipe3(dog,{-.12,.12,.16},{-.13,.03,-.04},.038,coat);
-    dogHead=node(dog,nil,{0,.56,-.1},0);oval(dogHead,{0,.04,0},{.1,.1,.12},coat);oval(dogHead,{0,0,-.14},{.052,.048,.09},0x8d5730);oval(dogHead,{0,.02,-.23},{.02,.018,.014},0x15100d);
-    for(double s:{-1.,1.}){oval(dogHead,{s*.095,.05,.02},{.022,.09,.05},0x532d15);oval(dogHead,{s*.045,.07,-.095},{.014,.014,.01},0x0d0b0a);}
-    dogTail=node(dog,nil,{0,.08,.32},0);pipe3(dogTail,{0,0,0},{0,.05,.28},.026,coat);
+    makeDog(stage);
     // Patio, swings, slide, trampoline.
     auto bricks=drawn(256,256,^{wash(0,0,256,256,0x9a8577);for(int y=0;y<8;y++)for(int x=-1;x<5;x++)wash(x*64+(y%2)*32+2,y*32+2,60,28,(x*7+y*3)%3?0xb57a62:(x+y)%2?0xa86b56:0xc08a70);});
     auto patio=node(still,[SCNCylinder cylinderWithRadius:4.1 height:.04],{-8.6,.0,-14.4},white);((SCNCylinder*)patio.geometry).radialSegmentCount=40;
@@ -167,8 +252,8 @@ static void makeYard(SCNNode *stage){
         p=[NSBezierPath bezierPathWithRect:NSMakeRect(176,14,160,210)];p.lineWidth=8;[p stroke];p=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(186,154,140,140)];p.lineWidth=8;[p stroke];});
     slab(still,{-.5,.02,-28.2},9.4,8.8,tiled(court,1,1));
     pipe3(still,{-.5,0,-32.7},{-.5,3.3,-32.7},.07,0x5e6468);auto board=oval(still,{-.5,3.15,-32.45},{.72,.5,.03},0xe9e9e6);(void)board;oval(still,{-.5,3.05,-32.41},{.26,.2,.02},0xb33b2c);
-    auto rim=node(still,[SCNTorus torusWithRingRadius:.23 pipeRadius:.016],{-.5,2.85,-32.16},0xe0561f);(void)rim;
-    for(int i=0;i<10;i++)pipe3(still,{-.5+.23*cos(i*.628),2.85,-32.16+.23*sin(i*.628)},{-.5+.12*cos(i*.628+.3),2.45,-32.16+.12*sin(i*.628+.3)},.006,white);
+    rimNode=node(stage,nil,{-.5,2.85,-32.40},0);node(rimNode,[SCNTorus torusWithRingRadius:.23 pipeRadius:.016],{0,0,.24},0xe0561f);box(rimNode,{0,0,0},{.16,.08,.06},0xe0561f,.01);
+    netNode=node(stage,nil,{},0);netNode.castsShadow=NO;
     auto stones=cement(5,.4,0xd9d0c2);
     for(int k=11;k<15;k++){auto &s=Yard::solids[k];auto n=box(still,s.c,s.h*2,white);n.geometry.firstMaterial=stones;}
     constexpr int frame=0xe6ebe8;
@@ -207,20 +292,23 @@ static void makeYard(SCNNode *stage){
     box(still,{-6.1,.55,-39.5},{3,.09,.56},0xe8f0f2,.02);box(still,{-7.1,.26,-39.5},{.5,.52,.5},0xcfd5d6,.02);
     for(double z:{-39.9,-39.3})pipe3(still,{4.7,-.5,z+.1},{5.2,.75,z+.1},.025,0xd5dadc);
     box(still,{11.4,1.1,-40},{3.2,2.2,3.2},0xf0ece0);auto cap=box(still,{11.4,2.35,-40},{3.6,.22,3.6},0xc57f78);(void)cap;box(still,{9.78,.95,-40},{.04,1.8,.9},0x7c9aa8);
-    bather=person(stage,1,{7.2,0,-41.4},-M_PI_2);
     fence(-45.4,1.6,15,0xd8d2c8,planks,2.4);barbed(-45.4,1.6,15);
     // Repair shop. The door is up and the bay faces the sling.
-    slab(still,{-3.9,.016,-52.2},22,13,tiled(surface(@"asphalt_02_diff_1k"),8,5,0x9d9c9a));slab(still,{8,.026,-52.4},10.2,9,cement(4,4,0xb9b6ae));
-    auto blockwork=cement(3,1.4,0xd8c9a8);
+    slab(still,{-3.9,.016,-52.2},22,13,tiled(surface(@"asphalt_02_diff_1k"),8,5,0x9d9c9a));
+    // Strip lights reach every surface of the bay. The merged backdrop ignores small lamps, so the glow is in the paint.
+    auto glow=[](SCNMaterial *m,int level){m.selfIllumination.contents=rgb(level);return m;};
+    slab(still,{8,.026,-52.4},10.2,9,glow(cement(4,4,0xd9d6cd),0xd2d0c8));
+    auto blockwork=glow(cement(3,1.4,0xe4d6b6),0xbcb6a4);
     for(int k=17;k<22;k++){auto &s=Yard::solids[k];auto n=box(still,s.c,s.h*2,white);n.geometry.firstMaterial=k==21?cement(4,4,0x8f8d88):blockwork;}
-    for(double x:{2.9,13.1})box(still,{x,.5,-52.5},{.43,1,9.02},0x9c2f27);box(still,{8,.5,-57.1},{10.62,1,.43},0x9c2f27);
+    for(double x:{2.9,13.1})glow(box(still,{x,.5,-52.5},{.43,1,9.02},0x9c2f27).geometry.firstMaterial,0x808080);glow(box(still,{8,.5,-57.1},{10.62,1,.43},0x9c2f27).geometry.firstMaterial,0x808080);
     auto sign=box(still,{8,4.5,-47.9},{8.6,1.05,.1},white);sign.geometry.firstMaterial.diffuse.contents=drawn(1024,125,^{
         wash(0,0,1024,125,0x9c2f27);wash(0,6,1024,4,0xf3e6c8);wash(0,115,1024,4,0xf3e6c8);print(@"DENT & SON   REPAIRS WHILE YOU BLEED",512,26,56,0xf7efd9,@"HelveticaNeue-CondensedBold");});
     for(int i=0;i<7;i++)box(still,{8,3.22-.02*i,-48.3-.16*i},{9.9,.12,.04},0xb9bfc2);
     for(int i=0;i<3;i++){auto lamp=box(still,{5.2+2.8*i,3.7,-52},{.2,.06,3},white);lamp.geometry.firstMaterial.emission.contents=rgb(0xf6fbff);}
-    auto bay=node(stage,nil,{8,3.3,-51.5},0);bay.light=[SCNLight light];bay.light.type=SCNLightTypeOmni;bay.light.intensity=120;bay.light.color=rgb(0xeaf3ff);bay.light.attenuationStartDistance=2;bay.light.attenuationEndDistance=8;
+    auto bay=node(stage,nil,{8,3.3,-51.5},0);bay.light=[SCNLight light];bay.light.type=SCNLightTypeOmni;bay.light.intensity=190;bay.light.color=rgb(0xeaf3ff);bay.light.attenuationStartDistance=2;bay.light.attenuationEndDistance=13;
     box(still,{8,1.5,-56.86},{6.5,1.1,.05},0x6d4d33);for(int i=0;i<17;i++)box(still,{5+.37*i,1.45+.22*sin(i*2.7),-56.8},{.05+.03*(i%3),.5,.03},i%3?0xb9bec1:0xc4342b);
-    box(still,{5.2,.45,-56.5},{3.4,.9,.7},0x5a5f63,.02);
+    box(still,{5.2,.45,-56.5},{3.4,.82,.7},0x6d7478,.02);box(still,{5.2,.885,-56.5},{3.5,.05,.78},0xa98a5c,.01);
+    for(int i=0;i<5;i++)box(still,{3.9+.62*i,.45,-56.14},{.56,.66,.02},i%2?0x8f2a22:0x7d858a,.01);for(int i=0;i<4;i++)pipe3(still,{4.1+.7*i,.91,-56.6},{4.1+.7*i,1.08+.05*(i%2),-56.6},.055,i%2?0x2f6ea0:0xc9a227);
     for(double x:{Yard::hoist.x-1.25,Yard::hoist.x+1.25})box(still,{x,1.4,Yard::hoist.z},{.24,2.8,.4},0xd6a51b,.02);
     liftArms=node(stage,nil,{Yard::hoist.x,0,Yard::hoist.z},0);for(double z:{-.9,.9})box(liftArms,{0,0,z},{2.5,.09,.16},0x2d3134);
     liftCar=node(stage,nil,{Yard::hoist.x,0,Yard::hoist.z},0);motor(liftCar,Hatch,0xc9a227);
@@ -242,7 +330,6 @@ static void makeYard(SCNNode *stage){
         auto n=vehicles[i]=node(stage,nil,{},0);int kind=Yard().traffic[i].kind;
         if(kind)flatbed(n,kind==2);else{constexpr int coats[]={0x2d697b,0x7d2420,0xd8d4c6,0x45524a};constexpr int bodies[]={SedanB,Wagon,Hatch,SedanA};auto s=motor(n,bodies[i/2],coats[i/2],true);s.eulerAngles=xyz({0,-M_PI_2,0});}
     }
-    walker=person(stage,0,{-7,0,-70.1},-M_PI_2);
     // Corrugated fence, gate in the middle.
     auto corrugated=drawn(256,256,^{for(int i=0;i<16;i++){int x=i*16;wash(x,0,16,256,0xa8485c);wash(x,0,5,256,0x7a2f40);wash(x+8,0,4,256,0xc87687);}
         [surface(@"Slab") drawInRect:NSMakeRect(0,0,256,256) fromRect:NSZeroRect operation:NSCompositingOperationMultiply fraction:.45];wash(0,214,256,42,0x5a3325,.25);});
@@ -256,8 +343,17 @@ static void makeYard(SCNNode *stage){
     for(int i=0;i<4;i++)for(int k=0;k<6;k++)box(still,{-10.55+.38*k,.12+.18*i,-79+.06*((i+k)%3)},{.34,.16,4},(i+k)%3?0xc7a26b:0xb78f58);
     box(still,{12.2,.2,-79},{2.4,.34,1.7},0x2c3431,.12);box(still,{11.6,.42,-78.7},{1.4,.24,1.1},0x39433e,.1);
     for(int i=0;i<46;i++){double x=-14+.62*i,z=i%3?-92.6:-72.5;for(int k=0;k<4;k++){V r={x+.1*k,.02,z+.07*k};pipe3(still,r,r+V{.14*sin(k*2.+i),.34+.1*sin(i*2.),.06},.016,0xa8a63c);}}
-    worker=person(stage,1,{-6.9,0,-76.5},M_PI*.8);
-    {auto hat=oval(worker,{0,1.66,0},{.14,.1,.15},0xf2c21a);(void)hat;}
+    // Magenta by the trampoline, yellow at the pool, magenta among the bikes, red on the pavement, as in the original; ours wears the hard hat.
+    static const float shirts[Yard::crowd][3]={{.52f,.05f,.28f},{.88f,.76f,.34f},{.44f,.06f,.22f},{.66f,.07f,.06f},{.86f,.36f,.05f}};static constexpr int trousers[]={1,2,3,0,2};static NSImage *worn[Yard::crowd];
+    for(int i=0;i<Yard::crowd;i++){
+        if(!worn[i])worn[i]=dyed(shirts[i],trousers[i]);
+        auto m=localCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=worn[i];
+        locals[i]=node(stage,nil,{},0);localHats[i]=nil;if(i!=Yard::Worker&&i!=Yard::Courier)continue;
+        auto hat=localHats[i]=node(locals[i],nil,{},0);int tone=i==Yard::Worker?0xf2c21a:0x7a1714;
+        auto crown=node(hat,[SCNSphere sphereWithRadius:.114],{.004,.700,.030},tone);crown.scale=xyz({1,1.05,1.18});((SCNSphere*)crown.geometry).geodesic=NO;
+        crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);"};
+        node(hat,[SCNCylinder cylinderWithRadius:i==Yard::Worker?.135:.10 height:.011],{.004,.706,i==Yard::Worker?.045:.136},tone).scale=xyz({.94,1,1.1});
+    }
     auto high=box(still,{0,2.2,-93.3},{32,4.4,.2},white);high.geometry.firstMaterial=tiled(planks,13,1.6,0xb7ab9b);
     for(double s:{-1.,1.}){
         auto n=box(still,{s*14.75,1.0,-83},{.15,2,22.6},white);n.geometry.firstMaterial=tiled(planks,9,1,0xb7ab9b);
@@ -275,7 +371,7 @@ static void makeYard(SCNNode *stage){
         slab(stage,{s*31,.0,-9.-12.2*i},2.6,12.3,tiled(surface(@"asphalt_02_diff_1k"),1,4,0xd0cdc6));
         for(int k=0;k<2;k++){auto t=[tree clone];[stage addChildNode:t];t.position=xyz({s*(28.5+6.5*k),0,-4.-12.2*i-3*k});t.scale=xyz({1.5,1.4,1.5});t.eulerAngles=xyz({0,i*1.9+k,0});}
     }
-    for(int i=0;i<5;i++)for(double s:{-1.,1.})plant({s*(12.9-.9*(i%2)),0,-11.5-11.2*i},1.15+.2*sin(i*3+s),i*2.1+s);
+    for(int i=0;i<5;i++)for(double s:{-1.,1.})if(i<4||s<0)plant({s*(12.9-.9*(i%2)),0,-11.5-11.2*i},1.15+.2*sin(i*3+s),i*2.1+s);
     plant({-10.4,0,-27.5},1.35,.4);plant({-7.2,0,-30.8},1.1,2);plant({-12.2,0,-38},1.4,3);plant({13.6,0,-74.5},1.2,1);plant({-13.4,0,-74.3},1.1,4);
     for(int i=0;i<3;i++)for(int k=0;k<19;k++)plant({-54.+6.*k+2*sin(k*3+i),-1.,-98.-6.5*i},1.9+.35*sin(k*2.3+i)+.25*i,k*1.7+i);
     for(int k=0;k<7;k++)bungalow(stage,{-45.+15.*k,2.6+.8*sin(k*2.),-124.-3*(k%2)},0,k);
@@ -388,11 +484,31 @@ static void syncYard(const Canyon &c){
     waters[0].position=xyz(Yard::pool+V{0,.012*sin(now*1.6),0});
     waters[0].geometry.firstMaterial.normal.contentsTransform=SCNMatrix4Translate(SCNMatrix4MakeScale(4,3,1),now*.035,now*.02,0);
     // Life in the block.
-    dogLeg.eulerAngles=xyz({.35*sin(now*26)*(sin(now*.7)>-.3?1:0),0,0});dogTail.eulerAngles=xyz({0,.5*sin(now*7),0});
-    dogHead.eulerAngles=xyz({-.1,c.state>=Canyon::Flying?.0:.45+.1*sin(now*13),c.state>=Canyon::Flying?0:.35});
-    for(int k=0;k<2;k++)swings[k].eulerAngles=xyz({.13*sin(now*2.3+k*1.4),0,0});
-    auto startle=[&](SCNNode *n,int role){double d=std::hypot(n.position.x-hip.x,n.position.z-hip.z);n.geometry=crewPose[role][c.state>=Canyon::Flying?int(12*std::clamp((9-d)/5,0.,1.)):0];};
-    startle(bather,1);startle(worker,1);walker.position=xyz({-9+fmod(now*1.1,18),0,-70.1});startle(walker,0);
+    syncDog(y);
+    for(int i=0;i<Yard::flowerCount;i++){
+        auto &f=y.flowers[i];double h=Yard::stem(i),gust=f.broken?0:.035*sin(now*1.3+i*.37),x=f.x+gust,z=f.z+.6*gust,lean=std::max(1e-6,std::hypot(x,z));
+        auto tip=simd_quaternion(float(lean),F3{float(z/lean),0,float(-x/lean)});auto n=stems[i],b=blooms[i];
+        n.simdOrientation=simd_mul(tip,simd_quaternion(float(i*2.1),F3{0,1,0}));n.scale=xyz({1,h,1});
+        if(f.off){b.position=SCNVector3Make(f.at[0],f.at[1],f.at[2]);double t=f.landed?1:std::min(1.,1.4-f.at[1]);b.simdOrientation=simd_quaternion(float(-M_PI_2*std::clamp(t,0.,1.)),F3{1,0,0});}
+        else{b.simdPosition=n.simdPosition+simd_act(tip,F3{0,float(h),.03f});b.simdOrientation=simd_mul(tip,simd_quaternion(float(.22*sin(i*1.9)),F3{0,1,0}));}
+    }
+    rimNode.eulerAngles=xyz({y.droop,0,0});
+    static V hung{9,9,9};static double tipped=9;
+    if(!netNode.geometry||(hung-y.net).len()>.002||std::abs(tipped-y.droop)>.004){hung=y.net;tipped=y.droop;netNode.geometry=netting(y);}
+    for(int k=0;k<2;k++)swings[k].eulerAngles=xyz({y.swing[k].angle,0,0});
+    static Game cameo;static unsigned beat=0;beat++;
+    for(int i=0;i<Yard::crowd;i++){
+        auto &w=y.people[i];auto n=locals[i];double away=(w.body[0]-hip).len();bool down=w.state==Yard::Person::Down;
+        // Skinning is the cost here: every frame up close, every third one further off, none once out of sight or lying still.
+        static double posed[Yard::crowd];bool jumped=std::abs(now-posed[i])>.2;
+        if(!n.geometry||jumped||(away<(down?40:24)&&(away<9||(beat+i)%3==0)&&!(down&&w.still>.7)))posed[i]=now;
+        else{if(!down)n.position=xyz(w.p);continue;}
+        n.position=xyz(w.p);
+        cameo.phase=Game::Fall;cameo.released=false;cameo.stature=1;cameo.side=w.side;cameo.time=now+i*.7;cameo.fall=cameo.impact=0;
+        for(int k=0;k<11;k++)cameo.body[k]=w.body[k]-w.p;
+        animateRunner(cameo,n,localCloth[i],nullptr,float(w.state==Yard::Person::Down?.9:w.alarm*.8));
+        if(auto hat=localHats[i]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
+    }
     // Sling. Rope sags a little under load and falls slack after the release.
     double size=c.man.stature,free=c.state>=Canyon::Flying&&!c.cradled()?c.time-c.throwTime:-1;
     V pocket=hip+V{0,-.03,.17}*size,rest={0,1.0,-.75};
