@@ -1,3 +1,4 @@
+#include "FaceCam.h"
 static void overlay(double x,double y,double w,double h,int col,double alpha){
     [[rgb(col) colorWithAlphaComponent:alpha] setFill];
     NSRectFillUsingOperation(NSMakeRect(x,y,w,h),NSCompositingOperationSourceOver);
@@ -31,7 +32,29 @@ static void cut(double x,double y,double w,double h,int color){
 static void disc(double x,double y,double r,int c){
     [rgb(c)setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)]fill];
 }
-static void headshot(double x,double y,double w,double angle,double stress=0){
+static bool liveFaces=true;
+static void headshot(double x,double y,double w,double angle,double stress=0,double clock=-1){
+    if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress,0.,1.),clock,NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion):nil){
+        if(y+w<714){
+            // A window that floats above the screen edge fades out at the chest instead of a hard crop.
+            static NSImage *faded;
+            static NSGradient *fade=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:0 alpha:0] endingColor:NSColor.blackColor];
+            NSSize size=live.size;
+            faded=[[NSImage alloc]initWithSize:size];
+            [faded lockFocus];
+            [live drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
+            [NSGraphicsContext.currentContext setCompositingOperation:NSCompositingOperationDestinationOut];
+            [fade drawInRect:NSMakeRect(0,0,size.width,size.height*.24) angle:-90];
+            [faded unlockFocus];
+            live=faded;
+        }
+        rotatePrint(x+w*.5,y+w*.5,angle);
+        [live drawInRect:NSMakeRect(-w*.5,-w*.5,w,w) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
+        [NSGraphicsContext restoreGraphicsState];
+        static bool trace=getenv("FACE_TRACE");
+        if(trace){auto &f=FaceCam::face;printf("face %.3f %.3f %d %.3f %.3f %.3f %.3f %.3f\n",clock,stress,stress>.74?2:stress>.26?1:0,f.tense,f.shock,f.squint,f.pain,f.blink);}
+        return;
+    }
     static NSImage *portraits[4][3];
     int state=stress>.74?2:stress>.26?1:0;
     auto &portrait=portraits[look][state];

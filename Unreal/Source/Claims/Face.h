@@ -1,0 +1,78 @@
+#pragma once
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+// Continuous facial performance for the reaction window. Input is a 0..1 stress
+// signal sampled on the simulation clock. Output channels drive mesh deltas and
+// head motion. No channel may jump between frames: everything is filtered.
+namespace Claims {
+struct Face {
+    // Expression channels, all 0..1.
+    double tense=0,shock=0,squint=0,pain=0,blink=0,jaw=0;
+    // Head motion in radians and the breath phase.
+    double yaw=0,pitch=0,roll=0,breath=0;
+    // Internal state.
+    double level=0,speed=0,input=0,flinch=0,hurt=0,clock=0,nextBlink=1.7,blinkAge=9;
+    double ache=0,jolt=0,joltAge=9,side=1,shakeYaw=0,shakePitch=0,shakeVy=0,shakeVp=0;
+    uint32_t seed=0x9e3779b9u;
+    bool reduced=false;
+
+    static double smooth(double a,double b,double x){
+        double t=std::clamp((x-a)/(b-a),0.,1.);return t*t*(3-2*t);
+    }
+    double random(){seed=seed*1664525u+1013904223u;return (seed>>8)/16777216.;}
+    void reset(uint32_t s=0x9e3779b9u){bool r=reduced;*this=Face();seed=s;reduced=r;}
+
+    // Advance by dt seconds toward a new stress sample.
+    void step(double stress,double dt){
+        stress=std::clamp(stress,0.,1.);
+        dt=std::clamp(dt,0.,.1);
+        if(dt<=0)return;
+        clock+=dt;
+        // A sharp rise in stress is an impact: shut the eyes and recoil.
+        double rise=stress-input;input=stress;
+        if(rise>.22){
+            if(jolt<.3)side=random()<.5?-1:1;
+            jolt=std::max(jolt,std::min(1.,rise*1.6));joltAge=0;
+            ache=std::min(1.,ache+rise*.9);
+            if(!reduced){
+                shakeVy+=side*rise*7.;shakeVp-=rise*5.;
+            }
+        }
+        // Critically damped follow: quick to react, slow to recover.
+        double omega=stress>level?13.:4.2;
+        double accel=omega*omega*(stress-level)-2*omega*speed;
+        speed+=accel*dt;level+=speed*dt;
+        level=std::clamp(level,0.,1.);
+        // Flinch and pain decay toward a settled face.
+        // The blink reflex closes in about 40 ms rather than in a single frame.
+        // Eyes stay shut through the hit itself, then open over about half a second.
+        joltAge+=dt;
+        if(joltAge>.14)jolt*=std::exp(-dt/.2);
+        flinch+=(jolt-flinch)*(1-std::exp(-dt/.03));
+        ache*=std::exp(-dt/1.6);
+        hurt+=(ache-hurt)*(1-std::exp(-dt/.09));
+        // Head shake is a damped spring that never leaves the neck limits.
+        auto spring=[&](double &x,double &v){double a=-110*x-13*v;v+=a*dt;x+=v*dt;x=std::clamp(x,-.42,.42);};
+        spring(shakeYaw,shakeVy);spring(shakePitch,shakeVp);
+        // Blinks: random intervals, faster under strain, held shut while flinching.
+        blinkAge+=dt;
+        if(clock>=nextBlink){blinkAge=0;nextBlink=clock+(2.2+random()*2.6)*(1-.45*level);}
+        double lid=blinkAge<.07?blinkAge/.07:blinkAge<.17?1-(blinkAge-.07)/.10:0;
+        blink=std::max(lid,0.);
+        // Channels from the filtered level.
+        double s=level;
+        shock=smooth(.52,.92,s)*(1-.7*flinch);
+        tense=smooth(.10,.55,s)*(1-.65*shock);
+        squint=std::max(flinch,.35*hurt);
+        pain=std::max(hurt*(1-flinch),.0);
+        jaw=std::clamp(shock*.95+pain*.35+tense*.05,0.,1.);
+        breath+=dt*2*M_PI*(.24+.5*s);
+        if(breath>2*M_PI)breath-=2*M_PI;
+        double drift=reduced?0:1;
+        yaw=drift*(.07*std::sin(clock*.53)+.03*std::sin(clock*1.31))+shakeYaw-.18*flinch*side*drift;
+        pitch=drift*.025*std::sin(clock*.71)-.2*shock+.14*flinch+shakePitch;
+        roll=drift*.03*std::sin(clock*.37)+.05*pain*drift;
+    }
+};
+}

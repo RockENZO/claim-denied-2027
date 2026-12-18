@@ -1,0 +1,178 @@
+// Live reaction window: the performer's bust rendered in its own small studio
+// scene every display frame, with continuous expression deltas instead of the
+// three pre-rendered stills. The stills remain as a fallback.
+#include "../Unreal/Source/Claims/Face.h"
+#import <QuartzCore/QuartzCore.h>
+namespace FaceCam {
+static Claims::Face face;
+static SCNRenderer *renderer;
+static SCNNode *bust,*neck,*bindSpace,*lens;
+static SCNMaterial *skin;
+static int cast=-1,keptCount=0;
+static std::vector<uint32_t> kept;        // source vertex for each bust vertex
+static std::vector<float> neckWeight;     // 0 at the collarbone, 1 above the jaw
+static SCNGeometryElement *triangles;
+static SCNGeometrySource *uv;
+static NSImage *frame;
+static double lastClock=-1,lastWall=0,shownAt=-1,renderMs=0;
+static int renders=0;
+static bool failed=false;
+static const F3 pivot={0,1.462f,-.012f};
+
+// Expression deltas in bind space, calibrated to the scanned head: eye line at
+// y 1.636, brow ridge 1.662, nose tip 1.59, mouth line 1.553, chin 1.51.
+static F3 perform(F3 p,const Claims::Face &f){
+    if(p.y<1.47f||p.y>1.71f||p.z<.03f)return p;
+    auto band=[](float d){float a=std::max(0.f,1-d*d);return a*a;};
+    auto ramp=[](float a,float b,float x){float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
+    float ax=std::abs(p.x);
+    float mask=std::clamp((p.z-.03f)/.04f,0.f,1.f);
+    float eye=band((ax-.034f)/.026f)*mask;
+    // Lids need a flat-topped weight so the whole aperture closes, not just its middle.
+    // The upper lid plateau ends at the crease (1.646) so the brow skin is never dragged down.
+    float lid=(p.y>1.633f?1-ramp(1.644f,1.652f,p.y):ramp(1.619f,1.626f,p.y))
+             *(1-ramp(.55f,1.f,std::abs(ax-.034f)/.026f))*mask;
+    float brow=band((p.y-1.662f)/.02f)*band((ax-.032f)/.04f)*mask;
+    float inner=band((p.y-1.656f)/.016f)*band((ax-.012f)/.016f)*mask;
+    float cheek=band((p.y-1.607f)/.022f)*band((ax-.045f)/.028f)*mask;
+    float lip=band((p.y-1.553f)/.022f)*band(ax/.034f)*mask;
+    float corner=band((p.y-1.553f)/.014f)*band((ax-.027f)/.014f)*mask;
+    // Everything below the mouth line rides the jaw; the hinge sits behind the cheek.
+    float jaw=(1-ramp(1.538f,1.556f,p.y))*band(p.x/.075f)*ramp(.0f,.05f,p.z);
+    float tense=f.tense,shock=f.shock,squint=f.squint,pain=f.pain,blink=f.blink,open=f.jaw;
+    // Brows lift in shock, knit and drop when bracing or hurting.
+    p.y+=brow*(.013f*shock-.0035f*tense-.004f*pain)-inner*.0045f*(tense+pain);
+    p.x-=std::copysign(inner*.003f*(tense+pain),p.x);
+    // Lids shut on blink and impact, narrow under strain and widen in shock.
+    float close=std::max({blink,std::min(1.f,squint*1.3f),pain*.55f,tense*.32f})-.38f*shock*(1-squint);
+    p.y-=(p.y-1.633f)*lid*std::clamp(close,-.4f,.99f);
+    p.z-=lid*.002f*std::max(0.f,close);
+    // Cheeks bunch up under a squint or a wince.
+    float bunch=std::max(squint*.8f,pain);
+    p.y+=cheek*.005f*bunch;p.z+=cheek*.0025f*bunch;
+    // Jaw drops and swings back; the lips stretch into a grimace and corners pull wide.
+    p.y-=jaw*.019f*open;p.z-=jaw*.006f*open;
+    p.x+=p.x*lip*(.30f*tense+.22f*pain-.12f*shock);
+    p.y+=corner*.003f*(tense-.8f*pain);p.z-=corner*.004f*(tense+pain);
+    return p;
+}
+static bool prepare(){
+    if(renderer)return true;
+    if(failed||!sourceData)return false;
+    auto src=(const float*)sourceData.bytes;
+    int count=int(sourceData.length/52);
+    // Keep the head, neck and the top of the shoulders.
+    std::vector<int> remap(count,-1);
+    for(int i=0;i<count;i++){
+        const float *v=src+13*i;
+        if(v[1]>1.25f&&std::abs(v[0])<.34f){remap[i]=int(kept.size());kept.push_back(i);}
+    }
+    auto faces=(const uint32_t*)element.data.bytes;
+    std::vector<uint32_t> tris;
+    for(NSInteger t=0;t<element.primitiveCount;t++){
+        uint32_t a=faces[3*t],b=faces[3*t+1],c=faces[3*t+2];
+        if(remap[a]>=0&&remap[b]>=0&&remap[c]>=0)tris.insert(tris.end(),{uint32_t(remap[a]),uint32_t(remap[b]),uint32_t(remap[c])});
+    }
+    keptCount=int(kept.size());
+    std::vector<float> coords(keptCount*2);
+    neckWeight.resize(keptCount);
+    for(int i=0;i<keptCount;i++){
+        const float *v=src+13*kept[i];
+        coords[2*i]=v[6];coords[2*i+1]=v[7];
+        float t=std::clamp((v[1]-1.40f)/.12f,0.f,1.f);
+        neckWeight[i]=t*t*(3-2*t);
+    }
+    NSData *uvData=[NSData dataWithBytes:coords.data() length:coords.size()*4];
+    uv=[SCNGeometrySource geometrySourceWithData:uvData semantic:SCNGeometrySourceSemanticTexcoord vectorCount:keptCount floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:0 dataStride:8];
+    triangles=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tris.data() length:tris.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tris.size()/3 bytesPerIndex:4];
+    // Studio: warm key, cool rim and a soft fill, like a handheld on-set light.
+    auto studio=[SCNScene scene];auto stage=studio.rootNode;
+    studio.background.contents=NSColor.clearColor;
+    bust=node(stage,nil,{},0);
+    neck=node(stage,nil,{pivot.x,pivot.y,pivot.z},0);
+    bindSpace=node(neck,nil,{-pivot.x,-pivot.y,-pivot.z},0);
+    auto light=[&](SCNLightType type,double intensity,int color,V at){
+        auto n=node(stage,nil,at,0);n.light=[SCNLight light];n.light.type=type;
+        n.light.intensity=intensity;n.light.color=rgb(color);
+        if(type!=SCNLightTypeAmbient)[n lookAt:xyz({0,1.52,0})];
+        return n;
+    };
+    light(SCNLightTypeDirectional,1150,0xfff0dc,{-.9,2.3,1.4});
+    light(SCNLightTypeDirectional,620,0xbcd6ff,{1.2,1.9,-1.1});
+    light(SCNLightTypeDirectional,260,0xffe2c4,{.8,1.2,1.2});
+    light(SCNLightTypeAmbient,380,0xd9dde6,{});
+    lens=node(stage,nil,{-.15,1.585,.80},0);lens.camera=[SCNCamera camera];
+    lens.camera.zNear=.05;lens.camera.zFar=4;lens.camera.fieldOfView=30;
+    [lens lookAt:xyz({0,1.552,0})];
+    renderer=[SCNRenderer rendererWithDevice:nil options:nil];
+    if(!renderer){failed=true;return false;}
+    renderer.scene=studio;renderer.pointOfView=lens;
+    return true;
+}
+static void dress(){
+    if(cast==look)return;
+    cast=look;skin=[fabric copy];
+    // costume() places head props from rig[17]; author them once in bind space.
+    auto orientation=rig[17].simdOrientation;auto position=rig[17].simdPosition;
+    rig[17].simdOrientation=simd_quaternion(0.f,F3{0,1,0});
+    rig[17].simdPosition=restPos[17]-restPos[17];
+    costume(bindSpace,look);
+    rig[17].simdOrientation=orientation;rig[17].simdPosition=position;
+}
+static void pose(){
+    auto f=face;
+    auto head=simd_mul(simd_quaternion(float(f.yaw),F3{0,1,0}),
+              simd_mul(simd_quaternion(float(f.pitch),F3{1,0,0}),simd_quaternion(float(f.roll),F3{0,0,1})));
+    neck.simdOrientation=head;
+    // Precompute partial neck rotations so the skin bends instead of shearing.
+    constexpr int steps=24;
+    simd_quatf partial[steps+1];
+    auto still=simd_quaternion(0.f,F3{0,1,0});
+    for(int i=0;i<=steps;i++)partial[i]=simd_slerp(still,head,float(i)/steps);
+    float breath=std::sin(float(f.breath))*(f.reduced?.4f:1.f);
+    auto src=(const float*)fittedMesh(look).bytes;
+    NSMutableData *out=[NSMutableData dataWithLength:keptCount*32];
+    auto dst=(simd_float4*)out.mutableBytes;
+    for(int i=0;i<keptCount;i++){
+        const float *v=src+13*kept[i];
+        F3 p=perform(F3{v[0],v[1],v[2]},f),n={v[3],v[4],v[5]};
+        // Chest and shoulders rise slightly with each breath.
+        float chest=1-neckWeight[i];
+        p.y+=chest*.0032f*breath;p.z+=chest*std::max(0.f,v[2])*.012f*breath;
+        auto q=partial[int(neckWeight[i]*steps+.5f)];
+        p=simd_act(q,p-pivot)+pivot;n=simd_act(q,n);
+        dst[2*i]=simd_make_float4(p,1);dst[2*i+1]=simd_make_float4(n,0);
+    }
+    auto input=[&](NSString *kind,int offset){
+        return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:keptCount floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
+    };
+    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),uv] elements:@[triangles]];
+    geo.firstMaterial=skin;bust.geometry=geo;
+}
+// Advance the face on the given clock (simulation seconds), or on wall time when
+// the caller has none. A clock that runs backwards (replay restart) resets it.
+static NSImage *image(double stress,double clock,bool reduced){
+    if(!prepare())return nil;
+    double now=CACurrentMediaTime();
+    double dt;
+    if(clock<0){dt=lastWall>0?now-lastWall:0;}
+    else{
+        if(clock<lastClock-1e-6||lastClock<0||now-shownAt>.5){
+            face.reset(0x5eed0000u+look);face.input=face.level=stress;
+        }
+        dt=lastClock<0||clock<lastClock?0:clock-lastClock;lastClock=clock;
+    }
+    if(clock<0)lastClock=-1;
+    lastWall=now;shownAt=now;
+    face.reduced=reduced;
+    // Sub-step so the filters behave the same at 60 Hz and 120 Hz.
+    for(dt=std::min(dt,.25);dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));
+    dress();
+    double start=CACurrentMediaTime();
+    pose();
+    frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(320,320) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    renderMs+=(CACurrentMediaTime()-start)*1000;renders++;
+    return frame;
+}
+static bool live(){return shownAt>0&&CACurrentMediaTime()-shownAt<.25;}
+}

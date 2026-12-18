@@ -343,6 +343,7 @@ static void panel(double x,double y,double w,double h,int c){
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
+    if(FaceCam::live())self.hud.needsDisplay=YES;
     [self poll:profile];
     acc=[self simulate:acc];
     bool showing=!menu&&!town&&!replay&&(bumper?matchCars.phase==Bumper::Done:street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game));
@@ -498,6 +499,33 @@ int main(int argc,char**argv){@autoreleasepool{
             if(video)save([NSString stringWithFormat:@".build/derby/%04d.jpg",i/6]);
             else save([NSString stringWithFormat:@".build/riot%d.jpg",i]);
         }
+        return 0;
+    }
+    if(argc>1&&strcmp(argv[1],"--face")==0){
+        // Scripted stress take for the live reaction window: idle, rope strain, impact, recovery.
+        int who=argc>2?atoi(argv[2]):0;life.cast=who;wardrobe();
+        auto stressAt=[](double t){
+            if(t<1.2)return 0.;
+            if(t<2.6)return (t-1.2)/1.4*.5;
+            if(t<3.4)return 1.;
+            return std::max(0.,1.-(t-3.4)*.9);
+        };
+        NSString *dir=[NSString stringWithFormat:@".build/face01/take%d",who];
+        [NSFileManager.defaultManager createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+        double worstMs=0;FaceCam::renderMs=0;FaceCam::renders=0;
+        for(int i=0;i<=600;i++)@autoreleasepool{
+            double t=i/120.,before=FaceCam::renderMs;
+            NSImage *img=FaceCam::image(stressAt(t),t,false);
+            if(!img)return 2;
+            if(i>10)worstMs=std::max(worstMs,FaceCam::renderMs-before);
+            if(i%4==0){
+                auto rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
+                [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@"%@/%04d.png",dir,i/4] atomically:YES];
+            }
+            if(getenv("FACE_LOG")&&i%6==0)printf("t=%.2f s=%.2f tense=%.2f shock=%.2f squint=%.2f pain=%.2f blink=%.2f jaw=%.2f yaw=%.3f\n",t,stressAt(t),
+                FaceCam::face.tense,FaceCam::face.shock,FaceCam::face.squint,FaceCam::face.pain,FaceCam::face.blink,FaceCam::face.jaw,FaceCam::face.yaw);
+        }
+        printf("face cam: %d renders, mean %.2f ms, worst %.2f ms (pose + snapshot)\n",FaceCam::renders,FaceCam::renderMs/FaceCam::renders,worstMs);
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--portrait")==0){

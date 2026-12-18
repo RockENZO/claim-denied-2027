@@ -128,7 +128,7 @@ static void drawHill(){
             type([NSString stringWithFormat:@"%@   +$%d",h.sling?@"return to sender":@"gold gate",h.lastExtra],640,162,29,0xffde72,.5);
     }
     if(h.sling&&h.state!=Canyon::Flying){
-        headshot(-9,496,235,h.power*6,h.power);
+        headshot(-9,496,235,h.power*6,h.power,h.time);
         type([NSString stringWithFormat:@"2 rings, then smash the mail    /    %.0f°",h.angle],637,493,26,paper,.5);
         meter(358,537,558,h.power,true);
         prompt(@"aim",padUI?@"LS":@"↑ ↓",600);
@@ -141,7 +141,7 @@ static void drawHill(){
         type(@"abrasion bonus",47,607,24);
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
-        if(age<.7)headshot(28,411,182,-7*std::max(0.,1.-age*3),std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.));
+        if(age<.7)headshot(28,411,182,-7*std::max(0.,1.-age*3),std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.),h.time);
         if(h.hitPart>=0&&age<1.7){
             double pop=motion.enabled?std::max(0.,1.-age*5):0;
             double show=motion.enabled?MenuMotion::ease(age/.095)*MenuMotion::ease((1.7-age)/.22):1;

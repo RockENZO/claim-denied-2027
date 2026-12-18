@@ -18,3 +18,6 @@ clang++ -O2 -std=c++17 Tests/motion.cpp -o .build/motion
 
 clang++ -O2 -std=c++17 Tests/bumper.cpp -o .build/bumper
 .build/bumper
+
+clang++ -O2 -std=c++17 Tests/face.cpp -o .build/face
+.build/face

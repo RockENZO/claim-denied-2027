@@ -131,7 +131,7 @@ static void drawArena(){
     meter(820,129,181,1-b.cars[0].cooldown/2.8);
     if(b.phase==Bumper::Ready)type(@"Last car on the roof wins.",640,162,36,paper,.5);
     if(b.phase==Bumper::Exit)type(b.won()?@"last car standing":b.fell()?@"going down":b.bailed?@"bail out":@"time's up",640,200,44,paper,.5);
-    if(b.phase==Bumper::Driving&&b.time-b.last<.6)headshot(12,485,210,-5,std::max(0.,1.-(b.time-b.last)*1.7));
+    if(b.phase==Bumper::Driving&&b.time-b.last<.6)headshot(12,485,210,-5,std::max(0.,1.-(b.time-b.last)*1.7),b.time);
     if(!replay&&b.phase<=Bumper::Driving){
         prompt(@"bail out",padUI?@"RB":@"E",475);prompt(@"boost",padUI?@"X":@"F",519);
         prompt(@"reverse",padUI?@"LT":@"S",563);

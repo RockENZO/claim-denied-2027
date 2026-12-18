@@ -1,0 +1,72 @@
+#include "../Unreal/Source/Claims/Face.h"
+#include <cassert>
+#include <cmath>
+#include <cstdio>
+using Claims::Face;
+
+static double channel(const Face &f,int i){
+    const double v[]={f.tense,f.shock,f.squint,f.pain,f.jaw};return v[i];
+}
+
+int main(){
+    const double dt=1./120;
+    // Idle: a settled face that still blinks and breathes.
+    Face idle;int blinks=0;bool shut=false;
+    for(int i=0;i<120*8;i++){
+        idle.step(0,dt);
+        if(idle.blink>.9&&!shut)blinks++;
+        shut=idle.blink>.9;
+        for(int c=0;c<5;c++)assert(channel(idle,c)<1e-6);
+    }
+    assert(blinks>=2&&blinks<=5);
+
+    // Impact: eyes shut inside 80 ms, no channel moves more than a small step per tick.
+    Face f;double worst=0,worstHead=0;
+    for(int i=0;i<120;i++)f.step(.1,dt);
+    double before[5];for(int c=0;c<5;c++)before[c]=channel(f,c);
+    double shutAt=-1;
+    for(int i=0;i<120*4;i++){
+        double prev[5],py=f.yaw,pp=f.pitch;
+        for(int c=0;c<5;c++)prev[c]=channel(f,c);
+        f.step(i<60?1.:0.,dt);
+        for(int c=0;c<5;c++)worst=std::max(worst,std::abs(channel(f,c)-prev[c]));
+        worstHead=std::max({worstHead,std::abs(f.yaw-py),std::abs(f.pitch-pp)});
+        if(shutAt<0&&f.squint>.7)shutAt=i*dt;
+        assert(std::abs(f.yaw)<.5&&std::abs(f.pitch)<.5&&std::abs(f.roll)<.2);
+    }
+    (void)before;
+    assert(shutAt>=0&&shutAt<.08);
+    assert(worst<.3);
+    assert(worstHead<.06);
+    // Recovered after four seconds of calm.
+    assert(f.tense<.1&&f.shock<.1&&f.squint<.12&&f.flinch<.05);
+
+    // Sustained strain builds tension, then shock as it peaks, without flinching.
+    Face ramp;double peakTense=0;int tierChanges=0,last=0;
+    for(int i=0;i<240;i++){
+        double s=i/240.;
+        int tier=s>.74?2:s>.26?1:0;if(tier!=last)tierChanges++;last=tier;
+        double prev=ramp.tense;
+        ramp.step(s,dt);
+        peakTense=std::max(peakTense,ramp.tense);
+        assert(std::abs(ramp.tense-prev)<.05);
+    }
+    assert(peakTense>.5&&ramp.shock>.5&&ramp.flinch<.05);
+
+    // Deterministic for identical input, so replays play the same face.
+    Face a,b;
+    for(int i=0;i<600;i++){double s=std::fmod(i*.037,1.);a.step(s,dt);b.step(s,dt);}
+    assert(a.yaw==b.yaw&&a.blink==b.blink&&a.jaw==b.jaw);
+
+    // Reduced motion keeps the expression but drops head shake and drift.
+    Face calm;calm.reduced=true;double sway=0;
+    for(int i=0;i<480;i++){calm.step(i%120<10?1.:0.,dt);sway=std::max(sway,std::abs(calm.yaw));}
+    assert(sway<1e-9&&calm.squint>=0);
+
+    // A 60 Hz display frame still changes each channel gradually.
+    Face slow;double step60=0;
+    for(int i=0;i<240;i++){double p=slow.squint;slow.step(i==30?1.:i>30&&i<60?1.:0.,1./60);step60=std::max(step60,std::abs(slow.squint-p));}
+    assert(step60<.45);
+    printf("face ok: %d blinks in 8 s, eyes shut %.0f ms after impact, max channel step %.3f at 120 Hz, %.3f at 60 Hz, old tiers %d cuts\n",
+           blinks,shutAt*1000,worst,step60,tierChanges);
+}
