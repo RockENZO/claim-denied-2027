@@ -358,7 +358,10 @@ static void panel(double x,double y,double w,double h,int c){
     [self poll:profile];
     acc=[self simulate:acc];
     bool onRoof=!menu&&!town&&!bumper&&!street&&!outdoors&&!life.unconscious();
-    scrape(onRoof?scrapeLevel(replay&&cursor<tape.size()?tape[cursor]:game):0);
+    bool onStreet=!menu&&!town&&street&&!life.unconscious();
+    const Tow *skater=onStreet?&currentTow():nullptr;
+    float skid=skater&&skater->phase==Tow::Ride?float(skater->slide*.5):0;
+    scrape(onRoof?scrapeLevel(replay&&cursor<tape.size()?tape[cursor]:game):skid);
     bool showing=!menu&&!town&&!replay&&(bumper?matchCars.phase==Bumper::Done:street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game));
     if(!showing||!motion.enabled)billAge=motion.enabled?0:1;
     else if(billAge<.65){billAge+=frameTime;self.hud.needsDisplay=YES;}
@@ -877,6 +880,7 @@ int main(int argc,char**argv){@autoreleasepool{
         [view selectEvent:23];streetBest=0;
         bool kicker=argc>2&&!strcmp(argv[2],"ramp");helmet=kicker;
         bool cut=argc>2&&!strcmp(argv[2],"cut");
+        bool wide=argc>2&&!strcmp(argv[2],"wide"),drop=argc>2&&!strcmp(argv[2],"letgo");
         bool video=argc>3&&!strcmp(argv[3],"video");
         for(int i=0;i<=1920;i++)@autoreleasepool {
             if(i==1)tow.jump();
@@ -884,7 +888,8 @@ int main(int argc,char**argv){@autoreleasepool{
             // Demonstration driver only. Live steering comes from the controller.
             double curve=sin(2*Route(tow.station).angle)*(tow.station<78?.5:-.5);
             if(kicker&&tow.station>60&&tow.station<87)curve+=.51;
-            tow.step(cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
+            if(drop&&i==500)tow.spill(true);
+            tow.step(wide&&tow.station>40&&tow.station<62?-.15:cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
             if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,11);
             if(video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||i==1920){
                 streetBest=tow.won()?tow.score():0;syncTow();
@@ -893,7 +898,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 NSString *file=video?[NSString stringWithFormat:@".build/%@/%04d.jpg",kicker?@"ride-reel":@"tow-reel",i/5]:
-                    [NSString stringWithFormat:@".build/%@%d.jpg",kicker?@"ramp":cut?@"cut":@"street",i];
+                    [NSString stringWithFormat:@".build/%@%d.jpg",kicker?@"ramp":cut?@"cut":wide?@"wide":drop?@"letgo":@"street",i];
                 if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:file atomically:YES])return 1;
             }
         }

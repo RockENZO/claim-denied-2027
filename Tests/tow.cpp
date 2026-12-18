@@ -69,4 +69,44 @@ int main(){
         assert(t.launched&&t.won()==(balance>.5));
         printf("balance %.1f: landing limit %.2f m/s, %s\n",balance,t.landingLimit(),t.won()?"stuck the ramp":"spilled on the ramp");
     }
+    // Rope, skid and landing: the load builds instead of snapping, a late turn throws the rider wide.
+    auto drive=[](Tow &t){
+        for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance())t.jump();
+        return std::clamp(sin(2*Route(t.station).angle)*(t.station<78?.50:-.50)-.37*t.lateral(),-1.,1.);
+    };
+    double swing[2]{},skid[2]{};
+    for(int late=0;late<2;late++){
+        Tow t;t.jump();double last=0,rate=0,top=0,squat=0,limp=0;
+        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+            double steer=drive(t);
+            if(late&&t.station>40&&t.station<62)steer=-.15;
+            t.step(steer);
+            rate=std::max(rate,std::abs(t.tension-last)/dt);last=t.tension;
+            if(t.station<30)top=std::max(top,t.velocity.len());
+            if(t.station>3&&t.tension==0)limp+=dt;
+            squat=std::max(squat,t.compression);
+            if(t.station>40&&t.station<66){swing[late]=std::max(swing[late],-t.lateral());skid[late]=std::max(skid[late],t.slide);}
+            assert(std::abs(t.carve)<=.521);
+        }
+        assert(t.won()&&rate<500&&top<13.5&&squat>.1);
+        if(!late)assert(limp==0);
+        printf("%s turn: swing %.2f m, skid %.2f, rope rate %.0f, pull-away %.1f m/s, landing squat %.0f mm\n",
+            late?"late":"clean",swing[late],skid[late],rate,top,squat*1000);
+    }
+    assert(swing[1]>swing[0]+2&&skid[1]>.9&&skid[0]<.3);
+    // Letting go at speed: the body slides to rest under clothing friction instead of sticking.
+    for(int at:{140,300,500,700}){
+        Tow t;t.jump();V start;double pace=0,worst=0,last=0;
+        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+            if(i==at){t.spill(true);start=t.man.body[0];pace=t.velocity.len();}
+            t.step(t.phase==Tow::Ride?drive(t):0);
+            if(i>at&&(i-at)%30==0){
+                V v;for(int k=0;k<11;k++)v=v+(t.man.body[k]-t.man.prev[k])*(1/dt/11);
+                v.y=0;if(i-at>30)worst=std::max(worst,(last-v.len())/.25);last=v.len();
+            }
+        }
+        double slid=(t.man.body[0]-start).len();
+        printf("released at %.1f m/s: slid %.1f m, hardest quarter second %.1f m/s2, rest %.2f m/s\n",pace,slid,worst,last);
+        assert(slid>10&&slid<22&&worst<16&&last<1.5);
+    }
 }

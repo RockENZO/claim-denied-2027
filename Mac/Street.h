@@ -376,9 +376,12 @@ static void syncTow(){
     }
     for(int i=0;i<3;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
     V wrist=(t.man.body[4]+t.man.body[6])*.5,prev=wrist;
-    aim(handle,wrist-route.right*.255,wrist+route.right*.255);
-    handle.position=xyz(wrist+route.world({0,-.034,-.055}));handle.hidden=t.fall>0||t.phase==Tow::Spill;
-    prev=wrist=wrist+route.world({0,-.034,-.055});
+    // The bar follows the hands, which turn with the shoulders toward the hitch.
+    V across=unit(t.man.body[6]-t.man.body[4]),ahead=unit({across.z,0,-across.x});
+    V hold=ahead*.055+V{0,-.034,0};
+    aim(handle,wrist-across*.255,wrist+across*.255);
+    handle.position=xyz(wrist+hold);handle.hidden=t.fall>0||t.phase==Tow::Spill;
+    prev=wrist=wrist+hold;
     for(int i=0;i<10;i++){
         double u=(i+1)*.1;
         V next=wrist+(t.hitch-wrist)*u;
@@ -395,7 +398,10 @@ static void syncTow(){
     focus.y=.56+subject.y*.25;
     bool pov=helmet&&!replay&&(t.phase==Tow::Ready||t.phase==Tow::Ride);
     if(pov){
-        eye=subject+route.world({0,.465,-.235});
+        // Ride with the head: its offset turns with the spine, so the lens never sees the face from inside.
+        V spine=unit(t.man.body[2]-subject),side=t.man.side;
+        V face=unit({spine.y*side.z-spine.z*side.y,spine.z*side.x-spine.x*side.z,spine.x*side.y-spine.y*side.x});
+        eye=t.man.body[2]-spine*(.15*t.man.stature)+face*(.02*t.man.stature);
         focus=eye-back*5.+V{0,-1.03+std::clamp(t.velocity.y*.13,-.65,.48),0};
     }
     chase.camera.zNear=pov?.205:.5;
@@ -437,7 +443,7 @@ static void drawTow(){
         cut(535,161,210,56,redInk);
         type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;
     }
-    type(@"rope tension",226,617,20);meter(226,652,178,t.tension/38);
+    type(@"rope tension",226,617,20);meter(226,652,178,t.tension/26);
     prompt(@"steer",padUI?@"LS":@"A D",559);
     prompt(@"let go",padUI?@"RB":@"E",601);
     prompt(t.phase==Tow::Ready?@"start":@"jump",padUI?@"A":@"SPACE",643);

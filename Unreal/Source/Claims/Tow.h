@@ -13,6 +13,9 @@ struct Tow {
     bool released=false;
     double station=0,cameraAngle=0,compression=0,springSpeed=0,bank=0;
     bool launched=false;
+    // carve: body lean in radians toward the wheels' side force. slide: 0 gripping, 1 skidding.
+    double carve=0,slide=0;
+    static constexpr double grip=9.5;
     double landing=0;   // hardest touchdown so far, m/s
     double balance=.5;  // performer trait: poor balance cannot stick hard landings
     double landingLimit()const{return 6.4+4*(balance-.5);}
@@ -31,7 +34,7 @@ struct Tow {
         return lane.p+lane.right*car.x-lane.forward*(time*car.speed);
     }
     double deckPitch()const{return Route::ramp(board)>0&&board.y<=Route::height(board)+.002?std::atan(Route::rampSlope):velocity.y*.042;}
-    double deckYaw()const{return -sideways()*.052+fall*1.5;}
+    double deckYaw()const{return -sideways()*.052-carve*.75+fall*1.5;}
     V deckPoint(V local)const{
         double angle=deckYaw();
         V turned={local.x*std::cos(angle)+local.z*std::sin(angle),local.y,local.z*std::cos(angle)-local.x*std::sin(angle)};
@@ -48,12 +51,40 @@ struct Tow {
         for(int i=0;i<11;i++){
             V seat={riding[i].x*size,top+(riding[i].y-top)*size,riding[i].z*size};
             man.body[i]=seat;
-            man.body[i].x+=seat.y*sideways()*.038;
+            if(i==8||i==10)continue;
             double tuck=std::clamp(board.y-Route::height(board),0.,1.);
-            if(i<7)man.body[i].y-=tuck*.19*size+compression;
-            if(i==7||i==9){man.body[i].z-=tuck*.133;man.body[i].y-=tuck*.068;}
-            man.body[i]=board+Route(station).world(man.body[i]);
-            if(i==8||i==10)man.body[i]=deckPoint(seat);
+            // Landings fold the knees and bring the chest forward over them.
+            double squat=tuck*.19*size+compression*size+std::abs(carve)*.16*size;
+            V &q=man.body[i];
+            q.y-=squat;
+            if(i>0&&i<7)q.z-=squat*(q.y-man.body[0].y)*.55;
+            // Sit back against the rope, then roll the whole body over the board's edge.
+            q.z+=(q.y-top)*std::clamp(tension*.012,0.,.2);
+            double c=std::cos(carve),n=std::sin(carve),h=q.y-top;
+            q={q.x*c+h*n,top+h*c-q.x*n,q.z};
+        }
+        // Turn the shoulders and arms part of the way toward the tow hitch.
+        Route here(station);
+        V hip=man.body[0],pull=hitch-board;
+        double aim=std::clamp(std::atan2(dot(pull,here.right)-hip.x,std::max(1.,dot(pull,here.forward)))*.8,-.6,.6);
+        double c=std::cos(aim),n=std::sin(aim);
+        for(int i=1;i<7;i++){
+            V q=man.body[i]-hip;
+            man.body[i]=hip+V{q.x*c-q.z*n,q.y,q.z*c+q.x*n};
+        }
+        man.side=here.world({std::cos(aim*.5),-std::sin(carve),std::sin(aim*.5)});
+        for(int i=0;i<11;i++){
+            if(i==8||i==10)man.body[i]=deckPoint(man.body[i]);
+            else if(i<7)man.body[i]=board+here.world(man.body[i]);
+        }
+        // Knees bend between the hip joint and the sole, forward and slightly outward.
+        for(int k=0;k<2;k++){
+            double sign=k?1:-1;
+            V thigh=man.body[0]+here.world({sign*.1*size,-.09*size,0}),ankle=man.body[8+2*k],leg=ankle-thigh;
+            V along=unit(leg),toward=here.world({sign*.35,0,-1});
+            V bend=unit(toward-along*dot(toward,along));
+            double reach=std::sqrt(std::max(.0004,.395*.395*size*size-dot(leg,leg)*.25));
+            man.body[7+2*k]=(thigh+ankle)*.5+bend*reach;
         }
     }
     void jump(){
@@ -94,9 +125,15 @@ struct Tow {
                     for(int j=0;j<trafficCount;j++)man.solid(i,vehicle(j)+V{0,.72,0},Route(traffic[j].start).angle>1?V{2.05,.72,1}:V{1,.72,2.05},0,Route(traffic[j].start).forward*(-traffic[j].speed));
                     for(double d:planters)for(double side:{-1.,1.})
                         man.solid(i,planterCenter(d,side),{2,.52,2},0,{});
-                    V q=man.body[i];
-                    if(q.y<.20*man.stature)man.prev[i]=q-(q-man.prev[i])*.88;
                 }
+            }
+            // Clothing on asphalt: sliding friction carries the whole body's weight through whatever touches.
+            bool touch[11]{};int contacts=0;
+            for(int i=0;i<11;i++)contacts+=touch[i]=man.body[i].y-Route::height(man.body[i])<.20*man.stature;
+            for(int i=0;i<11;i++)if(touch[i]){
+                V v=man.body[i]-man.prev[i];v.y=0;
+                double speed=v.len(),loss=.7*gravity*dt*dt*11./contacts;
+                if(speed>1e-9)man.prev[i]=man.prev[i]+v*(std::min(speed,loss)/speed);
             }
             man.trackRoll();
             damage=man.impact;
@@ -107,11 +144,22 @@ struct Tow {
         V dir=unit(rope);
         double stretch=rope.len()-slack;
         double damp=dot(tractor.forward*11.5-velocity,dir);
-        tension=stretch>0?std::clamp(19.*stretch+6.*damp,0.,38.):0;
+        // A springy rope near critical damping: it takes up the load instead of catapulting the board.
+        double load=stretch>0?std::clamp(5.*stretch+9.*damp,0.,26.):0;
+        tension+=(load-tension)*std::min(1.,dt*(load>tension?14:30));
+        if(stretch<=0)tension=0;
         // Apply towing in world space. The wheels oppose side slip more than rolling.
         double offset=Route::roadOffset(board);
         double rolling=offset>7.5?.83:offset>5?.25:.16;
-        V force=dir*tension+r.right*(steer*20.-sideways()*3.9)-r.forward*(dot(velocity,r.forward)*rolling);
+        // The wheels hold up to their grip, then skid sideways and scrub speed.
+        bool airborne=board.y>Route::height(board)+.002;
+        double wanted=steer*27.-sideways()*3.9,hold=airborne?.45*grip:steer*sideways()>0?27:grip+std::abs(steer)*13;
+        double edge=std::clamp(wanted,-hold,hold);
+        double skidding=airborne?0:std::clamp(std::abs(sideways())/3.2-.18,0.,1.);
+        slide+=(skidding-slide)*std::min(1.,dt*9);
+        carve+=(std::clamp(std::atan(edge/gravity)*.8,-.52,.52)*(airborne?.4:1)-carve)*std::min(1.,dt*6);
+        rolling+=slide*.22;
+        V force=dir*tension+r.right*edge-r.forward*(dot(velocity,r.forward)*rolling);
         velocity.x+=force.x*dt;
         velocity.z+=force.z*dt;
         velocity.y-=gravity*dt;
@@ -133,15 +181,15 @@ struct Tow {
             velocity.x-=gravity*Route::rampSlope/(1+Route::rampSlope*Route::rampSlope)*dt;
         }
         if(board.y<=ground+.00001){
-            if(velocity.y< -1.5)springSpeed=std::min(4.,-velocity.y*.65);
+            if(velocity.y< -1.5)springSpeed=std::min(4.4,-velocity.y*.72);
             double touchdown=-velocity.y;
             landing=std::max(landing,touchdown);
             board.y=ground;
             velocity.y=ramp>0?velocity.x*Route::rampSlope:0;
             if(touchdown>landingLimit()){deck=board;poseRider();spill(false);return;}
         }
-        springSpeed+=(-165*compression-19*springSpeed)*dt;
-        compression=std::clamp(compression+springSpeed*dt,0.,.18);
+        springSpeed+=(-105*compression-13.5*springSpeed)*dt;
+        compression=std::clamp(compression+springSpeed*dt,0.,.27);
         deck=board;poseRider();
         if(Route::roadOffset(board)>10.7||std::abs(lateral())>10.5||towStation()-station>17){spill(false);return;}
         for(double d:planters)if(std::abs(station-d)<2.3&&std::abs(std::abs(lateral())-7.7)<2.25&&board.y<1.16){
