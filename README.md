@@ -117,10 +117,13 @@ open "Claim Denied 2027 - Rooftop.app"
 
 ### 手柄和新项目验证
 
+`--economy` 用固定测试数据在 `.build/` 生成六张 `economy-*.jpg`，不读写玩家存档。[验收图](Economy.jpg) 包含双车、屋顶和四种抢救结果。结算页红条显示基础片酬或系列比分，绿色数字是本局入账，下方列出实际片酬、受伤补贴和粉丝赞助。街区待领的任务奖金另计。
+
 ```sh
 app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --pad-test
 "$app" --district
+"$app" --economy
 "$app" --arena
 mkdir -p .build/derby
 "$app" --arena video

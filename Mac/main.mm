@@ -698,7 +698,7 @@ int main(int argc,char**argv){@autoreleasepool{
         puts("Native GameController snapshot test passed");
         return 0;
     }
-    if(argc>1&&strcmp(argv[1],"--district")==0){
+    if(argc>1&&(!strcmp(argv[1],"--district")||!strcmp(argv[1],"--economy"))){
         assert(!saveEnabled);
         auto shot=[&](NSString *name){
             [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
@@ -707,6 +707,41 @@ int main(int argc,char**argv){@autoreleasepool{
             NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
             if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
         };
+        if(!strcmp(argv[1],"--economy")){
+            // Deterministic UI fixtures, never touch the player's preferences.
+            life=Career{};life.salt=721;life.cast=7;life.cash=1234567;life.hype=1499;
+            life.completed=(1<<Career::JobCount)-1;
+            wardrobe();[view selectEvent:19];
+            game.phase=match.rival.phase=Game::Result;match.settled=true;
+            match.round=3;match.playerWins=2;match.rivalWins=1;
+            payout(0,0,0);
+            assert(life.ready()&&life.last.clean&&life.last.stipend==6000);
+            shot(@"economy-duel");
+            [view selectEvent:22];matchCars.phase=Bumper::Done;
+            for(int i=1;i<4;i++)matchCars.cars[i].drop=1;
+            life.injury=70;padUI=true;
+            auto balance=life.cash;
+            payout(matchCars.score(),12,2);
+            assert(life.grounded()&&!life.last.clean&&life.cash-balance==life.last.total);
+            assert(life.last.paid+life.last.pain+life.last.stipend==life.last.total);
+            shot(@"economy-grounded");
+            matchCars.cars[0].drop=1;
+            for(int test=0;test<4;test++){
+                life=Career{};life.salt=721;
+                life.cash=test==0||test==2?20000:0;
+                life.home=test==1;
+                life.roofFall(0,0,test==2?99:0);
+                auto saved=record();life=Career{};loadLife(saved);
+                assert(life.coma&&life.forcedRestart==(test>=2));
+                blackout=3;
+                shot(@[@"economy-paid",@"economy-sale",@"economy-failed",@"economy-unpaid"][test]);
+                life.wake();
+                assert(life.cast==(test>=2)&&!life.injury&&!life.home);
+                assert(life.cash==(test==0?5000:test==1?127600:0));
+            }
+            puts("Economy: receipts, sponsor, treatment and four rescue screens passed");
+            return 0;
+        }
         auto virtualPad=[GCController controllerWithExtendedGamepad];
         auto profile=virtualPad.extendedGamepad;[view poll:profile];
         auto tap=[&](GCControllerButtonInput *b){

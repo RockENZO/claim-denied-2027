@@ -87,11 +87,11 @@ static void careerBar(){
     type([NSString stringWithFormat:@"%@    /    %@",wallet(),fans()],51,31,24,paper,0,@"HelveticaNeue-Bold",true,careStart-30-51);
     // The receipt sits right of the result heading, above the settlement table.
     if(life.last.take==life.takes-1){
-        type([NSString stringWithFormat:@"credited   +$%d",life.last.total],1144,104,25,0x9fe3a0,1);
-        type([NSString stringWithFormat:@"$%d x%.1f this take%@    +    pain $%d    +    fans $%d",life.last.fee,life.last.multiplier,life.last.clean?@" x0.5 clean":@"",life.last.pain,life.last.stipend],
+        type([NSString stringWithFormat:@"take ×%.2f%@    /    credited   +$%d",life.last.multiplier,life.last.clean?@"   clean ×0.5":@"",life.last.total],1144,104,25,0x9fe3a0,1,@"HelveticaNeue-Bold",true,560);
+        type([NSString stringWithFormat:@"fee $%d    +    pain $%d    +    fans $%d",life.last.paid,life.last.pain,life.last.stipend],
              1144,138,19,paper,1,@"HelveticaNeue-Bold",true,560);
     }
-    if(life.ready())type([NSString stringWithFormat:@"sponsor   +$%d   /   collect in district",life.ready()],120,651,23,0xffcf5a);
+    if(life.ready())type([NSString stringWithFormat:@"sponsor   +$%d   /   collect in district",life.ready()],120,651,23,0xffcf5a,0,@"HelveticaNeue-Bold",true,424);
     prompt(life.grounded()?@"treatment required":@"district",padUI?@"LB":@"TAB",31,1221);
 }
 static void drawBlackout(){
@@ -103,7 +103,12 @@ static void drawBlackout(){
     type([NSString stringWithFormat:@"%@    /    $%lld left    /    hospital $%d",talent(),life.cash,life.cost()],640,262,30,paper,.5);
     if(life.coma&&!life.forcedRestart){
         type([NSString stringWithFormat:@"Resuscitation $%d. Insurance declined the stunt.",life.cost()],640,342,31,paper,.5);
-        type(life.cash>=life.cost()?@"The bill is deducted when you wake up.":@"Short on cash. The car or villa is sold at 70% to cover it.",640,397,23,paper,.5);
+        // Preview the exact liquidation order without changing the saved career.
+        Career after=life;
+        after.wake();
+        bool carSold=life.car&&!after.car,homeSold=life.home&&!after.home;
+        NSString *sale=carSold&&homeSold?@"Car and villa sold at 70%":carSold?@"Car sold at 70%":homeSold?@"Villa sold at 70%":@"Paid in cash";
+        type([NSString stringWithFormat:@"%@    /    $%lld after treatment",sale,after.cash],640,397,23,paper,.5);
         prompt(@"wake up",padUI?@"A":@"SPACE",510,760);return;
     }
     if(life.coma&&!life.rescueOk){
@@ -113,7 +118,7 @@ static void drawBlackout(){
     }
     if(life.forcedRestart){
         type(@"Hospital bill unpaid. Recasting now.",640,342,31,paper,.5);
-        type(@"Cash, car and property reset. Records stay.",640,397,23,paper,.5);
+        type(@"Cash, car and property reset. Records and 15% of the fans stay.",640,397,23,paper,.5);
         type([@"next hire   " stringByAppendingString:talent(life.cast+1)],640,470,27,0xffcc64,.5);
         type(profile(life.cast+1),640,512,20,paper,.5);
         return;
