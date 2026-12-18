@@ -24,3 +24,6 @@ clang++ -O2 -std=c++17 Tests/face.cpp -o .build/face
 
 clang++ -O2 -std=c++17 Tests/performer.cpp -o .build/performer
 .build/performer
+
+clang++ -O2 -std=c++17 Tests/stature.cpp -o .build/stature
+.build/stature

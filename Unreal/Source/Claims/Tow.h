@@ -42,14 +42,18 @@ struct Tow {
         constexpr V riding[]={{0,.92,.05},{0,1.27,-.13},{0,1.53,-.23},
             {-.23,1.12,-.34},{-.205,1.07,-.60},{.23,1.12,-.34},{.205,1.07,-.60},
             {-.18,.58,-.28},{-.09,.26,-.29},{.18,.58,.05},{.09,.26,.30}};
+        // Scale the stance about the deck surface so the soles stay on the board.
+        constexpr double top=.115;
+        double size=man.stature;
         for(int i=0;i<11;i++){
-            man.body[i]=riding[i];
-            man.body[i].x+=riding[i].y*sideways()*.038;
+            V seat={riding[i].x*size,top+(riding[i].y-top)*size,riding[i].z*size};
+            man.body[i]=seat;
+            man.body[i].x+=seat.y*sideways()*.038;
             double tuck=std::clamp(board.y-Route::height(board),0.,1.);
-            if(i<7)man.body[i].y-=tuck*.19+compression;
+            if(i<7)man.body[i].y-=tuck*.19*size+compression;
             if(i==7||i==9){man.body[i].z-=tuck*.133;man.body[i].y-=tuck*.068;}
             man.body[i]=board+Route(station).world(man.body[i]);
-            if(i==8||i==10)man.body[i]=deckPoint(riding[i]);
+            if(i==8||i==10)man.body[i]=deckPoint(seat);
         }
     }
     void jump(){
@@ -91,7 +95,7 @@ struct Tow {
                     for(double d:planters)for(double side:{-1.,1.})
                         man.solid(i,planterCenter(d,side),{2,.52,2},0,{});
                     V q=man.body[i];
-                    if(q.y<.20)man.prev[i]=q-(q-man.prev[i])*.88;
+                    if(q.y<.20*man.stature)man.prev[i]=q-(q-man.prev[i])*.88;
                 }
             }
             damage=man.impact;

@@ -39,7 +39,7 @@ struct Bumper {
         bailed=true;phase=Exit;rider.phase=Game::Fall;
         auto &c=cars[0];V f=c.nose(),side={-f.z,0,f.x};
         for(int i=0;i<11;i++){
-            V q=pose[i]-pose[0];
+            V q=(pose[i]-pose[0])*rider.stature;
             rider.body[i]=c.p+side*q.x-f*q.z+V{0,1.1+q.y,0};
             rider.prev[i]=rider.body[i]-(c.v+f*(3+q.y*2)+V{0,4,0})*dt;
         }

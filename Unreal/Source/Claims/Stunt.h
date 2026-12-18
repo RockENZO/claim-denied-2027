@@ -55,6 +55,15 @@ struct Game {
     int hits=0, worst=0;
     bool manual=false;
     double heft=1;   // performer mass relative to the 79 kg reference
+    double stature=1;   // performer height relative to 1.78 m; scales limbs and contact radii
+    double gait()const{return stride*stature;}
+    // Push pose for this height. Hands stay on the handle, the body scales around the grip.
+    // Tall people reach down to it, so they stand closer to keep their elbows bent.
+    double standoff(double z)const{return pose[4].z+(z-pose[4].z)*stature-1.1*std::max(0.,stature-1);}
+    V stance(int i)const{
+        if(i==4||i==6)return pose[i];
+        return {pose[i].x*stature,pose[i].y*stature,standoff(pose[i].z)};
+    }
     // Torso pitch in radians (0.59 is the running push). The start crouch,
     // drive lean and braking lean back blend around it; the renderer reads it.
     double lean=.59, crouchAmount=0, drive=0, skid=0;
@@ -83,31 +92,31 @@ struct Game {
         lean=.59+.21*crouchAmount+.09*drive*(1-crouchAmount)-.25*skid;
     }
     void seat(){
-        for(int i=0;i<11;i++)body[i]=cart+pose[i];
+        for(int i=0;i<11;i++)body[i]=cart+stance(i);
         double weight=std::clamp(vel.len()/2.,0.,1.);
-        double cycle=travel/stride;
-        body[0].y-=weight*(.018+.029*std::cos(4*3.14159265*(cycle-.12)));
+        double cycle=travel/gait(),size=stature;
+        body[0].y-=size*weight*(.018+.029*std::cos(4*3.14159265*(cycle-.12)));
         // Hips drop for the start and sit back against a skid.
-        body[0].y-=.1*crouchAmount+.13*skid;
-        body[0].z+=.06*crouchAmount;
-        body[1].y+=(body[0].y-.96)*.65;
+        body[0].y-=size*(.1*crouchAmount+.13*skid);
+        body[0].z+=size*.06*crouchAmount;
+        body[1].y+=(body[0].y-.96*size)*.65;
         // Pitch the neck and head about the hips; hands stay on the handle.
         double tilt=lean-.59;
         for(int i:{1,2}){
-            V o=pose[i]-pose[0];
-            o.y+=i==1?(body[0].y-cart.y-.96)*.65:0;
+            V o=(pose[i]-pose[0])*size;
+            o.y+=i==1?(body[0].y-cart.y-.96*size)*.65:0;
             body[i]=body[0]+rotate(o,-tilt);
         }
         for(int i=0;i<2;i++){
             auto &foot=feet[i];
             double u=std::fmod(cycle+i*.5,1.);
             double sign=i?1:-1;
-            V ankle=cart+pose[8+2*i];
+            V ankle=cart+stance(8+2*i);
             if(weight>.01){
                 V dir=unit(vel);
-                V base=cart+V{sign*.14,.145,1.26};
+                V base=cart+V{sign*.14*size,.145*size,stance(0).z};
                 if(u<.24){
-                    if(!foot.planted)foot.anchor=base+dir*((.12-u)*stride);
+                    if(!foot.planted)foot.anchor=base+dir*((.12-u)*gait());
                     foot.planted=true;
                     ankle=foot.anchor;
                 }else{
@@ -115,31 +124,31 @@ struct Game {
                     double t=(u-.24)/.76;
                     double arc=std::sin(3.14159265*t);
                     double off=-.12+.24*t*t*(3-2*t)-.76*t*(1-t)*(1-2*t);
-                    ankle=base+dir*(stride*off)+V{0,.34*arc*arc*(1.4-.8*t),0};
+                    ankle=base+dir*(gait()*off)+V{0,size*.34*arc*arc*(1.4-.8*t),0};
                 }
-                ankle=(cart+pose[8+2*i])*(1-weight)+ankle*weight;
+                ankle=(cart+stance(8+2*i))*(1-weight)+ankle*weight;
             }else foot.planted=false;
             if(crouchAmount>0){
                 // Staggered start: left foot back, right foot under the hips.
-                V set=cart+pose[8+2*i]+V{0,0,i?-.06:.34};
+                V set=cart+stance(8+2*i)+V{0,0,(i?-.06:.34)*size};
                 ankle=ankle*(1-crouchAmount)+set*crouchAmount;
             }
             if(skid>0){
                 // Heels dig in ahead of the hips and slide with the cart.
-                V plant=cart+V{sign*.17,.13,i?.84:.97};
+                V plant=cart+V{sign*.17*size,.13*size,standoff(i?.84:.97)};
                 ankle=ankle*(1-skid)+plant*skid;
                 if(skid>.5)foot.planted=false;
             }
-            V thigh=body[0]+V{sign*.1,-.09,0};
+            V thigh=body[0]+V{sign*.1*size,-.09*size,0};
             V leg=ankle-thigh;
             V forward={0,0,-1};
             V bend=unit(forward-unit(leg)*dot(forward,unit(leg)));
-            double reach=std::sqrt(std::max(.001,.395*.395-dot(leg,leg)*.25));
+            double reach=std::sqrt(std::max(.001,.395*.395*size*size-dot(leg,leg)*.25));
             body[7+2*i]=(thigh+ankle)*.5+bend*reach;
             body[8+2*i]=ankle;
             // Elbows solve between the neck and the fixed grip with bind lengths.
             V root=body[1],grip=body[4+2*i];
-            double upper=(pose[3+2*i]-pose[1]).len(),lower=(pose[4+2*i]-pose[3+2*i]).len();
+            double upper=size*(pose[3+2*i]-pose[1]).len(),lower=size*(pose[4+2*i]-pose[3+2*i]).len();
             double span=std::clamp((grip-root).len(),.05,upper+lower-1e-4);
             V axis=unit(grip-root),pole=pose[3+2*i]-pose[1];
             double along=(upper*upper-lower*lower+span*span)/(2*span);
@@ -151,7 +160,7 @@ struct Game {
     double gripGap()const{
         double worst=0;
         for(int i=0;i<2;i++){
-            double arm=(pose[3+2*i]-pose[1]).len()+(pose[4+2*i]-pose[3+2*i]).len();
+            double arm=stature*((pose[3+2*i]-pose[1]).len()+(pose[4+2*i]-pose[3+2*i]).len());
             worst=std::max(worst,(body[4+2*i]-body[1]).len()-arm);
         }
         return worst;
@@ -166,12 +175,13 @@ struct Game {
     int score()const{return hits*boxFee+int(impact*impactFee)+(manual&&hits?bailFee:0);}
     void constrain(Joint j,double strength){
         V d=body[j.b]-body[j.a];
-        V adjust=d*((1-(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
+        V adjust=d*((1-stature*(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
         body[j.a]=body[j.a]+adjust; body[j.b]=body[j.b]-adjust;
     }
     // Minimum endpoint separation limits folding at the elbow, knee and neck.
     // Move both Verlet samples so depenetration does not create launch speed.
     void separate(int a,int b,double minimum){
+        minimum*=stature;
         V axis=body[b]-body[a];
         double d=axis.len();
         if(d>=minimum)return;
@@ -198,7 +208,7 @@ struct Game {
         for(int i:{4,6,8,10}){
             double t=std::clamp(dot(body[i]-body[0],axis)/std::max(1e-8,dot(axis,axis)),0.,1.);
             V d=body[i]-(body[0]+axis*t);
-            double radius=i<7?.176:.205;
+            double radius=stature*(i<7?.176:.205);
             if(d.len()>=radius)continue;
             V n=d.len()<1e-7?unit(pose[i]-pose[0]):unit(d);
             V offset=n*((radius-d.len())*.52);
@@ -216,7 +226,7 @@ struct Game {
             for(auto j:braces)constrain(j,.2);
             jointLimits();torsoContacts();
             for(int i=0;i<11;i++){
-                V &p=body[i];double floor=i==2?.21:i<2?.16:.105;
+                V &p=body[i];double floor=stature*(i==2?.21:i<2?.16:.105);
                 if(std::max(std::abs(p.x),std::abs(p.z))>edge||p.y>=floor||p.y<-.25)continue;
                 V v=(p-prev[i])*(1./dt);
                 if(-v.y>impact){impact=-v.y;worst=i;}
@@ -233,7 +243,7 @@ struct Game {
     // Corrections move the previous position too, avoiding spurious launch energy.
     void solid(int i,V origin,V half,double angle,V surfaceVelocity){
         V local=rotate(body[i]-origin,-angle);
-        double r=i==2?.17:(i<2?.14:.075);
+        double r=stature*(i==2?.17:(i<2?.14:.075));
         V depth={half.x+r-std::abs(local.x),half.y+r-std::abs(local.y),half.z+r-std::abs(local.z)};
         double d=std::min({depth.x,depth.y,depth.z});
         if(d<=0)return;
@@ -282,7 +292,7 @@ struct Game {
                 // Sphere against box. A hit earns points once but remains solid.
                 V d=body[i]-c.p;
                 V delta=d-V{std::clamp(d.x,-.5,.5),std::clamp(d.y,-.5,.5),std::clamp(d.z,-.5,.5)};
-                double radius=i==2?.19:(i<2?.18:.105);
+                double radius=stature*(i==2?.19:(i<2?.18:.105));
                 if(dot(delta,delta)>=radius*radius)continue;
                 V n=unit(delta);
                 if(delta.len()<1e-6)n=unit(d);
@@ -309,7 +319,7 @@ struct Game {
                 solid(i,basket,{.34,.22,.51},pitch,vel);
                 solid(i,{0,.21,-26},{8,.21,.20},0,{});
                 auto& p=body[i];
-                double floor=i==2?.21:.115;
+                double floor=stature*(i==2?.21:.115);
                 if(p.y<floor){
                     V v=p-prev[i];
                     if(-v.y/dt>impact){impact=-v.y/dt;worst=i;}

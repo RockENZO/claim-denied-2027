@@ -113,6 +113,8 @@ static void syncTown(){
             walker.body[7+2*s]={sign*.12,.51,.14*step-.09};
             walker.body[8+2*s]={sign*.13,.15+.12*std::max(0.,sign*cos(d.travel*2.75)),.32*step};
         }
+        walker.stature=life.performer().stature();
+        for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
         resident.position=xyz(p);resident.eulerAngles=xyz({0,d.heading,0});
         footShadow.position=xyz(p+V{0,.023,0});

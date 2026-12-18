@@ -16,6 +16,8 @@ struct Canyon {
     int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0, targets=0;
     double stamp[6]={-9,-9,-9,-9,-9,-9};
     Game man;
+    double balance=.5;   // performer trait: steady people steer their tumble better
+    double control()const{return .75+.5*balance;}
     static constexpr double splits[]={22,60,101};
     static constexpr int parcelCount=15;
     int gateMask=0,gates=0, parcels=0, lastExtra=0;
@@ -49,11 +51,14 @@ struct Canyon {
     }
     static V center(Boulder b){return {b.x,ground(b.x,-b.d)+.08,-b.d};}
     static V ring(int i){return {i==0?-1.:i==1?1.3:0.,i==0?4.7:i==1?6.:3.8,-7.-i*7.};}
-    explicit Canyon(bool launch=false):sling(launch){
-        for(int i=0;i<11;i++)man.body[i]=pose[i]+V{0,.32,-1.26};
+    // Standing start: feet under the hips, everything scaled to the performer's height.
+    V start(int i)const{return (pose[i]-V{0,0,1.26})*man.stature+V{0,.32,0};}
+    explicit Canyon(bool launch=false,double stature=1):sling(launch){
+        man.stature=stature;
+        for(int i=0;i<11;i++)man.body[i]=start(i);
         if(!sling)for(int i:{8,10}){
             V &ankle=man.body[i];
-            double dy=ground(ankle.x,ankle.z)+.15-ankle.y;
+            double dy=ground(ankle.x,ankle.z)+.15*stature-ankle.y;
             ankle.y+=dy;
             man.body[i-1].y+=dy*.5;
         }
@@ -99,7 +104,7 @@ struct Canyon {
                     V d=p-box.p;
                     auto gap=[](double x){return x-std::clamp(x,-.5,.5);};
                     V normal={gap(d.x),gap(d.y),gap(d.z)};
-                    double radius=j==2?.22:j<2?.18:.105;
+                    double radius=man.stature*(j==2?.22:j<2?.18:.105);
                     if(normal.len()>radius)continue;
                     normal=unit(normal);
                     double closing=-dot(v,normal);
@@ -132,7 +137,7 @@ struct Canyon {
                 // Pull the sling and hips back together while leaving the release angle controllable.
                 for(int i=0;i<11;i++){
                     double bend=i>=7?.06:.18;
-                    man.body[i]=pose[i]+V{0,.32-bend*power,-1.26+power*1.15};
+                    man.body[i]=start(i)+V{0,-bend*power,power*1.15};
                 }
             }
             return;
@@ -144,7 +149,7 @@ struct Canyon {
             V v=(p[i]-old[i])*(sling?.9998:.9984);
             old[i]=p[i];
             // Bias the shoulders more than the feet so tilt also rolls the body.
-            double lateral=steer*(sling?5.5:6.)*(i==2?1.9:i>=7?.6:1);
+            double lateral=steer*control()*(sling?5.5:6.)*(i==2?1.9:i>=7?.6:1);
             if(std::abs(p[i].x)>5.6)lateral-=std::copysign(14.*(std::abs(p[i].x)-5.6),p[i].x);
             p[i]=p[i]+v+V{lateral,-gravity,0}*(dt*dt);
         }
@@ -157,7 +162,7 @@ struct Canyon {
             if(pass==0)man.torsoContacts();
             for(int i=0;i<11;i++){
                 V &q=p[i];
-                double r=i==2?.22:i<2?.18:.105;
+                double r=man.stature*(i==2?.22:i<2?.18:.105);
                 auto contact=[&](V n,double depth,double bounce){
                     if(depth<=0)return;
                     V v=q-old[i];

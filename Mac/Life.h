@@ -1,5 +1,6 @@
 #include "../Unreal/Source/Claims/Career.h"
 #include "../Unreal/Source/Claims/Tow.h"
+#include "../Unreal/Source/Claims/Bumper.h"
 static Career life;
 static District district;
 static bool jobs=false;
@@ -17,7 +18,10 @@ static NSString *profile(int cast=-1){
     return [NSString stringWithFormat:@"age %d   /   %.0f cm   %.0f kg   /   grit %d   balance %d   nerve %d   healing %d",
         p.age,p.height*100,p.mass,P::rating(p.toughness),P::rating(p.balance),P::rating(p.nerve),P::rating(p.recovery/1.3)];
 }
-static Tow freshTow(){Tow t;t.balance=life.performer().balance;return t;}
+// Every take starts with the current performer's height and balance.
+static Tow freshTow(){auto p=life.performer();Tow t;t.balance=p.balance;t.man.stature=p.stature();t.poseRider();return t;}
+static Canyon freshHill(bool sling){auto p=life.performer();Canyon h(sling,p.stature());h.balance=p.balance;return h;}
+static Bumper freshCars(){Bumper b;b.rider.stature=life.performer().stature();return b;}
 static NSString *wallet(){
     return [NSString stringWithFormat:@"%@    $%lld    /    injury %d%%",talent(),life.cash,life.injury];
 }
@@ -39,7 +43,7 @@ static void saveLife(){
 static void wardrobe(){
     auto p=life.performer();
     look=p.base;bulk=float(p.girth);jitters=float(p.stressScale());
-    match.heft=p.heft();
+    match.heft=p.heft();match.stature=p.stature();
     static NSArray *tints=@[@"1,1,1",@"1.9,.55,.19",@".18,1.4,.68",@".32,.55,2.1"];
     static NSImage *original=fabric.diffuse.contents;
     static uint32_t dressed=0;

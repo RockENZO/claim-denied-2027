@@ -204,7 +204,7 @@ static void panel(double x,double y,double w,double h,int c){
     outdoors=key==20||key==21;
     selection=nextCover;
     if(bumper){
-        matchCars=Bumper{};
+        matchCars=freshCars();
         if(!arena)makeArena();else for(int i=0;i<4;i++)seatDriver(i);
         self.scene=arena;self.pointOfView=boom;syncArena();
     }else if(street){
@@ -215,7 +215,7 @@ static void panel(double x,double y,double w,double h,int c){
     }else if(outdoors){
         bool flat=key==21;
         if(!valley||hill.sling!=flat)makeValley(flat);
-        hill=Canyon(flat);self.scene=valley;self.pointOfView=lens;
+        hill=freshHill(flat);self.scene=valley;self.pointOfView=lens;
         hillHigh=(int)[NSUserDefaults.standardUserDefaults integerForKey:flat?@"airBest":@"hillBest"];
         syncHill();
     }else{
@@ -286,7 +286,7 @@ static void panel(double x,double y,double w,double h,int c){
     }
     if(outdoors){
         if(k==15||(k==49&&hill.state==Canyon::Done&&!replay)){
-            replay=false;hill=Canyon(hill.sling);hillTape.clear();syncHill();return;
+            replay=false;hill=freshHill(hill.sling);hillTape.clear();syncHill();return;
         }
         if(k==35&&hill.state==Canyon::Done&&!hillTape.empty()){
             replay=!replay;cursor=0;syncHill();
@@ -316,7 +316,7 @@ static void panel(double x,double y,double w,double h,int c){
 -(void)poll:(GCExtendedGamepad*)profile{
     Pad next=Pad::read(profile),old=pad;
     if(connected!=profile){
-        if(connected&&outdoors&&hill.state==Canyon::Charging){hill=Canyon(true);syncHill();}
+        if(connected&&outdoors&&hill.state==Canyon::Charging){hill=freshHill(true);syncHill();}
         connected=profile;padUI=profile!=nil;self.hud.needsDisplay=YES;
         pad=next;return;
     }
@@ -470,7 +470,7 @@ static void panel(double x,double y,double w,double h,int c){
 @end
 @implementation Delegate
 -(BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication*)a{return YES;}
--(void)applicationDidResignActive:(NSNotification*)note{std::fill_n(keys,128,false);pad={};connected=nil;if(outdoors&&hill.state==Canyon::Charging)hill=Canyon(true);}
+-(void)applicationDidResignActive:(NSNotification*)note{std::fill_n(keys,128,false);pad={};connected=nil;if(outdoors&&hill.state==Canyon::Charging)hill=freshHill(true);}
 @end
 int main(int argc,char**argv){@autoreleasepool{
     auto app=[NSApplication sharedApplication];[app setActivationPolicy:NSApplicationActivationPolicyRegular];
@@ -547,7 +547,7 @@ int main(int argc,char**argv){@autoreleasepool{
         for(int who=0;who<4;who++){
             life.cast=who;wardrobe();
             auto subject=node(stage,nil,{},0);
-            Game pose;animateRunner(pose,subject,fabric);
+            Game pose;pose.stature=life.performer().stature();pose.seat();animateRunner(pose,subject,fabric);
             for(int view=0;view<2;view++){
                 F3 target=simd_make_float3(point(pose.body[0]))+F3{0,.06f,0};
                 lens.simdPosition=target+(view?F3{3.9f,.35f,0}:F3{0,.35f,-3.9f});
@@ -576,9 +576,10 @@ int main(int argc,char**argv){@autoreleasepool{
         for(int k=0;k<across*rows;k++){
             life.cast=first+k;wardrobe();
             auto subject=node(stage,nil,{},0);
-            Game pose;animateRunner(pose,subject,fabric);
-            F3 target=simd_make_float3(point(pose.body[0]))+F3{0,.06f,0};
-            lens.simdPosition=target+F3{0,.35f,-3.9f};
+            Game pose;pose.stature=life.performer().stature();pose.seat();animateRunner(pose,subject,fabric);
+            // One fixed camera for everyone, so differences in height are real.
+            F3 target={0,1.0f,1.2f};
+            lens.simdPosition=target+F3{0,.2f,-5.1f};
             [lens lookAt:xyz({target.x,target.y,target.z})];
             auto shot=[r snapshotAtTime:0 withSize:CGSizeMake(w,h) antialiasingMode:SCNAntialiasingModeMultisampling4X];
             double x=(k%across)*w,y=(rows-1-k/across)*(h+label);

@@ -89,6 +89,7 @@ struct Performer {
     // Gameplay hooks, all neutral (1.0) for the reference performer.
     double damageScale()const{return 1.25-.5*toughness;}
     double heft()const{return mass/79.;}
+    double stature()const{return height/1.78;}
     double stressScale()const{return 1.25-.5*nerve;}
     // Rough 1..10 ratings for the HUD.
     static int rating(double x){return std::clamp(int(std::lround(x*10)),1,10);}

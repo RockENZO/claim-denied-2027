@@ -8,10 +8,10 @@ struct Duel {
     int round=1, playerWins=0, rivalWins=0, ticks=0;
     bool enabled=false, settled=false;
     Game rival;
-    double heft=1;   // the player's performer mass relative to 79 kg
+    double heft=1,stature=1;   // the player's mass relative to 79 kg and height relative to 1.78 m
     void setup(Game& player){
         ticks=0;settled=false;
-        player=Game(enabled?-3.25:0);player.heft=heft;player.crouch();
+        player=Game(enabled?-3.25:0);player.heft=heft;player.stature=stature;player.crouch();
         rival=Game(3.25);rival.crouch();
     }
     void reset(Game& player,bool versus){

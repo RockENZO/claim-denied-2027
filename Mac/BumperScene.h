@@ -14,6 +14,11 @@ static void seatDriver(int i){
         p[3+s*2]={x*.26,.88,-.09};p[4+s*2]={x*.18,.91,-.34};
         p[7+s*2]={x*.17,.63,-.22};p[8+s*2]={x*.16,.28,-.46};
     }
+    if(!i){
+        // Torso and bent joints scale from the seat; hands stay on the wheel and feet on the pedals.
+        seated.stature=derby().rider.stature;
+        for(int k:{1,2,3,5,7,9})p[k]=p[0]+(p[k]-p[0])*seated.stature;
+    }
     seated.time=derby().time;
     float hit=i?0:std::clamp(1.-(derby().time-derby().last)*2.8,0.,1.);
     animateRunner(seated,drivers[i],i?rivalFabric:fabric,nullptr,hit,(look+i)%4);
