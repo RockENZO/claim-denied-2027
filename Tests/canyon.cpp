@@ -6,11 +6,19 @@ int main(){
     Canyon score;
     score.award(2,4);
     score.time=.16;score.award(2,6);
-    assert(score.hits==1);
+    assert(score.hits==1&&score.peak==4&&score.previousPart==-1);
     score.time=.25;score.award(3,3);
     assert(score.streak==2&&score.bonus>0);
+    assert(score.hitPart==3&&score.previousPart==2&&score.peakPart==2);
+    Canyon replayFrame=score;
     score.time=2.1;score.award(4,3);
     assert(score.streak==1&&score.best==2);
+    assert(score.hitPart==4&&score.previousPart==-1&&score.peakPart==2);
+    assert(replayFrame.hitPart==3&&replayFrame.previousPart==2);
+    for(int i=0;i<11;i++){
+        score.time+=.6;score.award(i,8+i);
+        assert(score.hitPart==i&&score.peakPart==i);
+    }
     int finishes=0,perfect=0,miss=0;
     for(int i=-8;i<=8;i++){
         Canyon h;

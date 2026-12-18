@@ -16,6 +16,8 @@ struct Canyon {
     int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0, targets=0;
     double stamp[6]={-9,-9,-9,-9,-9,-9};
     Game man;
+    // Keep the precise joints in replay snapshots, separate from six scoring zones.
+    int hitPart=-1, previousPart=-1, peakPart=-1;
     V hitLocation{};
     static double ground(double x,double z,bool flat=false){
         if(flat)return -.012*x*x+.11*std::sin(z*.24);
@@ -55,6 +57,9 @@ struct Canyon {
         int id=part<=2?part:part<=4?3:part<=6?4:5;
         if(speed<1.38||time-last<.14||time-stamp[id]<.51)return;
         streak=time-last<1.7?streak+1:1;
+        previousPart=streak>1?hitPart:-1;
+        hitPart=part;
+        if(speed>peak)peakPart=part;
         hitLocation=man.body[part];
         last=stamp[id]=time;zone=id;
         best=std::max(best,streak);hits++;

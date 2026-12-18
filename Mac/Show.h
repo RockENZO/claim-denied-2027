@@ -1,48 +1,26 @@
-static void radiograph(int id,double x=1070,double y=483,double scale=1,double angle=0){
-    // Stylized diagnostic film. The brightest bone indicates the scoring region.
-    [NSGraphicsContext saveGraphicsState];
-    NSAffineTransform *tr=[NSAffineTransform transform];[tr translateXBy:x yBy:y];[tr rotateByDegrees:angle];[tr scaleBy:scale];[tr concat];
-    panel(0,0,159,179,0xbac7cf);panel(2,2,155,175,0x101c28);
-    auto stroke=[](double x,double y,double u,double v,bool hot,double width){
-        auto p=[NSBezierPath bezierPath];p.lineCapStyle=NSLineCapStyleRound;
-        [p moveToPoint:NSMakePoint(x,y)];[p lineToPoint:NSMakePoint(u,v)];
-        for(double w:{width+6,width,1.5}){
-            [[rgb(hot?0xff5260:0xd6efff) colorWithAlphaComponent:w>width?.12:w==width?.7:.9]setStroke];
-            p.lineWidth=w;[p stroke];
-        }
-    };
-    auto ellipse=[](double x,double y,double w,double h,bool hot){
-        auto p=[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x,y,w,h)];
-        [[rgb(hot?0xff5260:0xcae3ee) colorWithAlphaComponent:.86]setStroke];p.lineWidth=hot?3:1.6;[p stroke];
-    };
-    auto bonesOnFilm=[&](){
-    ellipse(67,10,24,26,id==2);stroke(74,36,84,36,id==2,5);
-    ellipse(72,22,4,4,false);ellipse(82,22,4,4,false);
-    stroke(79,40,79,93,id==1,4);
-    for(int i=0;i<6;i++)ellipse(60+i,46+i*5,38-2*i,14,id==1);
-    for(int s:{-1,1}){
-        bool hit=id==(s==1?3:4);
-        stroke(79,44,79+s*24,49,hit,4);
-        stroke(79+s*25,51,79+s*31,76,hit,5);
-        stroke(79+s*32,79,79+s*41,99,hit,4);
-        stroke(79,99,79+s*13,91,id==0,7);
-        stroke(79+s*11,100,79+s*15,130,id==5,6);
-        stroke(79+s*15,134,79+s*18,160,id==5,4);
-        stroke(79+s*18,161,79+s*26,165,id==5,3);
+// Atlas rows are ordered from the top. AppKit source rectangles start at the bottom.
+static NSString *partName(int part){
+    static NSArray *names=@[@"pelvis",@"ribs",@"skull",@"left elbow",@"left wrist",@"right elbow",
+                            @"right wrist",@"left knee",@"left ankle",@"right knee",@"right ankle"];
+    return names[part];
+}
+static void film(int part,double x,double y,double side,double angle,double alpha){
+    if(part<0)return;
+    static NSImage *atlas=[[NSImage alloc]initWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"Films" withExtension:@"png"]];
+    constexpr int tiles[]={0,1,2,3,4,3,4,6,7,6,7};
+    int tile=tiles[part];
+    double w=atlas.size.width/3,h=atlas.size.height/3;
+    NSRect crop=NSInsetRect(NSMakeRect(tile%3*w,(2-tile/3)*h,w,h),4,4);
+    rotatePrint(x+side*.5,y+side*.5,angle);
+    double r=side*.5;
+    auto border=[NSBezierPath bezierPathWithRect:NSMakeRect(-r+1,-r+1,side-2,side-2)];
+    [[rgb(blackInk) colorWithAlphaComponent:.38*alpha]setStroke];border.lineWidth=4;[border stroke];
+    [[rgb(paper) colorWithAlphaComponent:alpha]setStroke];border.lineWidth=2;[border stroke];
+    if(part==5||part==6||part==9||part==10){
+        auto mirror=[NSAffineTransform transform];[mirror scaleXBy:-1 yBy:1];[mirror concat];
     }
-    };
-    bonesOnFilm();
-    for(int y=3;y<175;y+=4)overlay(2,y,155,1,0xbed4e6,.09);
-    if(id>=0&&id<6){
-        constexpr double centers[][2]={{79,94},{79,62},{79,23},{110,75},{48,75},{94,132}};
-        rotatePrint(32,-66,-7);
-        panel(0,0,109,85,paper);panel(2,2,105,81,0x152330);
-        [NSBezierPath clipRect:NSMakeRect(2,2,105,81)];
-        auto zoom=[NSAffineTransform transform];[zoom translateXBy:54 yBy:42];
-        [zoom scaleBy:2.35];[zoom translateXBy:-centers[id][0] yBy:-centers[id][1]];[zoom concat];
-        bonesOnFilm();
-        [NSGraphicsContext restoreGraphicsState];
-    }
+    [atlas drawInRect:NSMakeRect(-r+2,-r+2,side-4,side-4) fromRect:crop
+             operation:NSCompositingOperationSourceOver fraction:alpha respectFlipped:YES hints:nil];
     [NSGraphicsContext restoreGraphicsState];
 }
 static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
@@ -99,7 +77,10 @@ static void drawHill(){
               @[h.sling?@"ring bonus":@"finish bonus",cash(h.style)]],
             cash(h.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
         type([NSString stringWithFormat:@"best    $%d",hillHigh],1144,183,23,paper,1);
-        radiograph(h.zone,154,310,1.16,-5);
+        if(h.peakPart>=0){
+            film(h.peakPart,153,237,225,-3,1);
+            type([NSString stringWithFormat:@"%@    %.1f m/s",partName(h.peakPart),h.peak],265,480,23,white,.5);
+        }
         type([NSString stringWithFormat:@"peak combo    %d×",h.best],167,531,24);
         return;
     }
@@ -122,17 +103,14 @@ static void drawHill(){
         type(@"abrasion bonus",47,607,24);
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
-        if(h.zone>=0&&age<1.7){
-            NSArray *parts=@[@"pelvis",@"ribs",@"skull",@"left arm",@"right arm",@"legs"];
+        if(h.hitPart>=0&&age<1.7){
             double pop=std::max(0.,1.-age*5);
-            radiograph(h.zone,1058,477-20*pop,1.08+pop*.10,3-9*pop);
+            film(h.previousPart,1028,440,172,-2,.68);
+            film(h.hitPart,1065,501-16*pop,174+pop*9,1-5*pop,.90);
             type([NSString stringWithFormat:@"%d×",h.streak],1019,596,52+pop*14,white,1);
-            type(parts[h.zone],1019,548,28,white,1);
-            int prior=-1;
-            for(int i=0;i<6;i++)if(i!=h.zone&&h.time-h.stamp[i]<1.7&&(prior<0||h.stamp[i]>h.stamp[prior]))prior=i;
-            if(prior>=0){
-                type([NSString stringWithFormat:@"also hit   /   %@",parts[prior]],1019,516,21,white,1);
-            }
+            type(partName(h.hitPart),1006,548,28,white,1);
+            if(h.previousPart>=0)
+                type([NSString stringWithFormat:@"also hit   /   %@",partName(h.previousPart)],1006,516,21,white,1);
             int bonus=std::min(h.streak-1,20)*95;
             if(bonus>0)type([NSString stringWithFormat:@"+$%d combo",bonus],1019,480,24,0xffdd94,1);
         }else if(h.sling)prompt(@"steer",padUI?@"LS":@"A D",640);
