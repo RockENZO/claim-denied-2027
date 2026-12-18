@@ -57,4 +57,16 @@ int main(){
         if(route==NoSteer)assert(t.distance()>70&&t.distance()<85);
         if(route==HardRight||route==HardLeft)assert(t.distance()>19&&t.distance()<21);
     }
+    // Balance: the kicker lands at about 5.7 m/s. A steady performer sticks it, a shaky one spills.
+    for(double balance:{.1,.9}){
+        Tow t;t.balance=balance;t.jump();
+        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+            for(double d:hurdles)if(d!=hurdles[1]&&d-t.distance()<=5.2&&d>t.distance())t.jump();
+            double curve=sin(2*Route(t.station).angle)*(t.station<78?.50:-.50);
+            if(t.station>60&&t.station<87)curve+=.51;
+            t.step(std::clamp(curve-.37*t.lateral(),-1.,1.));
+        }
+        assert(t.launched&&t.won()==(balance>.5));
+        printf("balance %.1f: landing limit %.2f m/s, %s\n",balance,t.landingLimit(),t.won()?"stuck the ramp":"spilled on the ramp");
+    }
 }

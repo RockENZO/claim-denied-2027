@@ -2,6 +2,7 @@
 static bool street=false,helmet=false;
 static Tow tow;
 static std::vector<Tow> streetTape;
+static Tow freshTow();
 static int streetBest;
 static SCNScene *avenue;
 static SCNNode *onlookers[5];

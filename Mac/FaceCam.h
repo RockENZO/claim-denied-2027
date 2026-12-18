@@ -124,8 +124,9 @@ static bool prepare(){
     return true;
 }
 static void dress(){
-    if(cast==look)return;
-    cast=look;skin=[independent(look)?ownBody[look].material:fabric copy];
+    static SCNMaterial *dressed;
+    if(cast==look&&dressed==ownDress&&(ownDress||independent(look)||skin.diffuse.contents==fabric.diffuse.contents))return;
+    cast=look;dressed=ownDress;skin=independent(look)?(ownDress?:ownBody[look].material):[fabric copy];
     // costume() places head props from rig[17]; author them once in bind space.
     auto orientation=rig[17].simdOrientation;auto position=rig[17].simdPosition;
     rig[17].simdOrientation=simd_quaternion(0.f,F3{0,1,0});
@@ -152,7 +153,7 @@ static void pose(){
     auto dst=(simd_float4*)out.mutableBytes;
     for(int i=0;i<keptCount;i++){
         const float *v=src+13*c.kept[i];
-        F3 p=perform(F3{v[0],v[1],v[2]},f,map),n={v[3],v[4],v[5]};
+        F3 n={v[3],v[4],v[5]},p=perform(build(v,bulk),f,map);
         // Chest and shoulders rise slightly with each breath.
         float chest=1-c.neck[i];
         p.y+=chest*.0032f*breath;p.z+=chest*std::max(0.f,v[2])*.012f*breath;

@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include "Performer.h"
 
 namespace Roof {
 struct Career {
@@ -23,6 +24,8 @@ struct Career {
     static constexpr int critical=80;
     int64_t cash=0;
     int injury=0,lease=0,cast=0,takes=0,rescues=0;
+    uint32_t salt=0;   // per-save seed for generated performers; 0 for old saves
+    Claims::Performer performer()const{return Claims::Performer::make(cast,salt);}
     double hype=0;
     // What the last settlement actually credited, for the receipt.
     struct Receipt{int fee=0,paid=0,pain=0,stipend=0,total=0,take=-1;double multiplier=1;bool clean=false;} last;
@@ -46,7 +49,8 @@ struct Career {
         int64_t bill=std::max<int64_t>(15000,worth()*12/100);
         return int(bill*std::min(3.,std::pow(1.5,rescues)));
     }
-    int cost()const{return coma?rescue():treatment(injury);}
+    // Generated hires carry a care multiplier on ordinary treatment.
+    int cost()const{return coma?rescue():int(std::lround(treatment(injury)*performer().care));}
     bool bankrupt()const{return coma?!rescueOk||funds()<cost():cash<cost();}
     bool unconscious()const{return coma||cash<cost();}
     bool grounded()const{return injury>=critical;}
@@ -64,14 +68,15 @@ struct Career {
         if(p==Villa){home=true;lease=0;}
         return true;
     }
-    static int damage(double speed,int contacts){
+    static int damage(double speed,int contacts,double scale=1){
         if(speed<=0&&contacts<=0)return 0;
-        return std::clamp(int(std::round(std::max(0.,speed)*1.4+3*std::sqrt(std::max(0,contacts)))),1,75);
+        return std::clamp(int(std::round((std::max(0.,speed)*1.4+3*std::sqrt(std::max(0,contacts)))*scale)),1,75);
     }
     int settle(int payout,double speed,int contacts,int job=-1){
         if(unconscious()||grounded())return 0;
-        int hurt=damage(speed,contacts);
-        int recovery=home?12:lease?6:0;
+        auto who=performer();
+        int hurt=damage(speed,contacts,who.damageScale());
+        int recovery=int(std::lround((home?12:lease?6:0)*who.recovery));
         injury=std::clamp(injury+hurt-recovery,0,100);
         if(lease)--lease;
         double m=multiplier(hype);
@@ -104,10 +109,10 @@ struct Career {
             if(cash<bill&&home){home=false;lease=0;cash+=prices[Villa]*7/10;}
             cash-=bill;injury=0;coma=false;++rescues;return;
         }
-        int next=cast+1;
+        int next=cast+1;uint32_t seed=salt;
         double legacy=hype*.15;
         *this=Career{};
-        cast=next;hype=legacy;
+        cast=next;salt=seed;hype=legacy;
     }
 };
 struct District {

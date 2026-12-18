@@ -13,6 +13,9 @@ struct Tow {
     bool released=false;
     double station=0,cameraAngle=0,compression=0,springSpeed=0,bank=0;
     bool launched=false;
+    double landing=0;   // hardest touchdown so far, m/s
+    double balance=.5;  // performer trait: poor balance cannot stick hard landings
+    double landingLimit()const{return 6.4+4*(balance-.5);}
     double towStation()const{return 8+11.5*time;}
     double lateral()const{Route r(station);return dot(board-r.p,r.right);}
     double sideways()const{return dot(velocity,Route(station).right);}
@@ -126,8 +129,11 @@ struct Tow {
         }
         if(board.y<=ground+.00001){
             if(velocity.y< -1.5)springSpeed=std::min(4.,-velocity.y*.65);
+            double touchdown=-velocity.y;
+            landing=std::max(landing,touchdown);
             board.y=ground;
             velocity.y=ramp>0?velocity.x*Route::rampSlope:0;
+            if(touchdown>landingLimit()){deck=board;poseRider();spill(false);return;}
         }
         springSpeed+=(-165*compression-19*springSpeed)*dt;
         compression=std::clamp(compression+springSpeed*dt,0.,.18);
