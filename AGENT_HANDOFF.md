@@ -3,7 +3,8 @@
 ## 接手位置
 
 - 最新实现提交 `ab07e1d`（Claude，BODY-02）：Kit（Hiker）、Sam（Boxer）、Vic（Fisherman）都是独立的 Grab3D CC0 扫描，Max 保留原 Runner 扫描。眼线标定是用撞击闭眼帧扫描确定的。交接提交本身的哈希用 `git log -1` 查询。
-- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（CART-01）。BODY-03 记录了配件穿插和体型物理差异。
+- 经济重平衡 ECON-01 已实现（`1ba6e4e`，PR 分支 claude/project-thread-0p0vtb），Mac 端构建和应用测试未跑，记为 ECON-02，合并后优先验收。
+- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（ECON-02 合并后可先做，否则 CART-01）。BODY-03 记录了配件穿插和体型物理差异。
 - 风险：背包、雨衣下摆、拳击短裤与推车、座椅、滑板的穿插没有逐帧检查。三套扫描的物理参数（质量、身高）仍然相同。实机 60 FPS 和实体 Xbox 手柄仍未验收。
 
 ## 双方共用的流程
