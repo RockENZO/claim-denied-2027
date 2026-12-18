@@ -1,8 +1,8 @@
 #pragma once
-// Glass, water and a car horn, synthesised so no audio asset is needed.
+// Glass, water, a car horn and sheet metal, synthesised so no audio asset is needed.
 static NSSound *yardSound(int kind){
-    static NSSound *bank[3];if(bank[kind])return bank[kind];
-    constexpr int rate=22050;static constexpr double lengths[]={.9,1.1,.75};int count=int(rate*lengths[kind]);
+    static NSSound *bank[4];if(bank[kind])return bank[kind];
+    constexpr int rate=22050;static constexpr double lengths[]={.9,1.1,.75,.7};int count=int(rate*lengths[kind]);
     std::vector<int16_t> pcm(count);unsigned seed=97;auto noise=[&]{seed=seed*1664525+1013904223;return double(seed>>8)/8388608.-1;};
     double low=0,band=0;
     for(int i=0;i<count;i++){
@@ -16,6 +16,11 @@ static NSSound *yardSound(int kind){
             double cut=.04+.30*exp(-t*5);low+=cut*(noise()-low);band+=.02*(low-band);
             v=(low-band)*(1.6*exp(-t*3.4)+exp(-t*24));
             for(int k=0;k<5;k++){double u=t-.28-.11*k;if(u>0)v+=.12*sin(6.2832*(260+60*k+500*u)*u)*exp(-u*22);}
+        }else if(kind==3){
+            // Weight into a door: a low thump, the panel booming, trim rattling after it.
+            low+=.12*(noise()-low);v=1.1*sin(6.2832*(62+70*exp(-t*30))*t)*exp(-t*13)+low*2.2*exp(-t*20);
+            for(double f:{143.,227.,391.,618.})v+=.14*sin(6.2832*f*t+f)*exp(-t*(7+f*.02));
+            for(int k=0;k<6;k++){double u=t-.09-.05*k-.01*(k*k%3);if(u>0)v+=.07*noise()*exp(-u*90);}
         }else{
             // Two reeds a third apart.
             double env=std::min(1.,t*60)*std::min(1.,(lengths[2]-t)*30);
@@ -29,9 +34,13 @@ static NSSound *yardSound(int kind){
     [wav appendBytes:"data" length:4];u32(count*2);[wav appendBytes:pcm.data() length:count*2];
     return bank[kind]=[[NSSound alloc]initWithData:wav];
 }
+static void sayYard(int kind,double volume){auto s=yardSound(kind);if(s.playing)[s stop];s.volume=volume;[s play];}
 static void hearYard(const Yard &y,int panes,int splashes,double horn){
-    auto say=[](int kind,double volume){auto s=yardSound(kind);if(s.playing)[s stop];s.volume=volume;[s play];};
-    if(int(std::count_if(y.shattered.begin(),y.shattered.end(),[](double t){return t>0;}))>panes)say(0,.6);
-    if(y.splashes>splashes)say(1,std::min(.8,.2+.03*y.splash[(y.splashes-1)%y.splash.size()].size));
-    double last=-9;for(auto &v:y.traffic)last=std::max(last,v.horn);if(last>horn)say(2,.35);
+    if(int(std::count_if(y.shattered.begin(),y.shattered.end(),[](double t){return t>0;}))>panes)sayYard(0,.6);
+    if(y.splashes>splashes)sayYard(1,std::min(.8,.2+.03*y.splash[(y.splashes-1)%y.splash.size()].size));
+    double last=-9;for(auto &v:y.traffic)last=std::max(last,v.horn);if(last>horn)sayYard(2,.35);
+}
+template<class Street> static void hearStreet(const Street &t,int strikes,double horn){
+    if(t.strikes>strikes)sayYard(3,.8);
+    double last=-9;for(auto &c:t.cars)last=std::max(last,c.horn);if(last>horn)sayYard(2,.3);
 }

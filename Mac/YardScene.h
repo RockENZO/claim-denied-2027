@@ -1,6 +1,5 @@
 // The block behind the launch garden, after the 2007 backyard level: garden with a dog, sunflowers and
 // picket fence; patio, swings and trampoline; court and greenhouse; pool; repair shop; live road; building site.
-static SCNNode *sedan(SCNNode *parent,int paint);
 static SCNNode *looseNodes[Yard::looseCount],*vehicles[Yard::vehicleCount],*panes[Yard::paneCount],*shards[Yard::paneCount];
 static SCNNode *liftCar,*liftArms,*parkedCar,*redWreck,*bedNode,*waters[2],*rings3[6],*spray[26],*pouch,*strands[2][10],*dogTail,*dogLeg,*dogHead,*bather,*worker,*walker,*swings[2],*crowns[2];
 static SCNScene *yardStage;
@@ -16,6 +15,7 @@ static void print(NSString *s,double x,double y,double size,int color,NSString *
     auto look=@{NSFontAttributeName:[NSFont fontWithName:face size:size]?:[NSFont boldSystemFontOfSize:size],NSForegroundColorAttributeName:rgb(color)};
     NSSize box=[s sizeWithAttributes:look];[s drawAtPoint:NSMakePoint(x-box.width/2,y) withAttributes:look];
 }
+#include "Motor.h"
 static SCNNode *slab(SCNNode *parent,V p,double w,double d,SCNMaterial *m){
     auto n=node(parent,[SCNPlane planeWithWidth:w height:d],p,white);n.eulerAngles=xyz({-M_PI_2,0,0});n.geometry.firstMaterial=m;n.castsShadow=NO;return n;
 }
@@ -45,21 +45,18 @@ static SCNGeometry *lawn(double from,double to,bool dirt){
 // Both trucks are flatbeds like the original's; the load decides how the landing goes.
 static void flatbed(SCNNode *car,bool soft){
     int paint=soft?0x2d5f8a:0x6fa7ad;
-    box(car,{2.45,1.02,0},{1.62,.92,2.02},paint,.07);box(car,{2.28,1.86,0},{1.3,.92,1.92},paint,.12);
-    auto glass=[SCNMaterial material];glass.lightingModelName=SCNLightingModelPhysicallyBased;glass.diffuse.contents=rgb(0x22303a);glass.metalness.contents=@.6;glass.roughness.contents=@.12;
-    auto pane=[&](V p,V s){auto n=box(car,p,s,white,.02);n.geometry.firstMaterial=glass;};
-    pane({2.94,1.92,0},{.03,.62,1.66});for(double z:{-.965,.965})pane({2.36,1.92,z},{.82,.56,.03});
-    box(car,{3.28,.78,0},{.06,.42,1.5},0x1c1f22,.02);for(int i=0;i<5;i++)box(car,{3.32,.64+.07*i,0},{.02,.025,1.44},0x8e9599);
-    box(car,{3.33,.46,0},{.16,.2,2.06},0xb9bec0,.04);
-    for(double z:{-.82,.82}){oval(car,{3.3,.84,z},{.05,.13,.13},0xfff6d8);box(car,{2.75,1.62,z*1.42},{.06,.34,.2},0x23272a,.02);}
+    // A real cab on the box-built bed: it faces -z, the truck drives along +x.
+    auto cab=node(car,nil,{2.42,0,0},0);cab.eulerAngles=xyz({0,-M_PI_2,0});
+    prop(cab,@"Cab",coat(@"Cab",paint));prop(cab,@"CabGlass",[carGlass() copy]).renderingOrder=2;
+    auto rubber=coat(@"Cab",0);rubber.shaderModifiers=nil;rubber.emission.contents=NSColor.blackColor;rubber.clearCoat.contents=@0;
+    oval(cab,{-.45,1.5,.15},{.24,.3,.15},0x39556e);oval(cab,{-.45,1.94,.13},{.09,.12,.105},0xc98f6b);oval(cab,{-.45,2.02,.13},{.11,.06,.13},0xb02a22);
     box(car,{-.3,.62,0},{5.6,.18,.86},0x24272b);box(car,{-.95,.95,0},{4.9,.14,2.24},0x7a6248);
     for(int i=0;i<11;i++)box(car,{-3.2+.45*i,1.03,0},{.41,.03,2.2},i%2?0x8d7356:0x7d6549);
     for(double z:{-1.12,1.12})box(car,{-.95,.93,z},{4.92,.2,.05},0x3c4145);
     for(double z:{-.9,.9})box(car,{-3.42,.74,z},{.05,.14,.28},0xb3221b);
     for(double x:{2.35,-1.5,-2.55})for(double s:{-1.,1.}){
         auto wheel=node(car,nil,{x,.42,s*.92},0);wheel.name=@"wheel";
-        auto tire=pipe3(wheel,{0,0,-.14},{0,0,.14},.42,0x17191b);((SCNCylinder*)tire.geometry).radialSegmentCount=26;
-        pipe3(wheel,{0,0,0},{0,0,s*.15},.25,0xa9adb0);for(int i=0;i<6;i++)oval(wheel,{.16*cos(i*1.047),.16*sin(i*1.047),s*.15},{.026,.026,.02},0x50565a);
+        auto tyre=prop(wheel,@"CabWheel",rubber);tyre.eulerAngles=xyz({0,s>0?-M_PI_2:M_PI_2,0});
     }
     if(soft){
         for(int i=0;i<3;i++)for(int k=0;k<2;k++)box(car,{-2.05+2.2*k,1.22+.235*i,.03*(i%2)},{2.12,.22,2.0},i%2?0xdfe6ee:0xf3efe4,.09);
@@ -71,7 +68,6 @@ static void flatbed(SCNNode *car,bool soft){
 static SCNNode *person(SCNNode *stage,int role,V p,double yaw){
     auto n=node(stage,nil,p,0);n.eulerAngles=xyz({0,yaw,0});n.geometry=crewPose[role][0];return n;
 }
-static void crumple(SCNNode *car,const Yard::Dent *dents,int count,bool parked);
 static SCNNode *looseModel(SCNNode *stage,int kind,int index){
     auto n=node(stage,nil,{},0);V h=Yard::spec(kind).h;
     auto legs=[&](double w,double d,double y0,double y1,int col,double r=.025){for(double x:{-w,w})for(double z:{-d,d})pipe3(n,{x,y0,z},{x,y1,z},r,col);};
@@ -227,13 +223,13 @@ static void makeYard(SCNNode *stage){
     box(still,{5.2,.45,-56.5},{3.4,.9,.7},0x5a5f63,.02);
     for(double x:{Yard::hoist.x-1.25,Yard::hoist.x+1.25})box(still,{x,1.4,Yard::hoist.z},{.24,2.8,.4},0xd6a51b,.02);
     liftArms=node(stage,nil,{Yard::hoist.x,0,Yard::hoist.z},0);for(double z:{-.9,.9})box(liftArms,{0,0,z},{2.5,.09,.16},0x2d3134);
-    liftCar=node(stage,nil,{Yard::hoist.x,0,Yard::hoist.z},0);sedan(liftCar,0xc9a227);
+    liftCar=node(stage,nil,{Yard::hoist.x,0,Yard::hoist.z},0);motor(liftCar,Hatch,0xc9a227);
     for(SCNNode *n in liftCar.childNodes.firstObject.childNodes)if(n.opacity<.5)n.hidden=YES;
     // The white car that never gets fixed.
-    auto wreck=node(stage,nil,{-2.6,0,-50.6},0);wreck.eulerAngles=xyz({0,M_PI,0});parkedCar=sedan(wreck,0xf0f0ec);
+    auto wreck=node(stage,nil,{-2.6,0,-50.6},0);wreck.eulerAngles=xyz({0,M_PI,0});parkedCar=motor(wreck,SedanB,0xf0f0ec);
     auto lid=box(wreck,{0,1.28,-1.16},{1.4,.04,1.02},0xe9e9e4,.02);lid.eulerAngles=xyz({.95,0,0});box(wreck,{0,.94,-1.5},{1.22,.05,.95},0x1c1e20);
     box(wreck,{0,1.0,-1.45},{.5,.2,.5},0x55595c,.04);for(double x:{-.42,.42})box(wreck,{x,1.0,-1.5},{.2,.14,.3},0x2b2e31,.03);pipe3(wreck,{.6,.95,-1.9},{.6,1.5,-1.2},.012,0xc9cdd0);
-    auto red=node(stage,nil,{-6.6,-.16,-55.6},0);red.eulerAngles=xyz({.04,M_PI_2,-.07});redWreck=sedan(red,0x8c2f22);
+    auto red=node(stage,nil,{-6.6,-.16,-55.6},0);red.eulerAngles=xyz({.04,M_PI_2,-.07});redWreck=motor(red,SedanA,0x8c2f22);
     box(still,{-12.3,1.05,-55.8},{2.6,2.1,2.2},0xd9dde0);box(still,{-12.3,2.22,-55.8},{3,.2,2.6},0xb3a0a2);box(still,{-12.3,.9,-54.68},{.8,1.7,.04},0x67808f);
     fence(-58.8,1.3,34,0xbdb5a8,planks,2.4);barbed(-58.8,1.3,34);
     // Road.
@@ -244,7 +240,7 @@ static void makeYard(SCNNode *stage){
     for(int i=-30;i<30;i++)box(still,{i*2.05,.03,-65},{1.1,.008,.1},0xf3e9c9);for(double z:{-61,-69})box(still,{0,.03,z},{124,.008,.09},0xe8e4d8);
     for(int i=0;i<Yard::vehicleCount;i++){
         auto n=vehicles[i]=node(stage,nil,{},0);int kind=Yard().traffic[i].kind;
-        if(kind)flatbed(n,kind==2);else{constexpr int coats[]={0x2d697b,0x7d2420,0xd8d4c6,0x45524a};auto s=sedan(n,coats[i/2]);s.eulerAngles=xyz({0,-M_PI_2,0});}
+        if(kind)flatbed(n,kind==2);else{constexpr int coats[]={0x2d697b,0x7d2420,0xd8d4c6,0x45524a};constexpr int bodies[]={SedanB,Wagon,Hatch,SedanA};auto s=motor(n,bodies[i/2],coats[i/2],true);s.eulerAngles=xyz({0,-M_PI_2,0});}
     }
     walker=person(stage,0,{-7,0,-70.1},-M_PI_2);
     // Corrugated fence, gate in the middle.
@@ -302,7 +298,7 @@ static void makeYard(SCNNode *stage){
     for(double s:{-1.,1.})pipe3(pouch,{s*.46,.08,0},{s*.64,.14,0},.05,0x1b1b1d);
     for(int i=0;i<Yard::looseCount;i++)looseNodes[i]=looseModel(stage,Yard().loose[i].kind,i);
     const Yard::Dent beaten[]={{{1.9,.8,.5},.2},{{1.2,1.0,-.6},.2},{{-.1,1.4,.2},.22},{{-1.1,1.35,-.3},.16},{{-2.1,.8,-.2},.2},{{.3,.7,.9},.18}};
-    crumple(redWreck,beaten,6,false);
+    crumple(redWreck,beaten,6);
     for(SCNNode *w in redWreck.childNodes)if([w.name isEqualToString:@"wheel"]&&w.position.z<0)w.hidden=YES;
 }
 // Afternoon over the suburbs: blue above, broken cumulus, pale haze on the horizon.
@@ -324,31 +320,6 @@ static NSImage *suburbSky(){
     }
     made=[[NSImage alloc]initWithSize:NSMakeSize(w,h)];[made addRepresentation:rep];return made;
 }
-// Push the body panels in where somebody landed, from the untouched mesh every time.
-static void crumple(SCNNode *car,const Yard::Dent *dents,int count,bool parked){
-    SCNNode *body=nil;for(SCNNode *n in car.childNodes)if(n.geometry.geometryElements.firstObject.primitiveCount>5000)body=n;
-    if(!body)return;
-    auto whole=geometry(@"Sedan");auto source=[whole geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject,normals=[whole geometrySourcesForSemantic:SCNGeometrySourceSemanticNormal].firstObject;
-    NSInteger n=source.vectorCount;std::vector<F3> p(n),q(n);
-    auto read=[&](SCNGeometrySource *s,std::vector<F3> &out){auto base=(const char*)s.data.bytes+s.dataOffset;for(NSInteger i=0;i<n;i++){float f[3];memcpy(f,base+i*s.dataStride,12);out[i]={f[0],f[1],f[2]};}};
-    read(source,p);read(normals,q);
-    for(int k=0;k<count;k++){
-        // Physics frame: u along travel, v across. The mesh faces -z under a half turn.
-        V d=dents[k].at;F3 at=parked?F3{float(-(d.x+2.6)/1.04),float(d.y),float(-(d.z+50.6)/.89)}:F3{float(d.z/1.04),float(d.y),float(d.x/.89)};
-        at.x=std::clamp(at.x,-.89f,.89f);at.z=std::clamp(at.z,-2.3f,2.25f);at.y=std::min(at.y,1.4f);
-        float deep=float(dents[k].deep)*1.9f;
-        for(NSInteger i=0;i<n;i++){
-            float r=simd_length(p[i]-at)/.62f;if(r>=1)continue;
-            float w=(1-r*r)*(1-r*r)*(1+.35f*sinf(p[i].x*31+p[i].z*23));
-            F3 in=simd_normalize(F3{0,.45f,0}-F3{p[i].x,p[i].y,0});p[i]+=in*(deep*w);
-            q[i]=simd_normalize(q[i]+F3{.5f*sinf(p[i].z*40),0,.5f*cosf(p[i].x*37)}*w);
-        }
-    }
-    auto skinned=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:p.data() length:n*sizeof(F3)] semantic:SCNGeometrySourceSemanticVertex vectorCount:n floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(F3)],
-        [SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:q.data() length:n*sizeof(F3)] semantic:SCNGeometrySourceSemanticNormal vectorCount:n floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:sizeof(F3)],
-        [whole geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject] elements:whole.geometryElements];
-    skinned.firstMaterial=body.geometry.firstMaterial;body.geometry=skinned;
-}
 static void syncYard(const Canyon &c){
     const Yard &y=c.yard;V hip=c.man.body[0];double now=y.clock;
     for(int i=0;i<Yard::looseCount;i++){
@@ -366,9 +337,9 @@ static void syncYard(const Canyon &c){
         double turn=v.x*v.dir()/(v.kind?.42:.30);
         for(SCNNode *w in [n childNodesPassingTest:^BOOL(SCNNode *k,BOOL*){return [k.name isEqualToString:@"wheel"];}])w.eulerAngles=v.kind?xyz({0,0,-turn}):xyz({-turn,0,0});
         int mark=v.dents*1000;for(int k=0;k<v.dents;k++)mark+=int(v.dent[k].deep*400);
-        if(!v.kind&&mark!=dentsShown[i]){dentsShown[i]=mark;crumple(n.childNodes.firstObject,v.dent.data(),v.dents,false);}
+        if(!v.kind&&mark!=dentsShown[i]){dentsShown[i]=mark;crumple(n.childNodes.firstObject,v.dent.data(),v.dents);}
     }
-    int mark=y.parkedDents;if(mark!=dentsShown[Yard::vehicleCount]){dentsShown[Yard::vehicleCount]=mark;crumple(parkedCar,y.parkedDent.data(),mark,true);}
+    int mark=y.parkedDents;if(mark!=dentsShown[Yard::vehicleCount]){dentsShown[Yard::vehicleCount]=mark;crumple(parkedCar,y.parkedDent.data(),mark);}
     liftCar.position=xyz({Yard::hoist.x+.03*y.liftShake*sin(now*31),y.lift,Yard::hoist.z});liftCar.eulerAngles=xyz({.03*y.liftShake*sin(now*23),0,.05*y.liftShake*sin(now*27)});
     liftArms.position=xyz({Yard::hoist.x,y.lift+.12,Yard::hoist.z});
     for(int i=0;i<Yard::paneCount;i++){

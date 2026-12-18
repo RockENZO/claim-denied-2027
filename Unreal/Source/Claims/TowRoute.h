@@ -1,5 +1,5 @@
 #pragma once
-#include "Stunt.h"
+#include "Vehicle.h"
 namespace Roof {
 // Station is arc length along the tow line. Tangent points north at the start.
 struct Route {
@@ -42,10 +42,13 @@ struct Route {
     }
     static double height(V b){return std::max(ramp(b),std::clamp((roadOffset(b)-5.)*.24,0.,.12));}
 };
-struct Traffic { double x,start,speed; };
-constexpr Traffic traffic[]={{-3,34,4},{3,26,0},{-3,108,4},{3,95,0},{-3,202,5},{3,153,0},{-3,265,5},
+struct Traffic { double x,start,speed;int model; };
+constexpr Traffic traffic[]={{-3,34,4,Wagon},{3,26,0,SedanB},{-3,108,4,SedanA},{3,95,0,Taxi},{-3,202,5,Van},{3,153,0,Hatch},{-3,265,5,SedanB},
     // These cars cross the upcoming junction ahead of the tow vehicle.
-    {3,Route::first+Route::arc+20,10.5},{0,Route::second+Route::arc+67,9}};
+    {3,Route::first+Route::arc+20,10.5,SedanA},{0,Route::second+Route::arc+67,9,Wagon},
+    // Two wheels up on the kerb, nose to tail, like the original street.
+    {-6.2,6,0,SedanA},{6.2,5,0,SedanB},{-6.2,31,0,SedanB},{6.2,34,0,Van},{-6.2,66,0,Hatch},{-6.2,72,0,SedanA},{-6.2,88,0,SedanB},
+    {6.2,92,0,Wagon},{6.2,134,0,SedanB},{-6.2,133,0,SedanA},{-6.2,139,0,Wagon},{6.2,150,0,Pickup},{-6.2,152,0,SedanB},{6.2,172,0,SedanA},{-6.2,174,0,Hatch}};
 constexpr int trafficCount=sizeof(traffic)/sizeof(traffic[0]);
 constexpr double planters[]={22,99,163};
 inline V planterCenter(double station,double side){

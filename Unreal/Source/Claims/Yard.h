@@ -1,5 +1,5 @@
 #pragma once
-#include "Stunt.h"
+#include "Vehicle.h"
 #include <cstdint>
 namespace Roof {
 // The block behind the launch garden, in metres. Distance from the sling runs along -z.
@@ -100,14 +100,12 @@ struct Yard {
     };
     static constexpr int looseCount=58;
     std::array<Loose,looseCount> loose{};
-    struct Dent {V at;double deep=0;};
-    struct Vehicle {
-        double x=0,v=0,cruise=0,roll=0,rollRate=0,heave=0,heaveRate=0,shock=0,wait=0,noticed=0,horn=-9;
-        int lane=0,kind=0,dents=0;bool struck=false;
-        std::array<Dent,5> dent{};
+    using Dent=Chassis::Dent;
+    struct Vehicle:Chassis {
+        double x=0,cruise=0,noticed=0;
+        int lane=0,kind=0;
         double dir()const{return lane?-1:1;}
         double z()const{return lane?-67.2:-62.8;}
-        double mass()const{return kind?5200:1250;}
         double length()const{return kind?3.5:2.15;}
         V at(V local)const{return {x+local.x*dir(),local.y+heave,z()+local.z};}
     };
@@ -153,7 +151,7 @@ struct Yard {
         add(Mixer,-.2,-80.2,0,.4);add(Toolbox,-3.4,-81.6,0,.2);add(Loo,10.2,-75.2);
         for(;n<looseCount;)add(Cone,-8+n%7*2.4,-72.8);
         for(int i=0;i<vehicleCount;i++){
-            auto &c=traffic[i];c.lane=i%2;c.kind=i==2||i==5?2:i==1||i==6?1:0;
+            auto &c=traffic[i];c.lane=i%2;c.kind=i==2||i==5?2:i==1||i==6?1:0;c.mass=c.kind?5200:1250;
             c.x=-loop+(i/2)*28.+(i%2?9:0);if(c.lane)c.x=-c.x;
             c.cruise=c.v=c.lane?9.6:11.2;
         }
@@ -195,11 +193,6 @@ struct Yard {
         old=q-surface*dt-after;
         return (after-v)*(1/dt);
     }
-    void dentVehicle(Vehicle &c,V at,double speed){
-        V local={(at.x-c.x)*c.dir(),at.y-c.heave,at.z-c.z()};
-        for(int k=0;k<std::min<int>(c.dents,c.dent.size());k++)if((c.dent[k].at-local).len()<.5){c.dent[k].deep=std::max(c.dent[k].deep,std::min(.22,speed*.012));return;}
-        if(c.dents<int(c.dent.size()))c.dent[c.dents++]={local,std::min(.22,speed*.012)};
-    }
     // Everything one body point can touch. Called inside the solver passes.
     void contacts(Game &m,int i,double mass,Report &r){
         V &q=m.body[i];double rad=m.stature*(i==2?.22:i<2?.18:.105);
@@ -240,7 +233,7 @@ struct Yard {
             V dv=against(s,{},.5,k==2?.25:1);
             if((k==parkedA||k==parkedB)&&dv.len()>1.2){
                 r.goals|=1<<Parked;
-                if(dv.len()>4&&parkedDents<int(parkedDent.size()))parkedDent[parkedDents++]={q,std::min(.2,dv.len()*.011)};
+                if(dv.len()>4&&parkedDents<int(parkedDent.size()))parkedDent[parkedDents++]={{q.z+50.6,q.y,-q.x-2.6},std::min(.2,dv.len()*.011)};
             }
         }
         if(z>24&&z<31.6&&q.x>5.8&&q.x<13.2)for(int k=0;k<paneCount;k++){
@@ -276,10 +269,9 @@ struct Yard {
                 if(dv.len()<1e-9)continue;
                 r.vehicle=k;if(p.soft||(p.h.y<.3&&q.y>s.c.y))r.aboard=true;
                 // Equal and opposite: the vehicle slows, rocks on its springs and dents.
-                V push=dv*(-mass/c.mass());
-                c.v=std::max(0.,c.v+push.x*c.dir());c.rollRate+=push.z*1.5;c.heaveRate+=push.y*1.3;
-                if(dv.len()>1.5){r.goals|=1<<Traffic;c.shock=std::max(c.shock,dv.len());if(!p.soft)c.struck=true;}
-                if(dv.len()>5&&!p.soft)dentVehicle(c,q,dv.len());
+                V push=dv*(-mass/c.mass);double d=c.dir();
+                c.take({(q.x-c.x)*d,q.y-c.heave,(q.z-c.z())*d},{push.x*d,push.y,push.z*d},dv.len(),p.soft);
+                if(dv.len()>1.5)r.goals|=1<<Traffic;
             }
         }
         for(auto &o:loose){
@@ -407,8 +399,7 @@ struct Yard {
             c.v=std::max(0.,c.v+std::clamp(want,-8.2,2.2)*dt);
             c.x+=c.v*c.dir()*dt;
             if(c.x*c.dir()>loop){c.x-=2*loop*c.dir();c.dents=0;c.shock=0;}
-            c.rollRate+=(-95*c.roll-5.5*c.rollRate)*dt;c.roll=std::clamp(c.roll+c.rollRate*dt,-.16,.16);
-            c.heaveRate+=(-150*c.heave-9*c.heaveRate)*dt;c.heave=std::clamp(c.heave+c.heaveRate*dt,-.16,.12);
+            c.settle();
         }
     }
     void step(const Game *m,bool aboard){

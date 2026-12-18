@@ -33,8 +33,23 @@ Poly Haven CC0 materials. The original files were verified against the Poly Have
 
 The offline meshes and JPEG maps in Scenery are derived from CC0 assets.
 
-- Grab3D — [Shopping Cart](https://grab3d.com/models/props/shopping-cart/) and [1980s Sedan](https://grab3d.com/models/vehicles/1980s-sedan/). Converted to indexed position, normal and UV buffers. Cart wheels and sedan windows use separate meshes. The numbered maps contain normals, base color and packed roughness/metallic data respectively.
+- Grab3D — [Shopping Cart](https://grab3d.com/models/props/shopping-cart/). Converted to indexed position, normal and UV buffers. Cart wheels use a separate mesh. The numbered maps contain normals, base color and packed roughness/metallic data respectively.
 - Poly Haven — [Tree Small 02](https://polyhaven.com/a/tree_small_02), [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush), [Rock Face 01](https://polyhaven.com/a/rock_face_01), [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03) and [Asphalt 02](https://polyhaven.com/a/asphalt_02). Reduced geometry, sampled foliage cards and 1K maps for real-time use.
+
+### Vehicles
+
+Grab3D models under [CC0 1.0](https://grab3d.com/license/), downloaded 2026-12-18. `scripts/vehicles.py` scales them, splits body, glass and wheels, packs a paint mask with roughness and metalness, and keeps the paint as shading so the game can respray it. Only the front of the tow truck is used, as the cab of the flatbeds. Plates and drivers are made by the game.
+
+| Asset | Source | SHA-256 of the original GLB |
+| --- | --- | --- |
+| Pickup | [1970s-pickup-truck](https://grab3d.com/models/vehicles/1970s-pickup-truck/) | `aea301232c051319ad0bdf529fc8cfad960a554d6dbb66d922218d4d7ab0a755` |
+| SedanA | [1970s-sedan](https://grab3d.com/models/vehicles/1970s-sedan/) | `2bf5856abdbe462e41b12213ed5875db9d4a88cab1803c760b70a0d8b5373393` |
+| SedanB | [1980s-sedan](https://grab3d.com/models/vehicles/1980s-sedan/) | `3c68f031d3d6833aa8c8b6bcceb636b4d7f18842815c2043a2bc1f44d7753a44` |
+| Wagon | [1980s-station-wagon](https://grab3d.com/models/vehicles/1980s-station-wagon/) | `4feeeb8eaf21855f52a5977e888cd265dc3e561f2426c1460ce7a45fa4511fd5` |
+| Hatch | [1980s-hatchback](https://grab3d.com/models/vehicles/1980s-hatchback/) | `59447d7f98e191efe367e20d68285e4085b9e1c6880c622e06a535f13c09cae4` |
+| Taxi | [1990s-taxi](https://grab3d.com/models/vehicles/1990s-taxi/) | `0e7735285c043ebb84f509f2574cb5a1dd855ed3e651a6cd7f2ad5e015b713f1` |
+| Van | [1990s-delivery-van](https://grab3d.com/models/vehicles/1990s-delivery-van/) | `7dca6bd72ff67fb2fa044ae101d02e0897b7ea19fcf0a42372d9a23533b461c9` |
+| Cab | [tow-truck](https://grab3d.com/models/vehicles/tow-truck/) | `bba44fccdf42e4f6805d6f17209112b3256448d38e3afbd674c41cd8b0bc934d` |
 
 ## Simulated radiographs
 

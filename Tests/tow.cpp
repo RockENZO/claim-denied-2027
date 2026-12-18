@@ -109,4 +109,43 @@ int main(){
         printf("released at %.1f m/s: slid %.1f m, hardest quarter second %.1f m/s2, rest %.2f m/s\n",pace,slid,worst,last);
         assert(slid>10&&slid<22&&worst<16&&last<1.5);
     }
+    // Cars: momentum goes both ways, bodywork dents, nobody ends up inside a car and drivers stop.
+    auto buried=[](const Tow &t){
+        double worst=0;
+        for(int j=0;j<trafficCount;j++)for(int i=0;i<11;i++){
+            V f=Tow::heading(j),side={-f.z,0,f.x},d=t.man.body[i]-t.vehicle(j);const Shape &q=shape(traffic[j].model);
+            worst=std::max(worst,std::min({q.half-std::abs(dot(d,f)),q.wide-std::abs(dot(d,side)),q.waist+t.cars[j].heave-d.y}));
+        }
+        return worst;
+    };
+    struct Crash {double lane,from;int car;};
+    for(auto c:{Crash{-3,0,0},Crash{-3,60,2},Crash{-3,120,4},Crash{3,0,1},Crash{3,60,3},Crash{3,120,5},Crash{5.8,60,16},Crash{5.8,120,17}}){
+        Tow t;t.jump();double before=0,drop=0,deepest=0,tilt=0,given=0;int since=0;V f=Tow::heading(c.car);
+        auto pace=[&]{V v;for(int k=0;k<11;k++)v=v+(t.man.body[k]-t.man.prev[k])*(1/dt/11);return dot(v,f);};
+        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+            auto &car=t.cars[c.car];
+            if(!t.strikes){before=car.v;given=pace();}
+            t.step(std::clamp(sin(2*Route(t.station).angle)*(t.station<78?.50:-.50)-.37*(t.lateral()-(t.station>c.from?c.lane:0)),-1.,1.));
+            for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance())t.jump();
+            if(t.strikes&&since++<12){drop=before-car.v-(before>0?8.2*dt*since:0);if(since==12)given=pace()-given;}
+            tilt=std::max({tilt,std::abs(car.roll),std::abs(car.pitch)});
+            deepest=std::max(deepest,buried(t));
+            assert(std::isfinite(car.v+car.roll+car.pitch+car.heave)&&car.v>=0&&car.v<12);
+        }
+        auto &car=t.cars[c.car];
+        printf("into car %d at lane %+.1f: felt %.1f m/s, car %.0f -> %.2f m/s slower, rocked %.1f deg, %d dents, deepest %.0f mm inside; momentum %.0f to the body, %.0f from the car\n",
+            c.car,c.lane,t.man.impact,before,drop,tilt*57.3,car.dents,deepest*1000,given*80,drop*car.mass);
+        if(before>0)assert(std::abs(given*80-drop*car.mass)<.1*given*80);
+        assert(t.strikes>=1&&car.dents>0&&t.man.impact>8&&deepest<.02&&car.v<.01&&tilt>.003);
+        if(before>0)assert(drop>.2&&drop<1.9);
+    }
+    // Somebody lying in the lane: the driver honks and brakes. Riding down the middle leaves every car alone.
+    Tow lying;lying.phase=Tow::Spill;lying.velocity={};
+    for(int i=0;i<11;i++){lying.man.body[i]={-3+pose[i].x,.2+.02*i,-12+pose[i].y*.8};lying.man.prev[i]=lying.man.body[i];}
+    lying.board=lying.deck={3,.0,-12};
+    for(int i=0;i<700&&lying.phase!=Tow::Done;i++)lying.step(0);
+    double gap=(lying.vehicle(0)-lying.man.body[0]).len();
+    printf("body in the lane: honked at %.1f s, car at %.2f m/s, %.1f m away\n",lying.cars[0].horn,lying.cars[0].v,gap);
+    Tow calm;calm.jump();for(int i=0;i<3200&&calm.phase!=Tow::Done;i++)calm.step(drive(calm));
+    for(int j=0;j<trafficCount;j++)assert(calm.lost[j]==0&&calm.cars[j].v==traffic[j].speed&&!calm.cars[j].dents);
 }

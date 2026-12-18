@@ -9,35 +9,8 @@ static SCNNode *onlookers[5];
 static constexpr double crowdStops[]={12,38,68,105,143};
 static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[3],*roadLight,*skyline;
 static const Tow& currentTow(){return replay?streetTape[cursor]:tow;}
-static SCNNode *sedan(SCNNode *parent,int paint){
-    auto car=node(parent,nil,{},0);
-    static auto source=paintedMetal(@"sedan");
-    SCNMaterial *metal=[source copy];
-    NSColor *color=rgb(paint);
-    metal.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
-        [NSString stringWithFormat:@"#pragma body\nfloat3 p = _surface.diffuse.rgb; float coat=smoothstep(0.005,0.065,p.b-p.r); _surface.diffuse.rgb=mix(p,float3(%.4f,%.4f,%.4f)*p.b,coat);",
-        pow(color.redComponent,2.2)*1.65,pow(color.greenComponent,2.2)*1.65,pow(color.blueComponent,2.2)*1.65]};
-    auto body=prop(car,@"Sedan",metal,{0,0,-.027});
-    body.eulerAngles=xyz({0,M_PI,0});body.scale=xyz({1.04,1,.89});
-    auto glass=[SCNMaterial material];glass.lightingModelName=SCNLightingModelPhysicallyBased;
-    glass.diffuse.contents=rgb(0x304252);glass.metalness.contents=@.74;glass.roughness.contents=@.14;
-    prop(body,@"Glass",glass);
-    for(double side:{-1.,1.})for(double z:{-1.23,1.13}){
-        auto wheel=node(car,nil,{side*.78,.30,z},0);
-        wheel.name=@"wheel";
-        auto tire=pipe3(wheel,{-.11,0,0},{.11,0,0},.30,0x17191b);
-        ((SCNCylinder*)tire.geometry).radialSegmentCount=30;
-        pipe3(wheel,{0,0,0},{side*.115,0,0},.198,0x393b41);
-        for(int i=0;i<5;i++)box(wheel,{side*.12,0,0},{.019,.365,.029},0xb8babd).eulerAngles=xyz({i*M_PI/5.,0,0});
-        pipe3(wheel,{0,0,0},{side*.14,0,0},.066,0x80868a);
-    }
-    for(int i=0;i<4;i++){
-        auto patch=oval(car,{0,.021+.001*i,0},{.91+i*.075,.001,1.93+i*.077},0x0d1015);
-        patch.opacity=.22-.037*i;patch.castsShadow=NO;
-    }
-    return car;
-}
 static SCNNode *deckShadow;
+static int streetDents[trafficCount];
 static void makeStreet(){
     avenue=[SCNScene scene];auto stage=avenue.rootNode;
     chase=node(stage,nil,{},0);chase.camera=showLens();chase.camera.zFar=176;
@@ -298,9 +271,12 @@ static void makeStreet(){
         box(sidewalks,end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
     [stage addChildNode:sidewalks.flattenedClone];[sidewalks removeFromParentNode];
     for(auto &person:onlookers)person=node(stage,nil,{},0);
-    tug=sedan(stage,0xb6321b);
+    // The original's red and white pickup does the towing.
+    tug=motor(stage,Pickup,0xa3201a,true,0xeeebe0);
+    constexpr int coats[]={0xd9d0b4,0xeeece4,0x8fb0c4,0xe0a81c,0xd8d6cc,0x24362c,0x17181b,0xb8c6cc,0x6d2a26};
+    std::fill(std::begin(streetDents),std::end(streetDents),0);
     for(int i=0;i<trafficCount;i++){
-        cars[i]=sedan(stage,i%3?0x2d697b:0xe2e1d2);
+        cars[i]=motor(stage,traffic[i].model,coats[i%9],traffic[i].speed>0);
         cars[i].eulerAngles=xyz({0,(traffic[i].speed?M_PI:0)-Route(traffic[i].start).angle,0});
     }
     deckShadow=node(stage,nil,{},0);
@@ -320,7 +296,7 @@ static void makeStreet(){
         pipe3(handle,{0,s*.07,0},{0,s*.24,0},.029,0x313940);
         for(double a:{.067,.236})pipe3(handle,{0,s*a,0},{0,s*(a+.016),0},.032,0xf6b92c);
     }
-    for(auto& n:cable)n=pipe3(stage,{0,0,0},{0,1,0},.024,0xffb12b);
+    for(auto& n:cable)n=pipe3(stage,{0,0,0},{0,1,0},.017,0xe8e3d4);
     for(int i=0;i<3;i++){
         gates[i]=node(stage,nil,{},0);
         box(gates[i],{0,.26,0},{3.6,.52,.38},0xb92a1e,.045);
@@ -356,7 +332,7 @@ static void syncTow(){
     local.time=t.time;
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
         t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
-    tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.07}));
+    tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.52}));
     tug.eulerAngles=xyz({0,-tractor.angle,0});
     double groundY=Route::height(t.deck);
     deckShadow.position=xyz({t.deck.x,groundY+.024,t.deck.z});
@@ -368,12 +344,17 @@ static void syncTow(){
     boardNode.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),simd_mul(
         simd_quaternion(float(t.deckPitch()),F3{1,0,0}),
         simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
-    for(int i=0;i<trafficCount;i++)cars[i].position=xyz(t.vehicle(i));
-    for(int i=-1;i<trafficCount;i++){
-        SCNNode *car=i<0?tug:cars[i];
-        for(SCNNode *child in car.childNodes)if([child.name isEqualToString:@"wheel"])
-            child.eulerAngles=xyz({-t.time*(i<0?11.5:traffic[i].speed)/.30,0,0});
+    for(int i=0;i<trafficCount;i++){
+        auto &c=t.cars[i];V f=Tow::heading(i);
+        cars[i].position=xyz(t.vehicle(i)+V{0,c.heave,0});
+        // Nose toward the heading, then rock on the springs: pitch about the axle line, roll about the length.
+        cars[i].simdOrientation=simd_mul(simd_quaternion(float(atan2(-f.x,-f.z)),F3{0,1,0}),
+            simd_mul(simd_quaternion(float(c.pitch),F3{1,0,0}),simd_quaternion(float(-c.roll),F3{0,0,1})));
+        spinWheels(cars[i],(t.time*traffic[i].speed+(traffic[i].speed?-1:1)*t.lost[i])/trim(traffic[i].model).radius);
+        int mark=c.dents*1000;for(int k=0;k<c.dents;k++)mark+=int(c.dent[k].deep*400);
+        if(mark!=streetDents[i]){streetDents[i]=mark;crumple(cars[i],c.dent.data(),c.dents);}
     }
+    spinWheels(tug,t.time*11.5/trim(Pickup).radius);
     for(int i=0;i<3;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
     V wrist=(t.man.body[4]+t.man.body[6])*.5,prev=wrist;
     // The bar follows the hands, which turn with the shoulders toward the hitch.

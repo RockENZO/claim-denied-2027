@@ -67,7 +67,7 @@ static void makeTown(){
                     box(block,{0,6,0},{.51,.94,3},redInk);
                 }
                 if(i==1)for(int k:{-1,1}){
-                    auto showroom=sedan(stage,k>0?0xa32215:0x184275);
+                    auto showroom=motor(stage,k>0?Wagon:SedanA,k>0?0xa32215:0x184275);
                     showroom.position=xyz({9,.06,z+3.*k});showroom.eulerAngles=xyz({0,-.6,0});
                 }
                 if(i==3){
@@ -90,7 +90,7 @@ static void makeTown(){
     [stage addChildNode:square.flattenedClone];[square removeFromParentNode];
     resident=node(stage,nil,{},0);
     footShadow=oval(stage,{}, {.4,.006,.32},blackInk);footShadow.opacity=.28;
-    ride=sedan(stage,0x255289);
+    ride=motor(stage,SedanB,0x255289,true);
 }
 static void syncTown(){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
@@ -99,8 +99,7 @@ static void syncTown(){
     resident.hidden=footShadow.hidden=d.driving;ride.hidden=!d.driving;
     if(d.driving){
         ride.position=xyz(p);ride.eulerAngles=xyz({0,d.heading,0});
-        for(SCNNode *child in ride.childNodes)if([child.name isEqualToString:@"wheel"])
-            child.eulerAngles=xyz({-d.travel/.30,0,0});
+        spinWheels(ride,d.travel/trim(SedanB).radius);
     }else{
         Game walker;walker.phase=Game::Fall;
         double swing=sin(d.travel*2.75);

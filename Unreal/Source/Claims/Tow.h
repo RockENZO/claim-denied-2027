@@ -22,7 +22,7 @@ struct Tow {
     double towStation()const{return 8+11.5*time;}
     double lateral()const{Route r(station);return dot(board-r.p,r.right);}
     double sideways()const{return dot(velocity,Route(station).right);}
-    Tow(){poseRider();}
+    Tow(){for(int i=0;i<trafficCount;i++){cars[i].v=traffic[i].speed;cars[i].mass=shape(traffic[i].model).mass;}poseRider();}
     double distance()const{return std::clamp(station,0.,finish);}
     bool won()const{return phase==Done&&distance()>=finish&&fall==0;}
     static constexpr int mileFee=5,jumpFee=320,closeFee=200,finishFee=1100;
@@ -31,7 +31,49 @@ struct Tow {
     V vehicle(int i)const{
         auto car=traffic[i];
         Route lane(car.start);
-        return lane.p+lane.right*car.x-lane.forward*(time*car.speed);
+        return lane.p+lane.right*car.x-lane.forward*(time*car.speed-lost[i])+V{0,std::abs(car.x)>5?.12:0,0};
+    }
+    // Moving cars come toward the skater, parked ones face along the route.
+    static V heading(int i){return Route(traffic[i].start).forward*(traffic[i].speed?-1.:1.);}
+    std::array<Chassis,trafficCount> cars{};
+    std::array<double,trafficCount> lost{},noticed{};
+    std::array<V,trafficCount> spot{},nose{};  // this step's position and heading
+    double mass=80./11;                 // of one body point
+    int strikes=0,lastCar=-1;double lastStrike=-9;
+    void driveTraffic(){
+        for(int i=0;i<trafficCount;i++){
+            auto &c=cars[i];V at=spot[i]=vehicle(i),f=nose[i]=heading(i),side={-f.z,0,f.x};const Shape &s=shape(traffic[i].model);
+            bool seen=false;
+            auto look=[&](V p){V d=p-at;double ahead=dot(d,f)-s.half;seen|=ahead>-.2&&ahead<24&&std::abs(dot(d,side))<s.wide+.45&&p.y<s.roof;};
+            if(phase==Ride)look(board+V{0,.6,0});else for(int k:{0,1,2,8,10})look(man.body[k]);
+            noticed[i]=seen&&c.v>0?noticed[i]+dt:0;
+            // Everybody leans on the horn. Brakes only for somebody lying in the lane.
+            if(noticed[i]>.3&&c.horn<time-1.6&&c.v>2)c.horn=time;
+            if(c.struck){c.struck=false;c.wait=3.2;}
+            c.wait=std::max(0.,c.wait-dt);
+            double cruise=traffic[i].speed,want=phase==Spill&&noticed[i]>.5?-8.2:c.wait>0||cruise==0?-6.5:(cruise-c.v)*1.2;
+            if(c.v!=cruise||want<0)c.v=std::max(0.,c.v+std::min(want,2.2)*dt);
+            lost[i]+=(cruise==0?c.v:cruise-c.v)*dt;
+            c.settle();
+        }
+    }
+    void strikeTraffic(int point){
+        for(int j=0;j<trafficCount;j++){
+            V at=spot[j];const Shape &s=shape(traffic[j].model);
+            if((man.body[point]-at).len()>s.half+1.6)continue;
+            V f=nose[j],side={-f.z,0,f.x};auto &c=cars[j];V pace=f*c.v;bool across=std::abs(f.x)>.5;
+            for(int part=0;part<2;part++){
+                double low=part?s.waist:0,high=part?s.roof:s.waist,along=part?s.cabin:s.half,wide=part?s.wide*.86:s.wide;
+                V was=man.body[point]-man.prev[point];
+                man.solid(point,at+f*(part?s.cabinAt:0)+V{0,(low+high)*.5+c.heave,0},across?V{along,(high-low)*.5,wide}:V{wide,(high-low)*.5,along},0,pace);
+                V dv=(man.body[point]-man.prev[point]-was)*(1/dt);double blow=dv.len();
+                if(blow<1e-6)continue;
+                // Equal and opposite, in the car's own axes.
+                V push=dv*(-mass/c.mass),d=man.body[point]-at;
+                c.take({dot(d,f),d.y,dot(d,side)},{dot(push,f),push.y,dot(push,side)},blow,false);
+                if(blow>2.5){if(lastCar!=j||time-lastStrike>.5)strikes++;lastCar=j;lastStrike=time;}
+            }
+        }
     }
     double deckPitch()const{return Route::ramp(board)>0&&board.y<=Route::height(board)+.002?std::atan(Route::rampSlope):velocity.y*.042;}
     double deckYaw()const{return -sideways()*.052-carve*.75+fall*1.5;}
@@ -101,6 +143,7 @@ struct Tow {
         time+=dt;
         Route tractor(towStation()),r(station);
         hitch=tractor.p+V{0,.78,0};
+        driveTraffic();
         if(phase==Spill){
             fall+=dt;
             velocity.y-=gravity*dt;
@@ -122,7 +165,7 @@ struct Tow {
                 for(int i=0;i<11;i++){
                     auto q0=man.body[i];man.solid(i,{q0.x,Route::height(q0)-.5,q0.z},{12,.5,5},0,{});
                     for(double d:hurdles)if(towStation()>d-.5)man.solid(i,Route(d).p+V{0,.26,0},d==hurdles[1]?V{.19,.26,1.8}:V{1.8,.26,.19},0,{});
-                    for(int j=0;j<trafficCount;j++)man.solid(i,vehicle(j)+V{0,.72,0},Route(traffic[j].start).angle>1?V{2.05,.72,1}:V{1,.72,2.05},0,Route(traffic[j].start).forward*(-traffic[j].speed));
+                    strikeTraffic(i);
                     for(double d:planters)for(double side:{-1.,1.})
                         man.solid(i,planterCenter(d,side),{2,.52,2},0,{});
                 }
@@ -203,9 +246,11 @@ struct Tow {
             Route axis(traffic[i].start);
             V sep=board-vehicle(i);
             V delta={dot(sep,axis.right),0,-dot(sep,axis.forward)};
-            if(std::abs(delta.z)<2.32&&std::abs(delta.x)<1.22){spill(false);return;}
-            if(delta.z< -2.32&&delta.z> -3&&!(passed&(1<<i))){
-                passed|=1<<i;if(std::abs(delta.x)<1.85)nearMiss++;
+            const Shape &s=shape(traffic[i].model);
+            // Outstretched hands get there first.
+            if(delta.z>-s.half-.27&&delta.z<s.half+.74&&std::abs(delta.x)<s.wide+.32){spill(false);return;}
+            if(delta.z< -s.half-.27&&delta.z> -s.half-.95&&!(passed&(1<<i))){
+                passed|=1<<i;if(std::abs(traffic[i].x)<5&&std::abs(delta.x)<s.wide+.95)nearMiss++;
             }
         }
         if(station>=finish)phase=Done;
