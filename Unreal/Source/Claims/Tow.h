@@ -1,5 +1,5 @@
 #pragma once
-#include "TowRoute.h"
+#include "Kerb.h"
 
 namespace Roof {
 struct Tow {
@@ -26,12 +26,28 @@ struct Tow {
     double distance()const{return std::clamp(station,0.,finish);}
     bool won()const{return phase==Done&&distance()>=finish&&fall==0;}
     static constexpr int mileFee=5,jumpFee=320,closeFee=200,finishFee=1100;
+    // Standing objectives from the original's row of icons: yards slid on the body, one car, bins, mailboxes.
+    static constexpr int binFee=60,mailFee=40,slideFee=12,carFee=150,bystanderFee=120,sweepFee=500;
+    static constexpr int slideGoal=12,binGoal=5,mailGoal=3;
+    static constexpr double clockLimit=90;
+    Kerb kerb;
+    double slid=0,jolt=0;               // metres on the body after touchdown; recent knocks to the rider, m/s
+    double shove[trafficCount]{},shift[trafficCount]{};   // sideways speed and travel of a struck car
+    int yards()const{return int(slid*1.0936);}
+    bool goal(int k)const{
+        return k==1?yards()>=slideGoal:k==2?strikes>0:k==3?kerb.bins()>=binGoal:k==4?kerb.mail()>=mailGoal:
+            goal(1)+goal(2)+goal(3)+goal(4)>=3;
+    }
+    int extras()const{return kerb.bins()*binFee+kerb.mail()*mailFee+yards()*slideFee+(strikes>0)*carFee+goal(0)*sweepFee;}
+    int claims()const{return kerb.bystanders()*bystanderFee;}
+    // Nerve and footing decide how hard a knock the rider can ride out.
+    double joltLimit()const{return 5.2+2.4*(balance-.5);}
     int mileage()const{return int(distance()*mileFee);}
-    int score()const{return mileage()+cleared*jumpFee+nearMiss*closeFee+(won()?finishFee:0);}
+    int score()const{return std::max(0,mileage()+cleared*jumpFee+nearMiss*closeFee+(won()?finishFee:0)+extras()-claims());}
     V vehicle(int i)const{
         auto car=traffic[i];
         Route lane(car.start);
-        return lane.p+lane.right*car.x-lane.forward*(time*car.speed-lost[i])+V{0,std::abs(car.x)>5?.12:0,0};
+        return lane.p+lane.right*(car.x+shift[i])-lane.forward*(time*car.speed-lost[i])+V{0,std::abs(car.x)>5?.12:0,0};
     }
     // Moving cars come toward the skater, parked ones face along the route.
     static V heading(int i){return Route(traffic[i].start).forward*(traffic[i].speed?-1.:1.);}
@@ -45,33 +61,164 @@ struct Tow {
             auto &c=cars[i];V at=spot[i]=vehicle(i),f=nose[i]=heading(i),side={-f.z,0,f.x};const Shape &s=shape(traffic[i].model);
             bool seen=false;
             auto look=[&](V p){V d=p-at;double ahead=dot(d,f)-s.half;seen|=ahead>-.2&&ahead<24&&std::abs(dot(d,side))<s.wide+.45&&p.y<s.roof;};
+            for(auto &w:kerb.people)if(w.state==Kerb::Walker::Down){look(w.body[0]);look(w.body[2]);}
+            bool fallen=seen;
             if(phase==Ride)look(board+V{0,.6,0});else for(int k:{0,1,2,8,10})look(man.body[k]);
             noticed[i]=seen&&c.v>0?noticed[i]+dt:0;
             // Everybody leans on the horn. Brakes only for somebody lying in the lane.
             if(noticed[i]>.3&&c.horn<time-1.6&&c.v>2)c.horn=time;
             if(c.struck){c.struck=false;c.wait=3.2;}
             c.wait=std::max(0.,c.wait-dt);
-            double cruise=traffic[i].speed,want=phase==Spill&&noticed[i]>.5?-8.2:c.wait>0||cruise==0?-6.5:(cruise-c.v)*1.2;
+            double cruise=traffic[i].speed,want=(phase==Spill||fallen)&&noticed[i]>.5?-8.2:c.wait>0||cruise==0?-6.5:(cruise-c.v)*1.2;
             if(c.v!=cruise||want<0)c.v=std::max(0.,c.v+std::min(want,2.2)*dt);
             lost[i]+=(cruise==0?c.v:cruise-c.v)*dt;
+            // Tyres let a struck car skid sideways a little before they hold.
+            shift[i]+=shove[i]*dt;shove[i]-=std::copysign(std::min(std::abs(shove[i]),7*dt),shove[i]);
             c.settle();
         }
     }
-    void strikeTraffic(int point){
+    void strikeTraffic(Game &m,int point,double weight,bool performer){
         for(int j=0;j<trafficCount;j++){
             V at=spot[j];const Shape &s=shape(traffic[j].model);
-            if((man.body[point]-at).len()>s.half+1.6)continue;
+            if((m.body[point]-at).len()>s.half+1.6)continue;
             V f=nose[j],side={-f.z,0,f.x};auto &c=cars[j];V pace=f*c.v;bool across=std::abs(f.x)>.5;
             for(int part=0;part<2;part++){
                 double low=part?s.waist:0,high=part?s.roof:s.waist,along=part?s.cabin:s.half,wide=part?s.wide*.86:s.wide;
-                V was=man.body[point]-man.prev[point];
-                man.solid(point,at+f*(part?s.cabinAt:0)+V{0,(low+high)*.5+c.heave,0},across?V{along,(high-low)*.5,wide}:V{wide,(high-low)*.5,along},0,pace);
-                V dv=(man.body[point]-man.prev[point]-was)*(1/dt);double blow=dv.len();
+                V was=m.body[point]-m.prev[point];
+                m.solid(point,at+f*(part?s.cabinAt:0)+V{0,(low+high)*.5+c.heave,0},across?V{along,(high-low)*.5,wide}:V{wide,(high-low)*.5,along},0,pace);
+                V dv=(m.body[point]-m.prev[point]-was)*(1/dt);double blow=dv.len();
                 if(blow<1e-6)continue;
                 // Equal and opposite, in the car's own axes.
-                V push=dv*(-mass/c.mass),d=man.body[point]-at;
+                V push=dv*(-weight/c.mass),d=m.body[point]-at;
                 c.take({dot(d,f),d.y,dot(d,side)},{dot(push,f),push.y,dot(push,side)},blow,false);
-                if(blow>2.5){if(lastCar!=j||time-lastStrike>.5)strikes++;lastCar=j;lastStrike=time;}
+                shove[j]+=dot(push,Route(traffic[j].start).right);
+                if(performer&&blow>2.5){if(lastCar!=j||time-lastStrike>.5)strikes++;lastCar=j;lastStrike=time;}
+            }
+        }
+    }
+    // A body part against bins and mailboxes: both sides get their share of the momentum.
+    void strikeProps(Game &m,int point,double weight,bool performer){
+        for(int j=0;j<Kerb::count;j++){
+            auto &o=kerb.props[j];V away=m.body[point]-o.p;
+            if(std::abs(away.x)>1.2||std::abs(away.z)>1.2)continue;
+            int kind=Kerb::sites[j].kind;V h=Kerb::corner(o,kind);
+            bool across=std::abs(std::sin(o.spin))>.7;if(across)std::swap(h.x,h.z);
+            double pain=m.impact;int worst=m.worst;V was=m.body[point]-m.prev[point];
+            m.solid(point,o.p,h,0,o.v);
+            V dv=(m.body[point]-m.prev[point]-was)*(1/dt);double blow=dv.len();
+            if(blow<1e-6)continue;
+            double share=Kerb::mass(kind)/(Kerb::mass(kind)+weight);
+            m.prev[point]=m.body[point]-was-dv*(share*dt);
+            if(m.impact>pain){m.impact=std::max(pain,blow/1.12*share);if(m.impact==pain)m.worst=worst;}
+            V push=dv*(-share*weight/Kerb::mass(kind));
+            if(blow>.4||o.loose)kerb.knock(j,push,away.y,performer);
+        }
+    }
+    // Bodies against bodies, equal masses.
+    void collide(Game &a,double massA,std::array<V,11> &body,std::array<V,11> &prev,double massB,double &pain){
+        for(int i=0;i<11;i++)for(int k=0;k<11;k++){
+            V d=a.body[i]-body[k];double reach=.22,l=d.len();if(l>=reach||l<1e-6)continue;
+            V n=d*(1/l);double share=massB/(massA+massB),closing=-dot((a.body[i]-a.prev[i])-(body[k]-prev[k]),n);
+            V va=a.body[i]-a.prev[i],vb=body[k]-prev[k];
+            if(closing>0){va=va+n*(closing*1.1*share);vb=vb-n*(closing*1.1*(1-share));
+                double felt=closing/dt;if(felt*share>a.impact){a.impact=felt*share;a.worst=i;}pain=std::max(pain,felt*(1-share));}
+            a.body[i]=a.body[i]+n*((reach-l)*share);body[k]=body[k]-n*((reach-l)*(1-share));
+            a.prev[i]=a.body[i]-va;prev[k]=body[k]-vb;
+        }
+    }
+    void tumblePerson(Kerb::Walker &w){
+        if(w.still>.7)return;
+        static thread_local Game m;
+        m.body=w.body;m.prev=w.prev;m.side=w.side;m.impact=w.impact;m.stature=1;
+        for(int i=0;i<11;i++){V p=m.body[i],v=(p-m.prev[i])*.998;m.prev[i]=p;m.body[i]=p+v+V{0,-gravity*dt*dt,0};}
+        for(int k=0;k<6;k++){
+            for(auto j:bones)m.constrain(j,1);
+            for(auto j:braces)m.constrain(j,.21);
+            m.jointLimits();m.torsoContacts();
+            for(int i=0;i<11;i++){
+                V q=m.body[i];m.solid(i,{q.x,Route::height(q)-.5,q.z},{12,.5,5},0,{});
+                strikeTraffic(m,i,70./11,false);strikeProps(m,i,70./11,false);
+                for(double d:planters)for(double side:{-1.,1.})m.solid(i,planterCenter(d,side),{2,.52,2},0,{});
+            }
+        }
+        bool touch[11]{};int contacts=0;
+        for(int i=0;i<11;i++)contacts+=touch[i]=m.body[i].y-Route::height(m.body[i])<.2;
+        double pace=0;
+        for(int i=0;i<11;i++){
+            V v=m.body[i]-m.prev[i];pace=std::max(pace,v.len()/dt);
+            if(!touch[i])continue;
+            v.y=0;double speed=v.len(),loss=.75*gravity*dt*dt*11./contacts;
+            if(speed>1e-9)m.prev[i]=m.prev[i]+v*(std::min(speed,loss)/speed);
+        }
+        m.trackRoll();
+        w.body=m.body;w.prev=m.prev;w.side=m.side;w.impact=m.impact;w.p={m.body[0].x,Route::height(m.body[0]),m.body[0].z};
+        w.still=pace<.35?w.still+dt:0;
+    }
+    // The rider is a lid with a person on it: wide at the bottom, narrower above.
+    void bump(V n,double closing,double other,double bounce,double body,V &given){
+        double pull=(1+bounce)*closing/(1/body+1/other);
+        velocity=velocity+n*(pull/body);jolt+=pull/body;given=n*(-pull/other);
+    }
+    void rideThrough(){
+        double body=mass*11;V flat{velocity.x,0,velocity.z};
+        for(int j=0;j<Kerb::count;j++){
+            auto &o=kerb.props[j];V d=board-o.p;d.y=0;if(d.len()>1.3||o.grace>0)continue;
+            int kind=Kerb::sites[j].kind;V h=Kerb::corner(o,kind);
+            double top=o.p.y+h.y,low=o.loose||kind==Kerb::Bin?o.p.y-h.y:Route::height(o.p);
+            if(board.y>top||board.y+1.55<low)continue;
+            // Standing mailboxes meet the lid at the post and the rider at the box.
+            if(!o.loose&&kind!=Kerb::Bin)h={.2,h.y,.1};
+            double c=std::cos(o.spin),n=std::sin(o.spin);V q={d.x*c-d.z*n,0,d.x*n+d.z*c};
+            V gap={q.x-std::clamp(q.x,-h.x,h.x),0,q.z-std::clamp(q.z,-h.z,h.z)};
+            double reach=.46,l=gap.len();if(l>=reach)continue;
+            V local=l>1e-6?gap*(1/l):unit(q+V{0,0,1e-6}),normal={local.x*c+local.z*n,0,-local.x*n+local.z*c};
+            double closing=-dot(flat-V{o.v.x,0,o.v.z},normal);if(closing<=0)continue;
+            // The lid takes a bin's wheels away, so it goes over backwards. A mailbox leaves its post.
+            double arm=kind==Kerb::Bin&&!o.loose?board.y+.15-o.p.y:.05,moved=Kerb::carried(kind,arm);
+            V given;bump(normal,closing,moved,.15,body,given);
+            given=given*(moved/Kerb::mass(kind));
+            V across=Route(station).right;double off=dot(d,across);
+            given=given-across*(std::copysign(.16*closing,off))+V{0,(kind==Kerb::Bin?.20:.26)*closing,0};
+            kerb.knock(j,given,arm,true);o.grace=.4;
+        }
+        for(int j=0;j<Kerb::crowd;j++){
+            auto &w=kerb.people[j];V d=w.p-board;d.y=0;if(d.len()>2.2||board.y>1.5)continue;
+            if(w.state!=Kerb::Walker::Down&&d.len()<.62&&dot(flat-w.v,d)>0)kerb.topple(j,true);
+            if(w.state!=Kerb::Walker::Down)continue;
+            bool met=false;
+            for(int i=0;i<11;i++){
+                V &p=w.body[i],&old=w.prev[i];V away=p-board;double height=away.y;away.y=0;
+                double reach=height<.4?.50:.36,l=away.len();
+                if(height<0||height>1.65||l>=reach)continue;
+                V n=l>1e-6?away*(1/l):unit(flat);V v=(p-old)*(1/dt);
+                double closing=dot(velocity-v,n);
+                p=p+n*(reach-l);met=true;
+                if(closing>0){V given;bump(n*-1,closing,70./11,.1,body,given);v=v+given+V{0,.04*closing,0};w.impact=std::max(w.impact,closing*.92);w.still=0;}
+                old=p-v*dt;
+            }
+            if(met){
+                static thread_local Game m;m.body=w.body;m.prev=w.prev;m.stature=1;
+                for(int k=0;k<8;k++){for(auto q:bones)m.constrain(q,1);for(auto q:braces)m.constrain(q,.21);}
+                w.body=m.body;w.prev=m.prev;
+            }
+        }
+    }
+    void stepKerb(){
+        for(int i=0;i<Kerb::crowd;i++){
+            auto &w=kerb.people[i];
+            if(w.state==Kerb::Walker::Down)tumblePerson(w);else kerb.stroll(i,phase==Ride,board,velocity);
+        }
+        for(int i=0;i<Kerb::count;i++){
+            auto &o=kerb.props[i];if(!o.loose)continue;
+            kerb.roll(i);
+            // A can rolling in the road gets batted on by the next car.
+            for(int j=0;j<trafficCount;j++){
+                V f=nose[j],side={-f.z,0,f.x},d=o.p-spot[j];const Shape &s=shape(traffic[j].model);
+                double along=dot(d,f),over=dot(d,side),a=s.half+.3-std::abs(along),b=s.wide+.3-std::abs(over);
+                if(a<=0||b<=0||o.p.y>s.waist+.3)continue;
+                V n=a<b?f*std::copysign(1.,along):side*std::copysign(1.,over);
+                o.p=o.p+n*std::min(a,b);double closing=dot(f*cars[j].v-o.v,n);
+                if(closing>0){kerb.knock(i,n*(closing*1.3)+V{0,closing*.12,0},-.2,false);cars[j].v=std::max(0.,cars[j].v-closing*1.3*Kerb::mass(Kerb::sites[i].kind)/cars[j].mass*std::abs(dot(n,f)));}
             }
         }
     }
@@ -143,7 +290,7 @@ struct Tow {
         time+=dt;
         Route tractor(towStation()),r(station);
         hitch=tractor.p+V{0,.78,0};
-        driveTraffic();
+        driveTraffic();stepKerb();
         if(phase==Spill){
             fall+=dt;
             velocity.y-=gravity*dt;
@@ -165,7 +312,7 @@ struct Tow {
                 for(int i=0;i<11;i++){
                     auto q0=man.body[i];man.solid(i,{q0.x,Route::height(q0)-.5,q0.z},{12,.5,5},0,{});
                     for(double d:hurdles)if(towStation()>d-.5)man.solid(i,Route(d).p+V{0,.26,0},d==hurdles[1]?V{.19,.26,1.8}:V{1.8,.26,.19},0,{});
-                    strikeTraffic(i);
+                    strikeTraffic(man,i,mass,true);strikeProps(man,i,mass,true);
                     for(double d:planters)for(double side:{-1.,1.})
                         man.solid(i,planterCenter(d,side),{2,.52,2},0,{});
                 }
@@ -178,8 +325,16 @@ struct Tow {
                 double speed=v.len(),loss=.7*gravity*dt*dt*11./contacts;
                 if(speed>1e-9)man.prev[i]=man.prev[i]+v*(std::min(speed,loss)/speed);
             }
+            // Passers-by in the way of a sliding performer go over too.
+            for(int j=0;j<Kerb::crowd;j++){
+                auto &w=kerb.people[j];V d=w.body[0]-man.body[0];if(d.len()>2.6)continue;
+                if(w.state!=Kerb::Walker::Down)for(int i=0;i<11;i++)for(int k:{0,1,2,7,8,9,10})
+                    if((man.body[i]-w.body[k]).len()<.24)kerb.topple(j,true);
+                if(w.state==Kerb::Walker::Down){w.still=0;collide(man,mass,w.body,w.prev,70./11,w.impact);}
+            }
+            if(contacts>=2){V v=man.body[0]-man.prev[0];slid+=std::hypot(v.x,v.z);}
             man.trackRoll();
-            damage=man.impact;
+            damage=std::max(damage,man.impact);
             if(fall>=2.3)phase=Done;
             return;
         }
@@ -233,7 +388,11 @@ struct Tow {
         }
         springSpeed+=(-105*compression-13.5*springSpeed)*dt;
         compression=std::clamp(compression+springSpeed*dt,0.,.27);
+        jolt*=1-dt*4;
+        rideThrough();
+        damage=std::max(damage,jolt);
         deck=board;poseRider();
+        if(jolt>joltLimit()){spill(false);return;}
         if(Route::roadOffset(board)>10.7||std::abs(lateral())>10.5||towStation()-station>17){spill(false);return;}
         for(double d:planters)if(std::abs(station-d)<2.3&&std::abs(std::abs(lateral())-7.7)<2.25&&board.y<1.16){
             spill(false);return;

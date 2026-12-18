@@ -6,7 +6,9 @@ static const Trim& trim(int model){
     return table[model];
 }
 // The red channel of the packed map marks paint. It travels in the emission slot and is cleared again.
-static SCNMaterial *coat(NSString *name,int paint,int band=-1,double low=0,double high=0){
+// seams: door edges along the car (z), then the height they stop at. rust: 0 clean .. 1 neglected.
+struct Seams {double side=9,front=0,middle=0,rear=0,top=0,rust=0;};
+static SCNMaterial *coat(NSString *name,int paint,int band=-1,double low=0,double high=0,Seams door={}){
     auto m=skin([name stringByAppendingString:@"1"],nil);m.lightingModelName=SCNLightingModelPhysicallyBased;
     auto packed=surface([name stringByAppendingString:@"2"]);
     m.roughness.contents=packed;m.roughness.textureComponents=SCNColorMaskGreen;
@@ -22,16 +24,23 @@ static SCNMaterial *coat(NSString *name,int paint,int band=-1,double low=0,doubl
         "float blot=sin(at.x*5.1+at.z*3.7)*sin(at.z*7.3-at.y*6.1)*sin(at.y*11.+at.x*8.3)*.5+.5;\n"
         "float3 tone=mix(%@,%@,two)*_surface.diffuse.rgb*(.93+.11*blot);\n"
         "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,tone,paint);\n"
+        "float flank=step(%.3f,abs(at.x))*step(.30,at.y)*step(at.y,%.3f);\n"
+        "float gap=min(abs(at.z-(%.3f)),min(abs(at.z-(%.3f)),abs(at.z-(%.3f))));\n"
+        "float sill=abs(at.y-.31)+step(at.z,%.3f)+step(%.3f,at.z)+step(abs(at.x),%.3f);\n"
+        "float seam=max(flank*(1.-smoothstep(.004,.010,gap)),1.-smoothstep(.004,.010,sill));\n"
+        "float flake=sin(at.x*61.+at.z*43.)*sin(at.z*77.-at.y*53.)*.5+.5;\n"
+        "float rot=%.2f*paint*smoothstep(.60,.30,at.y)*smoothstep(.62,.86,blot*.75+flake*.4);\n"
+        "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.17,.062,.022)*(.7+.6*flake),rot);_surface.diffuse.rgb*=1.-.82*seam*paint;\n"
         "float dirt=smoothstep(.62,.18,at.y)*(.35+.55*blot);\n"
         "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.115,.092,.068),dirt*.62);\n"
-        "_surface.roughness=mix(_surface.roughness,.88,dirt*.8);_surface.clearCoat=paint*(1.-dirt);\n",
-        band<0?0.:1.,low-.006,low+.006,high-.006,high+.006,linear(paint),linear(std::max(0,band))]};
+        "_surface.roughness=mix(_surface.roughness,.88,max(dirt*.8,rot));_surface.clearCoat=paint*(1.-max(dirt,rot));\n",
+        band<0?0.:1.,low-.006,low+.006,high-.006,high+.006,linear(paint),linear(std::max(0,band)),door.side,door.top,door.front,door.middle,door.rear,door.front,door.rear,door.side,door.rust]};
     return m;
 }
 static SCNMaterial *carGlass(){
     static SCNMaterial *m=nil;if(m)return m;
     m=[SCNMaterial material];m.lightingModelName=SCNLightingModelPhysicallyBased;m.diffuse.contents=rgb(0x4d5f5a);
-    m.metalness.contents=@.62;m.roughness.contents=@.04;m.transparency=.5;m.doubleSided=YES;m.writesToDepthBuffer=NO;return m;
+    m.metalness.contents=@.62;m.roughness.contents=@.04;m.transparency=.40;m.doubleSided=YES;m.writesToDepthBuffer=NO;return m;
 }
 static NSImage *plate(int serial){
     return drawn(256,128,^{
@@ -44,7 +53,7 @@ static SCNNode *motor(SCNNode *parent,int model,int paint,bool driver=false,int 
     static int serial=0;serial++;
     const Trim &t=trim(model);const Shape &s=shape(model);
     auto car=node(parent,nil,{},0);
-    auto shell=prop(car,t.name,coat(t.name,paint,band,.52,.86));shell.name=t.name;
+    auto shell=prop(car,t.name,coat(t.name,paint,band,.52,.86,{s.wide*.80,-s.cabinAt-s.cabin*.86,-s.cabinAt+(model==Pickup?.42:.10),-s.cabinAt+s.cabin*(model==Pickup?.68:.80),s.waist-.03,serial%3?.35*(serial%2):1.}));shell.name=t.name;
     auto glass=prop(car,[t.name stringByAppendingString:@"Glass"],[carGlass() copy]);glass.name=[t.name stringByAppendingString:@"Glass"];glass.castsShadow=NO;glass.renderingOrder=2;
     auto rubber=coat(t.name,0);rubber.shaderModifiers=nil;rubber.emission.contents=NSColor.blackColor;rubber.clearCoat.contents=@0;
     for(double side:{-1.,1.})for(double z:{t.front,t.rear}){

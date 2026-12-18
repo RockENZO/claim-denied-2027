@@ -418,7 +418,8 @@ static void panel(double x,double y,double w,double h,int c){
                 if(tow.phase==Tow::Ride||tow.phase==Tow::Spill){
                     int prior=tow.cleared,strikes=tow.strikes;double horn=-9;
                     for(auto &c:tow.cars)horn=std::max(horn,c.horn);
-                    tow.step(horizontal());hearStreet(tow,strikes,horn);streetTape.push_back(tow);
+                    int knocked=tow.kerb.bins()+tow.kerb.mail(),people=tow.kerb.bystanders();
+                    tow.step(horizontal());hearStreet(tow,strikes,horn,knocked,people);streetTape.push_back(tow);
                     if(prior!=tow.cleared)[[NSSound soundNamed:@"Pop"] play];
                     if(tow.phase==Tow::Done){
                         // A clean finish still leaves road rash, so the tow is never a risk-free fee.
@@ -804,7 +805,7 @@ int main(int argc,char**argv){@autoreleasepool{
             life=Career{};life.cash=10000;
             [view selectEvent:mode];tap(profile.buttonA);
             int frames=0;
-            while(!life.takes&&frames<3700)@autoreleasepool {
+            while(!life.takes&&frames<(mode==21?11500:3700))@autoreleasepool {
                 if(mode<=19&&frames==516)tap(profile.buttonA);
                 [view simulate:dt*4];frames+=4;
             }
@@ -906,31 +907,41 @@ int main(int argc,char**argv){@autoreleasepool{
         [view selectEvent:23];streetBest=0;
         bool kicker=argc>2&&!strcmp(argv[2],"ramp");helmet=kicker;
         bool cut=argc>2&&!strcmp(argv[2],"cut");
-        bool crash=argc>2&&!strcmp(argv[2],"crash");int struck=0;
+        bool crash=argc>2&&!strcmp(argv[2],"crash"),folkTake=argc>2&&!strcmp(argv[2],"folk"),kerb=folkTake||(argc>2&&!strcmp(argv[2],"kerb"));int struck=0;
         bool wide=argc>2&&!strcmp(argv[2],"wide"),drop=argc>2&&!strcmp(argv[2],"letgo");
         bool video=argc>3&&!strcmp(argv[3],"video");
         for(int i=0;i<=1920;i++)@autoreleasepool {
             if(i==1)tow.jump();
-            for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance()&&(!kicker||d!=hurdles[1]))tow.jump();
+            if(i==1&&folkTake){
+                // Drop in on the pavement just before the person with the cane.
+                tow.station=68;tow.time=tow.station/11.5;Route r(68);tow.board=r.p+r.right*6.9;tow.board.y=Route::height(tow.board);tow.velocity=r.forward*11.5;
+            }
+            for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance()&&(!kicker||d!=hurdles[1])&&!(kerb&&tow.lateral()>3))tow.jump();
             // Demonstration driver only. Live steering comes from the controller.
             double curve=sin(2*Route(tow.station).angle)*(tow.station<78?.5:-.5);
             if(kicker&&tow.station>60&&tow.station<87)curve+=.51;
             if(drop&&i==500)tow.spill(true);
             if(crash){tow.step(std::clamp(curve-(tow.lateral()+(tow.station>60?3:0))*.37,-1.,1.));if(tow.strikes&&!struck)struck=i;}
+            else if(kerb){
+                // Along the right-hand pavement: bins, somebody with a cane, more bins.
+                double lane=tow.station>50&&tow.station<81?tow.station<72?5.9:6.8:0;
+                tow.step(std::clamp(curve-.8*(tow.lateral()-lane)-.12*tow.sideways(),-1.,1.));
+                if(!struck&&(folkTake?tow.station>74:tow.kerb.bins()>0))struck=i;
+            }
             else tow.step(wide&&tow.station>40&&tow.station<62?-.15:cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
             if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,11);
-            if(crash&&!video?struck&&(i-struck)%24==0&&i-struck<=264&&tow.phase!=Tow::Done:video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||i==1920){
+            if((crash||kerb)&&!video?struck&&(i-struck)%(kerb?12:24)==0&&i-struck<=264&&tow.phase!=Tow::Done:video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||i==1920){
                 streetBest=tow.won()?tow.score():0;syncTow();
                 [SCNTransaction flush];if(!video||!i)(void)view.snapshot;
                 NSImage *pic=view.snapshot;
                 pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 NSString *file=video?[NSString stringWithFormat:@".build/%@/%04d.jpg",kicker?@"ride-reel":@"tow-reel",i/5]:
-                    [NSString stringWithFormat:@".build/%@%d.jpg",kicker?@"ramp":cut?@"cut":wide?@"wide":drop?@"letgo":crash?@"crash":@"street",i-struck];
+                    [NSString stringWithFormat:@".build/%@%d.jpg",kicker?@"ramp":cut?@"cut":wide?@"wide":drop?@"letgo":crash?@"crash":kerb?folkTake?@"folk":@"kerb":@"street",i-struck];
                 if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:file atomically:YES])return 1;
             }
         }
-        return tow.won()||(crash&&struck)?0:1;
+        return tow.won()||((crash||kerb)&&struck)?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--air")==0){
         // One aimed launch from fixed inputs: --air [glass|parked|smash|slide|pool|bay|traffic|forward] [wait ticks] [all|video].

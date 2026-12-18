@@ -1,12 +1,11 @@
 #include "../Unreal/Source/Claims/Tow.h"
+#include "KerbScene.h"
 static bool street=false,helmet=false;
 static Tow tow;
 static std::vector<Tow> streetTape;
 static Tow freshTow();
 static int streetBest;
 static SCNScene *avenue;
-static SCNNode *onlookers[5];
-static constexpr double crowdStops[]={12,38,68,105,143};
 static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[3],*roadLight,*skyline;
 static const Tow& currentTow(){return replay?streetTape[cursor]:tow;}
 static SCNNode *deckShadow;
@@ -58,7 +57,7 @@ static void makeStreet(){
         lot.geometry.firstMaterial=cement(w/3,28,0xd5d2c8);
         auto walk=node(sidewalks,[SCNPlane planeWithWidth:w height:86],{x,.109,z},white);
         walk.eulerAngles=xyz({-M_PI_2,0,0});
-        walk.geometry.firstMaterial=cement(w/2.8,31,0xe1d9c9);
+        walk.geometry.firstMaterial=pavement(w/2.8,31);
         for(int j=1;j<w/2;j++)
             box(sidewalks,{span.x+2*j,.111,-54+side*6.25},{.018,.004,2.47},0x716e66);
         auto lawn=box(sidewalks,{x,.06,z+side*1.25},{w-5,.12,83.5},white);
@@ -245,6 +244,8 @@ static void makeStreet(){
         if(i!=1&&i!=4){
             auto fence=node(sidewalks,nil,r.p+r.right*(side*10.74),0);
             fence.eulerAngles=xyz({0,-r.angle-side*M_PI_2,0});
+            // Chain link, as in the original. One garden keeps its pickets.
+            if(station!=68||side>0){wireFence(fence);continue;}
             for(int j=-8;j<=8;j++)box(fence,{j*.26,.58,0},{.20,.94,.065},0xe3dbc4);
             for(double y:{.4,.85})box(fence,{0,y,0},{4.6,.09,.13},0xb5ae9b);
             continue;
@@ -256,6 +257,11 @@ static void makeStreet(){
         auto ad=node(rail,[SCNPlane planeWithWidth:4.4 height:.99],{0,.89,.02},white);
         ad.geometry.firstMaterial.diffuse.contents=banner;
     }
+    // A motorhome and a trailer between the houses, shrubs on the lawns.
+    camper(sidewalks,{-15.2,.12,.4},-M_PI_2,false);camper(sidewalks,{36,.12,-54+15.4},0,true);
+    camper(sidewalks,{Route::east+15.6,.12,-108},M_PI_2,false);camper(sidewalks,{36.6,.12,-54-16.2},M_PI,false);
+    for(int i=0;i<34;i++){double s=2+5.4*i,side=i%2?-1:1;Route r(s);V at=r.p+r.right*(side*(11.7+.35*sin(i*2.)));at.y=.1;
+        bool clear=std::min({std::abs(at.x),std::abs(at.x-Route::east),std::abs(at.z+Route::north)})>11;if(clear)shrub(sidewalks,at,.72+.22*sin(i*3.1),i);}
     // Flush iron storm drains on the straight sections, clear of the crosswalks.
     for(double s:{9.,29.,71.,96.,140.,160.})for(double side:{-1.,1.}){
         Route r(s);
@@ -270,7 +276,7 @@ static void makeStreet(){
     for(int i=0;i<20;i++)for(int j=0;j<2;j++)
         box(sidewalks,end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
     [stage addChildNode:sidewalks.flattenedClone];[sidewalks removeFromParentNode];
-    for(auto &person:onlookers)person=node(stage,nil,{},0);
+    makeKerb(stage);
     // The original's red and white pickup does the towing.
     tug=motor(stage,Pickup,0xa3201a,true,0xeeebe0);
     constexpr int coats[]={0xd9d0b4,0xeeece4,0x8fb0c4,0xe0a81c,0xd8d6cc,0x24362c,0x17181b,0xb8c6cc,0x6d2a26};
@@ -281,16 +287,12 @@ static void makeStreet(){
     }
     deckShadow=node(stage,nil,{},0);
     for(int i=0;i<4;i++){
-        auto contact=oval(deckShadow,{0,.004*i,0},{.155+i*.056,.002,.48+i*.072},0x151117);
+        auto contact=oval(deckShadow,{0,.004*i,0},{.43+i*.05,.002,.43+i*.05},0x151117);
         contact.castsShadow=NO;contact.opacity=.29-.053*i;
         contact.geometry.firstMaterial.writesToDepthBuffer=NO;
     }
     boardNode=node(stage,nil,{},0);
-    box(boardNode,{0,.105,0},{.27,.065,.96},0x232428,.03);
-    box(boardNode,{0,.079,0},{.26,.035,.94},0xda472c,.015);
-    for(double s:{-1.,1.})for(double z:{-.34,.34})
-        pipe3(boardNode,{s*.095,.049,z},{s*.157,.049,z},.049,white);
-    for(double z:{-.34,.34})pipe3(boardNode,{-.11,.047,z},{.11,.047,z},.017,0xbfc2ca);
+    steelLid(boardNode);
     handle=pipe3(stage,{-.255,0,0},{.255,0,0},.021,0x1b2024);
     for(double s:{-1.,1.}){
         pipe3(handle,{0,s*.07,0},{0,s*.24,0},.029,0x313940);
@@ -308,18 +310,7 @@ static void makeStreet(){
 }
 static void syncTow(){
     const auto &t=currentTow();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
-    for(int i=0;i<5;i++){
-        double s=crowdStops[i],side=i%2?-1:1;
-        Route sidewalk(s);
-        V verge=sidewalk.p+sidewalk.right*(side*6.32);
-        double pass=std::clamp((8.-(t.board-verge).len())/4.,0.,1.);
-        // The crew steps clear of the tow line before the skater reaches the curb.
-        double retreat=std::clamp((t.station-s+11.)/7.,0.,1.);
-        auto person=onlookers[i];
-        person.position=xyz(verge+sidewalk.right*(side*retreat*2.6)+V{0,.12,0});
-        person.eulerAngles=xyz({0,side*1.96-sidewalk.angle,0});
-        person.geometry=crewPose[1][int(pass*12)];
-    }
+    syncKerb(t);
     Route route(t.station),tractor(t.towStation());
     Game local=t.man;
     for(auto &part:local.body){
@@ -344,6 +335,9 @@ static void syncTow(){
     boardNode.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),simd_mul(
         simd_quaternion(float(t.deckPitch()),F3{1,0,0}),
         simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
+    // The round lid digs in one edge through a turn.
+    if(t.phase==Tow::Ride)boardNode.simdOrientation=simd_mul(simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),
+        simd_quaternion(float(-t.carve*.4),F3{0,0,1})),simd_mul(simd_quaternion(float(t.deckPitch()),F3{1,0,0}),simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
     for(int i=0;i<trafficCount;i++){
         auto &c=t.cars[i];V f=Tow::heading(i);
         cars[i].position=xyz(t.vehicle(i)+V{0,c.heave,0});
@@ -392,21 +386,29 @@ static void syncTow(){
     roadLight.position=xyz(subject+V{-12,12,-7});skyline.position=chase.position;
     [SCNTransaction commit];
 }
+static NSArray *receipt(const Tow &t){
+    NSMutableArray *rows=[NSMutableArray arrayWithObject:@[@"mileage",cash(t.mileage())]];
+    [rows addObject:@[[NSString stringWithFormat:@"jumps   × %d     close calls   × %d",t.cleared,t.nearMiss],cash(t.cleared*Tow::jumpFee+t.nearMiss*Tow::closeFee)]];
+    [rows addObject:@[[NSString stringWithFormat:@"bins × %d   mail × %d   slid %d yd%@",t.kerb.bins(),t.kerb.mail(),t.yards(),t.strikes?@"   car":@""],cash(t.extras())]];
+    if(t.claims())[rows addObject:@[[NSString stringWithFormat:@"third-party claims   × %d",t.kerb.bystanders()],[NSString stringWithFormat:@"-$%d",t.claims()]]];
+    [rows addObject:@[@"finish bonus",cash(t.won()?Tow::finishFee:0)]];
+    return rows;
+}
 static void drawTow(){
     const auto &t=currentTow();
     if(t.phase==Tow::Done&&!replay){
         bill(t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
-            t.won()?@"Your commute is no longer reimbursable.":@"The board made it. HR has questions.",
-            @[@[@"mileage",cash(t.mileage())],@[[NSString stringWithFormat:@"jumps   × %d",t.cleared],cash(t.cleared*Tow::jumpFee)],
-              @[[NSString stringWithFormat:@"close calls   × %d",t.nearMiss],cash(t.nearMiss*Tow::closeFee)],@[@"finish bonus",cash(t.won()?Tow::finishFee:0)]],
+            t.won()?@"Your commute is no longer reimbursable.":@"The bin lid made it. HR has questions.",
+            receipt(t),
             cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
         type([NSString stringWithFormat:@"best    $%d",streetBest],1144,183,23,paper,1);
         headshot(114,288,280,t.won()?0:-8);return;
     }
-    clockBug(t.time,@"rush hour");
-    objective(440,Finish,[NSString stringWithFormat:@"%d / 180 m",int(t.distance())],t.won());
-    objective(642,Jump,[NSString stringWithFormat:@"%d / 3 jumps",t.cleared],t.cleared==3);
-    objective(851,Chain,[NSString stringWithFormat:@"%d close calls",t.nearMiss]);
+    clockBug(std::max(0.,Tow::clockLimit-t.time),@"rush hour");
+    NSArray *counts=@[@"",[NSString stringWithFormat:@"%d yd",t.yards()],[NSString stringWithFormat:@"%d/1",std::min(1,t.strikes)],
+        [NSString stringWithFormat:@"%d/%d",t.kerb.bins(),Tow::binGoal],[NSString stringWithFormat:@"%d/%d",t.kerb.mail(),Tow::mailGoal]];
+    for(int k=0;k<5;k++)streetIcon(k,372+k*132,t.goal(k),counts[k]);
+    type([NSString stringWithFormat:@"%d/3 jumps    %d close calls",t.cleared,t.nearMiss],42,107,19);
     objective(1105,Money,cash(t.score()));
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
@@ -420,12 +422,12 @@ static void drawTow(){
         cut(496,146,288,48,blackInk);
         type(start==Route::first?@"RIGHT   →":@"←   LEFT",640,150,31,0xffdc48,.5);
     }
-    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&!(d==hurdles[1]&&t.station<76)&&!((t.launched||Route::ramp(t.board)>0)&&d==hurdles[1])){
+    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&std::abs(t.lateral())<2.9&&!(d==hurdles[1]&&t.station<76)&&!((t.launched||Route::ramp(t.board)>0)&&d==hurdles[1])){
         cut(535,161,210,56,redInk);
         type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;
     }
     type(@"rope tension",226,617,20);meter(226,652,178,t.tension/26);
     prompt(@"steer",padUI?@"LS":@"A D",559);
-    prompt(@"let go",padUI?@"RB":@"E",601);
+    prompt(@"bail out",padUI?@"RB":@"E",601);
     prompt(t.phase==Tow::Ready?@"start":@"jump",padUI?@"A":@"SPACE",643);
 }

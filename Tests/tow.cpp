@@ -148,4 +148,76 @@ int main(){
     printf("body in the lane: honked at %.1f s, car at %.2f m/s, %.1f m away\n",lying.cars[0].horn,lying.cars[0].v,gap);
     Tow calm;calm.jump();for(int i=0;i<3200&&calm.phase!=Tow::Done;i++)calm.step(drive(calm));
     for(int j=0;j<trafficCount;j++)assert(calm.lost[j]==0&&calm.cars[j].v==traffic[j].speed&&!calm.cars[j].dents);
+    // Along the kerb. Put the rider on the pavement just before a target and hold that line.
+    auto place=[](double s,double x,double pace=11.5){
+        Tow t;t.jump();Route r(s);t.station=s;t.time=s/11.5;t.board=r.p+r.right*x;t.board.y=Route::height(t.board);t.velocity=r.forward*pace;return t;
+    };
+    auto hold=[](Tow &t,double x){t.step(std::clamp(x-t.lateral(),-1.,1.));};
+    // Nothing on the kerb moves by itself, and people stay on their beat with limbs the right length.
+    {
+        Tow t;for(int i=0;i<2400;i++){
+            t.stepKerb();
+            for(auto &o:t.kerb.props)assert(!o.loose&&!o.hit);
+            for(int j=0;j<Kerb::crowd;j++){
+                auto &w=t.kerb.people[j];assert(w.state==Kerb::Walker::Stroll&&std::abs(w.s-Kerb::beats[j].s)<=Kerb::beats[j].range+.05);
+                for(int k=1;k<11;k++)assert(w.body[k].y>.05&&(w.body[k]-w.body[0]).len()<1.2);
+            }
+        }
+    }
+    // A bin and both mailboxes: the prop leaves, the rider slows a little and stays on.
+    for(int j:{0,2,4,19,20}){
+        auto q=Kerb::sites[j];Tow t=place(q.s-3,q.x);double before=0,lost=0,quick=0;
+        for(int i=0;i<200&&t.phase==Tow::Ride&&t.station<q.s+1.2;i++){
+            double v=t.velocity.len();bool was=t.kerb.props[j].hit;hold(t,q.x);
+            if(!was&&t.kerb.props[j].hit){before=v;lost=v-t.velocity.len();quick=t.kerb.props[j].v.len();}
+        }
+        bool riding=t.phase==Tow::Ride;auto start=Route(q.s).p+Route(q.s).right*q.x;
+        for(int i=0;i<600;i++)t.kerb.roll(j);
+        auto &o=t.kerb.props[j];V d=o.p-start;double flew=std::hypot(d.x,d.z);
+        printf("%s: rider %.1f m/s loses %.2f, prop leaves at %.1f, travels %.1f m, rests tipped %.0f deg\n",
+            q.kind==Kerb::Bin?"bin":q.kind==Kerb::Tin?"tin mailbox":"wooden mailbox",before,lost,quick,flew,o.tip*57.3);
+        assert(o.hit&&riding&&lost>.1&&lost<2.5&&quick<before*1.6);
+        assert(flew>1&&flew<30&&o.v.len()<.2&&o.p.y>Route::height(o.p));
+    }
+    // Somebody too slow to get out of the way goes over, keeps their shape, stays above ground and costs money.
+    {
+        auto beat=Kerb::beats[2];Tow t=place(beat.s-4,beat.x);double stretch=0,low=9,pace=t.velocity.len();
+        for(int i=0;i<700&&t.phase!=Tow::Done;i++){
+            hold(t,beat.x);auto &w=t.kerb.people[2];
+            if(t.phase==Tow::Ride&&t.station<beat.s+2)pace=std::min(pace,t.velocity.len());
+            if(w.state==Kerb::Walker::Down){
+                for(auto q:bones)stretch=std::max(stretch,std::abs((w.body[q.a]-w.body[q.b]).len()/(pose[q.a]-pose[q.b]).len()-1));
+                for(auto p:w.body){low=std::min(low,p.y);assert(std::isfinite(p.len())&&p.y<3);}
+            }
+        }
+        auto &w=t.kerb.people[2];
+        printf("pedestrian: felt %.1f m/s, rider down to %.1f m/s, limbs stretch %.0f%%, lowest %.2f m, %d to pay\n",w.impact,pace,stretch*100,low,t.claims());
+        assert(w.state==Kerb::Walker::Down&&w.struck&&w.impact>2&&pace<11.3&&stretch<.4&&low>.0);
+        assert(t.kerb.bystanders()>=1&&t.claims()==t.kerb.bystanders()*Tow::bystanderFee&&t.score()>=0);
+    }
+    // With room to see it coming the quick ones step aside.
+    {
+        auto beat=Kerb::beats[3];// Closer than the parked car behind them, and a little to one side.
+        Tow t=place(beat.s-4,beat.x+.5);bool dodged=false;
+        for(int i=0;i<200&&t.phase==Tow::Ride&&t.station<beat.s+4;i++){hold(t,beat.x+.5);dodged|=t.kerb.people[3].state==Kerb::Walker::Dodge;}
+        printf("quick pedestrian: %s, struck %d\n",dodged?"sidesteps":"stands",t.kerb.people[3].struck);
+        assert(dodged&&!t.kerb.people[3].struck);
+    }
+    // A shoved car skids sideways against its tyres and stops.
+    {
+        Tow t;t.shove[16]=1.4;double was=t.shift[16];
+        for(int i=0;i<240;i++)t.driveTraffic();
+        printf("car shoved sideways at 1.4 m/s: skids %.0f mm\n",(t.shift[16]-was)*1000);
+        assert(t.shove[16]==0&&t.shift[16]>.10&&t.shift[16]<.18);
+    }
+    // The icons, what they pay, and no negative pay slips.
+    {
+        Tow t;assert(!t.goal(0)&&t.extras()==0&&t.claims()==0);
+        for(int i=0;i<Kerb::count;i++)if(Kerb::sites[i].kind==Kerb::Bin&&t.kerb.bins()<Tow::binGoal)t.kerb.props[i].hit=true;
+        assert(t.goal(3)&&!t.goal(4)&&t.extras()==Tow::binGoal*Tow::binFee);
+        for(int i=0;i<Kerb::count;i++)if(Kerb::sites[i].kind!=Kerb::Bin&&t.kerb.mail()<Tow::mailGoal)t.kerb.props[i].hit=true;
+        assert(t.goal(4)&&!t.goal(0));t.strikes=1;assert(t.goal(2)&&t.goal(0));
+        assert(t.extras()==Tow::binGoal*Tow::binFee+Tow::mailGoal*Tow::mailFee+Tow::carFee+Tow::sweepFee);
+        Tow sued;for(auto &w:sued.kerb.people)w.struck=true;assert(sued.score()==0);
+    }
 }

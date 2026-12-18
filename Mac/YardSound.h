@@ -40,7 +40,9 @@ static void hearYard(const Yard &y,int panes,int splashes,double horn){
     if(y.splashes>splashes)sayYard(1,std::min(.8,.2+.03*y.splash[(y.splashes-1)%y.splash.size()].size));
     double last=-9;for(auto &v:y.traffic)last=std::max(last,v.horn);if(last>horn)sayYard(2,.35);
 }
-template<class Street> static void hearStreet(const Street &t,int strikes,double horn){
+template<class Street> static void hearStreet(const Street &t,int strikes,double horn,int knocked,int people){
+    // Bins boom, mailboxes ring, people mostly complain.
+    if(t.kerb.bins()+t.kerb.mail()>knocked)sayYard(3,.5);else if(t.kerb.bystanders()>people)sayYard(3,.22);
     if(t.strikes>strikes)sayYard(3,.8);
     double last=-9;for(auto &c:t.cars)last=std::max(last,c.horn);if(last>horn)sayYard(2,.3);
 }
