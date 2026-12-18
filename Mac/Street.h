@@ -36,26 +36,6 @@ static SCNNode *sedan(SCNNode *parent,int paint){
     }
     return car;
 }
-// Periodic dry patches with short strokes at street scale. One shared 4 m tile.
-static NSImage *vergeTexture(){
-    constexpr int n=512;
-    auto pixels=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:n pixelsHigh:n
-        bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace
-        bytesPerRow:4*n bitsPerPixel:32];
-    unsigned seed=99217;
-    auto noise=[&](){seed=seed*1664525u+1013904223u;return (seed>>16)/65535.;};
-    for(int x=0;x<n;x++){
-        double grain=0;
-        for(int y=0;y<n;y++){
-            double u=x*(2*M_PI/n),v=y*(2*M_PI/n);
-            double dry=.43+.09*sin(2*u+sin(v*3))+.06*cos(v*4-u)+.055*sin(12*u+7*v);
-            grain=.6*grain+48*(noise()-.5);
-            auto px=pixels.bitmapData+4*(y*n+x);
-            px[0]=85+74*dry+grain;px[1]=105+44*dry+grain;px[2]=54+37*dry+grain*.73;px[3]=255;
-        }
-    }
-    auto image=[[NSImage alloc]initWithSize:NSMakeSize(n,n)];[image addRepresentation:pixels];return image;
-}
 static SCNNode *deckShadow;
 static void makeStreet(){
     avenue=[SCNScene scene];auto stage=avenue.rootNode;
@@ -152,6 +132,19 @@ static void makeStreet(){
         auto batch=node(stage,nil,{},0);
         for(double s:{-1.,1.})for(int j=0;j<count;j++){
             double z=-18.*j,top=5.+(j*7+(s>0?3:0))%11;
+            if((j+streetID)%3!=0){
+                auto house=node(row,nil,{s*16.4,.12,z},0);
+                bungalow(house,{},-s*M_PI_2,j+streetID);
+                box(house,{-s*6.8,.02,0},{5.9,.05,1.56},0xc2bcac);
+                for(double q:{-1.,1.}){
+                    auto oak=[tree clone];[house addChildNode:oak];
+                    oak.position=xyz({-s*5.14,0,q*6.52});
+                    double sz=1.08+.21*cos(j*5+q);
+                    oak.scale=xyz({sz,sz,sz});
+                    oak.eulerAngles=xyz({0,j+q,0});
+                }
+                continue;
+            }
             auto facade=node(batch,nil,{},0);
             auto wall=box(facade,{s*4,top*.5,0},{8,top,16},white);
             static NSImage *brick=surface(@"Brick");
@@ -275,6 +268,13 @@ static void makeStreet(){
     }];
     for(double station:{7.,68.,132.})for(double side:{-1.,1.})for(int i=0;i<6;i++){
         Route r(station+i*4.6);
+        if(i!=1&&i!=4){
+            auto fence=node(sidewalks,nil,r.p+r.right*(side*10.74),0);
+            fence.eulerAngles=xyz({0,-r.angle-side*M_PI_2,0});
+            for(int j=-8;j<=8;j++)box(fence,{j*.26,.58,0},{.20,.94,.065},0xe3dbc4);
+            for(double y:{.4,.85})box(fence,{0,y,0},{4.6,.09,.13},0xb5ae9b);
+            continue;
+        }
         auto rail=node(sidewalks,nil,r.p+r.right*(side*10.74),0);
         rail.eulerAngles=xyz({0,-r.angle-side*M_PI_2,0});
         for(double x:{-2.22,2.22})pipe3(rail,{x,.12,0},{x,1.47,0},.04,0xa6a59d);

@@ -32,6 +32,11 @@ static void makeTown(){
         for(int j=-1;j<10;j++){
             double z=-14.-18*j;
             bool poi=j>=0&&j<=6&&j%2==0&&side==(j%4?1:-1);
+            if(!poi&&j>=0&&j%3==0){
+                bungalow(stage,{side*17.3,.065,z},-side*M_PI_2,j);
+                box(square,{side*13.,.086,z},{7.,.06,1.55},0xc5bdb2);
+                continue;
+            }
             int i=poi?j/2:0;
             double height=poi?(i==0?13:i==1?4:i==2?17:6.6):5+(j+3)*7%10;
             auto block=node(square,nil,{side*12.,0,z},0);

@@ -24,7 +24,7 @@ static void film(int part,double x,double y,double side,double angle,double alph
     [NSGraphicsContext restoreGraphicsState];
 }
 static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
-#include "MenuMotion.h"
+
 static void showMenu(){
     static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour")];
     NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour"];
@@ -142,9 +142,14 @@ static void drawHill(){
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
         if(h.hitPart>=0&&age<1.7){
-            double pop=std::max(0.,1.-age*5);
-            film(h.previousPart,1028,440,172,-2,.68);
-            film(h.hitPart,1065,501-16*pop,174+pop*9,1-5*pop,.90);
+            double pop=motion.enabled?std::max(0.,1.-age*5):0;
+            double show=motion.enabled?MenuMotion::ease(age/.095)*MenuMotion::ease((1.7-age)/.22):1;
+            film(h.previousPart,1028,440,172,-2,.68*show);
+            film(h.hitPart,1065+32*(1-show),501-16*pop,174+pop*9,1-5*pop,.90*show);
+            if(show>0&&age<.26&&motion.enabled){
+                double scan=MenuMotion::ease(age/.26);
+                overlay(1073+32*(1-show),508-16*pop+scan*156,157,3,0xc5edff,.72*show);
+            }
             type([NSString stringWithFormat:@"%d×",h.streak],1019,596,52+pop*14,white,1);
             type(partName(h.hitPart),1006,548,28,white,1);
             if(h.previousPart>=0)

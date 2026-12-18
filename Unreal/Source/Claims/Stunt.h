@@ -21,6 +21,15 @@ constexpr double stride=2.82;
 constexpr double wheelRadius=.056;
 inline double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V unit(V a){return a*(1/std::max(1e-8,a.len()));}
+// Contact impulses in metres/second. Tangential speed cannot reverse under friction.
+inline V groundImpact(V velocity,V normal,double restitution,double friction){
+    double closing=-dot(velocity,normal);
+    if(closing<=0)return velocity;
+    double rebound=closing<.42?0:closing*restitution;
+    V slip=velocity+normal*closing;
+    double loss=std::min(1.,friction*(closing+rebound)/std::max(1e-9,slip.len()));
+    return slip*(1.-loss)+normal*rebound;
+}
 struct Foot { V anchor; bool planted=false; };
 struct Crate { V p,v; bool hit=false; double spin=0,omega=0;
     // Yaw torque about the box centre. A 1 m cube has I/m = 1/6.
@@ -225,7 +234,7 @@ struct Game {
         for(auto& c:crates){
             c.v.y-=gravity*dt; c.p=c.p+c.v*dt;
             c.rotateBox(c.p.y<=.51);
-            if(c.p.y<.51){c.p.y=.51;c.v={c.v.x*.9,std::abs(c.v.y)*.34,c.v.z*.9};}
+            if(c.p.y<.51){c.p.y=.51;c.v=groundImpact(c.v,{0,1,0},.34,.48);}
         }
         // Resolve stacked box contacts bottom-up, including the boxes above a gap.
         for(int pass=0;pass<3;pass++)for(size_t a=0;a<crates.size();a++)

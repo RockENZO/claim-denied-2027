@@ -34,7 +34,7 @@ struct Canyon {
     V hitLocation{},hitVelocity{};
     double hitSpeed=0;
     static double ground(double x,double z,bool flat=false){
-        if(flat)return -.012*x*x+.11*std::sin(z*.24);
+        if(flat)return -.012*std::min(81.,x*x)+.11*std::sin(z*.24);
         double d=-z;
         double edge=std::max(0.,std::abs(x)-6.);
         // A raised sandstone spine splits the slope into two playable channels.
@@ -115,8 +115,9 @@ struct Canyon {
             box.v.y-=gravity*dt;box.p=box.p+box.v*dt;
             double floor=ground(box.p.x,box.p.z,true)+.5;
             if(box.p.y<floor){
-                box.p.y=floor;box.v.y=std::abs(box.v.y)*.34;
-                box.v.x*=.965;box.v.z*=.965;
+                box.p.y=floor;
+                auto n=unit({std::abs(box.p.x)<9?.024*box.p.x:0.,1,-.0264*std::cos(.24*box.p.z)});
+                box.v=groundImpact(box.v,n,.24,.52);
             }
             box.rotateBox(box.p.y<=floor);
         }

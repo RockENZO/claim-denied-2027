@@ -149,7 +149,22 @@ static void rooftop(SCNScene *scene){
     auto pad=box(plant,{0,-.59,0},{5,1,26},white);
     pad.geometry.firstMaterial=cement(2,9,0xb7b5ac);
     for(double z:{-6.,-3.,5.}){
-        pipe3(plant,{0,.14,z},{0,3.12,z},1.04,0xb8bab3);
+        auto tank=pipe3(plant,{0,.14,z},{0,3.12,z},1.04,0xb8bab3);
+        ((SCNCylinder*)tank.geometry).radialSegmentCount=48;
+        tank.geometry.firstMaterial=cement(2,1,0xf8f4e8);
+        tank.geometry.firstMaterial.diffuse.intensity=.28;
+        tank.geometry.firstMaterial.ambient.contents=rgb(0xbcb7ae);
+        tank.geometry.firstMaterial.emission.contents=rgb(0x565451);
+        for(int i=0;i<9;i++){
+            double y=.36+i*.29;
+            pipe3(plant,{-.99,y,z+.56},{-.99,y,z+.94},.021,0x68635e);
+        }
+        for(double offset:{.56,.94}){
+            pipe3(plant,{-.99,.12,z+offset},{-.99,3.25,z+offset},.029,0x56504b);
+            for(double y:{.26,1.68,2.95})pipe3(plant,{-.99,y,z+offset},{-.34,y,z+offset},.023,0x655d54);
+        }
+        pipe3(plant,{0,3.37,z},{0,3.71,z},.24,0x565354);
+        pipe3(plant,{0,3.71,z},{0,3.78,z},.31,0x89847e);
         oval(plant,{0,3.11,z},{1.04,.38,1.04},0xc1c4bb);
         for(double y:{.24,1.24,2.74})pipe3(plant,{0,y,z},{0,y+.06,z},1.07,0x656968);
         pipe3(plant,{-1.05,1.6,z},{-1.59,1.6,z},.11,0xa3412b);
@@ -160,6 +175,14 @@ static void rooftop(SCNScene *scene){
         box(plant,{-1.59,.13,double(j)},{.48,.32,.21},0x747775);
         pipe3(plant,{-1.59,.39,j-.08},{-1.59,.39,j+.08},.16,0x535653);
     }
+    // Paired rubber trails end where the front wheels meet the stop.
+    for(double lane:{-3.25,0.,3.25})for(double wheel:{-.28,.28})
+        for(int j=0;j<18;j++){
+            double z=-25.68+.29*j;
+            auto mark=box(root,{lane+wheel+.002*j*j,.014,z},{.055,.002,.30},0x25272a);
+            mark.eulerAngles=xyz({0,.014*j,0});
+            mark.opacity=.39*(1-j/18.);mark.castsShadow=NO;
+        }
     for(double z:{-19.,-23.})box(root,{0,.009,z},{15.5,.006,.125},0xac3927);
     loft(1,9,6,31);loft(1,-38,8,36);loft(-1,-13,3,31);
     utilities(1,-5);utilities(1,-23);utilities(-1,-36);utilities(1,-49);

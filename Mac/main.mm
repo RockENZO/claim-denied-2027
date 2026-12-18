@@ -36,6 +36,7 @@ static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 #include "Models.h"
 #include "Crew.h"
 #include "Rooftop.h"
+#include "Suburb.h"
 #include "CanyonScene.h"
 #include "Pad.h"
 static void makeWorld(SCNView *view){
@@ -192,7 +193,7 @@ static void panel(double x,double y,double w,double h,int c){
     outdoors=key==20||key==21;
     selection=nextCover;
     if(street){
-        if(!avenue)makeStreet();
+        if(!avenue){[SCNTransaction begin];[SCNTransaction setDisableActions:YES];makeStreet();[SCNTransaction commit];}
         tow=Tow();self.scene=avenue;self.pointOfView=chase;
         streetBest=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"towBest"];
         syncTow();
@@ -319,6 +320,9 @@ static void panel(double x,double y,double w,double h,int c){
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     [self poll:profile];
     acc=[self simulate:acc];
+    bool showing=!menu&&!town&&!replay&&(street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game));
+    if(!showing||!motion.enabled)billAge=motion.enabled?0:1;
+    else if(billAge<.65){billAge+=frameTime;self.hud.needsDisplay=YES;}
 }
 -(double)simulate:(double)acc{
     if(life.unconscious()){
@@ -431,7 +435,7 @@ int main(int argc,char**argv){@autoreleasepool{
         studio.background.contents=NSColor.clearColor;
         auto subject=node(stage,nil,{},0);
         Game poseGame;poseGame.phase=Game::Fall;
-        poseGame.body[1]={0,1.32,1.26};
+        poseGame.body[1]={0,1.32,1.26};poseGame.body[2]={0,1.58,1.28};
         animateRunner(poseGame,subject,fabric);
         auto light=node(stage,nil,{-1,3,0},0);light.light=[SCNLight light];
         light.light.type=SCNLightTypeDirectional;light.light.intensity=1050;
@@ -669,7 +673,7 @@ int main(int argc,char**argv){@autoreleasepool{
         for(int i=0;i<4;i++){
             selection=i;padUI=i==3;grab([NSString stringWithFormat:@"menu%d",i]);
         }
-        padUI=false;selection=1;
+        padUI=false;selection=1;motion.enabled=true;motion.reveal=0;
         for(int k:{20,21}){
             [view selectEvent:k];hillHigh=0;
             grab(k==20?@"hill":@"air");
@@ -679,7 +683,15 @@ int main(int argc,char**argv){@autoreleasepool{
                 hill.step(k==20?sin(hill.time*-1):0,0);
                 if(i==110||i==245||i==280||i==365||i==460||i==570||i==810||hill.state==Canyon::Done){
                     if(hill.state==Canyon::Done)hillHigh=hill.score();
-                    syncHill();grab([NSString stringWithFormat:@"event%d-%d",k,hill.state==Canyon::Done?9999:i]);
+                    syncHill();
+                    if(k==20&&hill.state==Canyon::Done){
+                        for(int frame=0;frame<=21;frame++){
+                            billAge=frame/30.;
+                            grab([NSString stringWithFormat:@"bill%02d",frame]);
+                        }
+                        billAge=1;
+                    }
+                    grab([NSString stringWithFormat:@"event%d-%d",k,hill.state==Canyon::Done?9999:i]);
                 }
             }
         }

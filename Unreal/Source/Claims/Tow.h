@@ -64,9 +64,13 @@ struct Tow {
         if(phase==Spill){
             fall+=dt;
             velocity.y-=gravity*dt;
-            velocity.x*=.988;velocity.z*=.988;
+            // The loose board keeps momentum in flight. Rolling loss starts at touchdown.
+            bool rolling=deck.y<=Route::height(deck)+.002&&velocity.y<=0;
+            double drag=rolling?.988:.9998;
+            velocity.x*=drag;velocity.z*=drag;
             deck=deck+velocity*dt;
-            if(deck.y<Route::height(deck)){deck.y=Route::height(deck);velocity.y*=-.3;}
+            if(deck.y<Route::height(deck)){deck.y=Route::height(deck);V normal=Route::ramp(deck)>0?unit({-Route::rampSlope,1,0}):V{0,1,0};
+                velocity=groundImpact(velocity,normal,.30,.12);}
             for(int i=0;i<11;i++){
                 V p=man.body[i],v=(p-man.prev[i])*.998;
                 man.prev[i]=p;man.body[i]=p+v+V{0,-gravity*dt*dt,0};

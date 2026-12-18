@@ -4,6 +4,13 @@
 using namespace Roof;
 
 int main(){
+    V skid=groundImpact({4,-2,0},{0,1,0},.25,.5);
+    assert(skid.x==2.75&&skid.y==.5);
+    assert(groundImpact({.01,-.1,0},{0,1,0},.4,.5).len()==0);
+    assert(groundImpact({1,2,0},{0,1,0},.4,.5).y==2);
+    V n=unit({-.25,1,0}),v={2,-4,.2};
+    auto bounced=groundImpact(v,n,.3,.2);
+    assert(dot(n,bounced)>0&&bounced.len()<v.len());
     Crate center{},left{},right{};
     center.kick({0,0,.5},{0,0,-2});
     left.kick({-.4,0,.5},{0,0,-2});

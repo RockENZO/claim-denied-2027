@@ -29,22 +29,64 @@ static void costume(SCNNode *target,int style){
     hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);
 }
 static SCNGeometrySource *texcoords;
+// Author the cast in bind space once. The wrist, ankle and neck seams stay pinned.
+static NSData *fittedMesh(int style){
+    static NSData *fits[4];
+    if(fits[style])return fits[style];
+    struct Fit {float shoulders,waist,jaw,cheeks;};
+    constexpr Fit cut[]={{.014f,-.006f,.002f,.001f},{.026f,.013f,.009f,.004f},
+                         {-.009f,-.012f,-.005f,-.002f},{.022f,-.009f,.004f,-.003f}};
+    const Fit fit=cut[style];
+    NSMutableData *data=[sourceData mutableCopy];
+    auto v=(float*)data.mutableBytes;
+    auto falloff=[](float t){float a=std::max(0.f,1.f-t*t);return a*a;};
+    for(size_t i=0;i<data.length/52;i++,v+=13){
+        float x=v[0],y=v[1],z=v[2];
+        if(y<.88f||y>1.69f)continue;
+        float chest=falloff((y-1.32f)/.21f)*falloff(x/.38f);
+        float waist=falloff((y-1.04f)/.18f)*falloff(x/.27f);
+        float shape=chest*fit.shoulders+waist*fit.waist;
+        // Diagonal folds taper into the side seams above the hem.
+        float fold=falloff((y-1.07f)/.135f)*falloff(x/.24f);
+        float phase=119*y+12*x+1.7f*std::sin(18*x+5*z);
+        float offset=shape+.0034f*fold*std::sin(phase);
+        v[0]+=offset*v[3];v[1]+=offset*v[4]*.35f;v[2]+=offset*v[5];
+        v[4]-=.4046f*fold*std::cos(phase)*(1-v[4]*v[4]);
+        if(y>1.46f&&std::abs(x)<.13f){
+            float face=falloff((z-.032f)/.107f);
+            float width=fit.jaw*falloff((y-1.515f)/.059f)+fit.cheeks*falloff((y-1.583f)/.073f);
+            v[0]+=face*width*std::clamp(x*18.f,-1.f,1.f);
+        }
+    }
+    fits[style]=data;return data;
+}
 static void deform(SCNNode *target,SCNMaterial *material){
-    Mat m[24];
-    for(int j=0;j<24;j++)m[j]=rig[j].simdTransform;
+    // Dual-quaternion skinning keeps twisted sleeves and bent knees full.
+    simd_float4 real[24],dual[24];
+    for(int j=0;j<24;j++){
+        auto rotation=rig[j].simdOrientation;
+        auto translation=simd_quaternion(simd_make_float4(rig[j].simdPosition,0));
+        real[j]=rotation.vector;
+        dual[j]=simd_mul(translation,rotation).vector*.5f;
+    }
     int count=int(sourceData.length/52);
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
-    auto src=(const float*)sourceData.bytes;
+    auto src=(const float*)fittedMesh(material==fabric?look:1).bytes;
     for(int i=0;i<count;i++,src+=13){
         auto ids=(const unsigned char*)(src+8);
-        simd_float4 p={src[0],src[1],src[2],1},n={src[3],src[4],src[5],0};
-        simd_float4 v={},w={};
+        simd_float4 r={},d={};
         for(int j=0;j<4;j++)if(src[9+j]>0){
-            v+=simd_mul(m[ids[j]],p)*src[9+j];
-            w+=simd_mul(m[ids[j]],n)*src[9+j];
+            int bone=ids[j];
+            float weight=simd_dot(real[bone],real[ids[0]])<0?-src[9+j]:src[9+j];
+            r+=weight*real[bone];d+=weight*dual[bone];
         }
-        dst[2*i]=v;dst[2*i+1]=w;
+        float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
+        auto rotation=simd_quaternion(r*inv);
+        F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
+        F3 v=simd_act(rotation,F3{src[0],src[1],src[2]})+translation;
+        F3 n=simd_normalize(simd_act(rotation,F3{src[3],src[4],src[5]}));
+        dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
@@ -75,7 +117,13 @@ static void loadRunner(){
     auto mesh=node(root,geo,{},white);
     geo.firstMaterial.diffuse.contents=[[NSImage alloc]initWithData:chunk(1)];
     geo.firstMaterial.normal.contents=[[NSImage alloc]initWithData:chunk(0)];
-    geo.firstMaterial.normal.intensity=.45;
+    geo.firstMaterial.normal.intensity=.72;
+    auto channels=[[NSImage alloc]initWithData:chunk(2)];
+    auto cloth=geo.firstMaterial;
+    cloth.lightingModelName=SCNLightingModelPhysicallyBased;
+    cloth.roughness.contents=channels;cloth.roughness.textureComponents=SCNColorMaskGreen;
+    cloth.metalness.contents=channels;cloth.metalness.textureComponents=SCNColorMaskBlue;
+    cloth.diffuse.mipFilter=SCNFilterModeLinear;cloth.diffuse.maxAnisotropy=8;
     actor=mesh;sourceData=data;element=el;fabric=geo.firstMaterial;texcoords=src(SCNGeometrySourceSemanticTexcoord,24,2);
     NSData *matrices=chunk(5);
     for(int i=0;i<24;i++){
@@ -122,11 +170,27 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         rig[i].simdPosition=p-simd_act(q,restPos[i]);
     };
     auto link=[&](int i,int j,F3 p,F3 target){
-        auto q=simd_mul(simd_quaternion(simd_normalize(simd_act(turn,restPos[j]-restPos[i])),simd_normalize(target-p)),turn);
+        auto base=loose?lean:turn;
+        F3 direction=target-p;
+        auto q=base;
+        if(simd_length_squared(direction)>1e-9f)
+            q=simd_mul(simd_quaternion(simd_normalize(simd_act(base,restPos[j]-restPos[i])),simd_normalize(direction)),base);
         set(i,p,q);
         return q;
     };
     for(int i=0;i<24;i++)set(i,hip+simd_act(lean,restPos[i]-restPos[0]),lean);
+    if(loose){
+        // Limit neck flexion even if the head contact point is pushed behind the spine.
+        F3 axis=point(g.body[2]-g.body[1]);
+        if(simd_length_squared(axis)>1e-8f){
+            auto swing=simd_quaternion(simd_act(lean,up),simd_normalize(axis));
+            float angle=simd_angle(swing);
+            if(angle>.68f)swing=simd_slerp(simd_quaternion(0.f,up),swing,.68f/angle);
+            auto neck=simd_mul(swing,lean);
+            F3 pivot=hip+simd_act(lean,restPos[16]-restPos[0]);
+            for(int i=16;i<=19;i++)set(i,pivot+simd_act(neck,restPos[i]-restPos[16]),neck);
+        }
+    }
     if(!loose)for(int i=16;i<=19;i++)set(i,hip+simd_act(lean,restPos[16]-restPos[0])+simd_act(turn,restPos[i]-restPos[16]),turn);
     for(int s=0;s<2;s++){
         int a=1+4*s,b=13+8*s;
@@ -151,7 +215,16 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
         F3 shoulder=hip+simd_act(lean,restPos[b]-restPos[0]);
         F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.245f,1.06f,.65f};
-        F3 elbow=loose?point(g.body[3+s*2]):(shoulder+wrist)*.5f+F3{sign*.08f,-.078f,.065f};
+        F3 elbow=point(g.body[3+s*2]);
+        if(!loose){
+            // Solve the two arm links using the actual bind lengths and a fixed handle grip.
+            float upper=simd_distance(restPos[b],restPos[b+1]),lower=simd_distance(restPos[b+1],restPos[b+2]);
+            float reach=std::max(.001f,simd_distance(shoulder,wrist));
+            F3 axis=(wrist-shoulder)/reach,pole={sign*.54f,-1.f,.32f};
+            float along=(upper*upper-lower*lower+reach*reach)/(2*reach);
+            float bend=std::sqrt(std::max(.0001f,upper*upper-along*along));
+            elbow=shoulder+axis*along+simd_normalize(pole-axis*simd_dot(pole,axis))*bend;
+        }
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
     }
     deform(target,material);
