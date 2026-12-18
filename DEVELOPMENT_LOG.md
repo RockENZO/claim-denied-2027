@@ -2,6 +2,16 @@
 
 最新记录放在顶部。每条写明日期、执行者、任务编号、基线与实现提交、实际改动、验收数据和证据、未验证项及下一步。遇到阻塞要写出解除条件。不要记录会话令牌或个人存档。
 
+## 2026-12-18 · Claude · BODY-02 · 基线 806a23b · 实现 ab07e1d
+
+Sam Vale 换成 Grab3D [Boxer](https://grab3d.com/models/characters/boxer/)（年轻拳击手，赤膊、红短裤、手绷带），Vic Reed 换成 Grab3D [Fisherman](https://grab3d.com/models/characters/fisherman/)（白胡子老渔夫、黄雨衣、毛线帽、涉水裤）。两者都是 CC0 1.0，各约 13–14 MB，来源与 SHA-256 记在 Assets/NOTICE.md。下载后先核对了格式：24 个同名关节，52 字节顶点。接入方式沿用 BODY-01 的 `loadPerformer`。现在四位演员的脸、年龄、体型和服装都不同。
+
+面部标定：`--face` 支持 `FACE_EYE`、`FACE_MOUTH`、`FACE_FRONT` 覆盖参数。对每张脸扫描撞击帧（t=2.7 s）的眼线，取闭眼完整、眉毛不被拉扯的值：Kit 1.616，Sam 1.638，Vic 1.642。三位独立演员的回退静图已重新渲染。
+
+验收：`./test.sh` 全部通过，`./build.sh` 成功，`--pad-test` 通过，`--district`（存档读档与换角）和 `--arena` 正常退出，`CLAIMS_CAST=2/3 --street cut video` 正常完成。画面见 [Cast.jpg](Cast.jpg)：正面、侧面、Rush Hour 实机帧，以及平静和撞击闭眼的特写。特写每帧耗时：Sam 1.5 ms，Kit 和 Vic 约 2.8 ms，Max 2.1 ms，均为离线测量。
+
+未验证：配件穿插、嘴部标定、实机帧率、实体手柄。体型目前只体现在外观上，物理参数仍相同，记为 BODY-03。
+
 ## 2026-12-18 · Claude · BODY-01 · 基线 8f6a6ab · 实现 b6baecb
 
 Kit Fox 不再是共享网格换帽子，而是独立的演员。资产为 Grab3D [Hiker](https://grab3d.com/models/characters/hiker/) 的绑定版 GLB（CC0 1.0，14.5 MB，来源与 SHA-256 记在 Assets/NOTICE.md）。它与 Runner 的骨架格式完全一致：24 个同名关节，52 字节交错顶点。`Mac/Runner.h` 新增 `loadPerformer`：读取独立的网格、三角形、UV 和 PBR 材质，然后把每个顶点按蒙皮权重加上关节偏移（Runner 绑定位置减去 Hiker 绑定位置）。这样扫描就落到共享骨架上，物理、IK 和动画全部不变。每个扫描带自己的 FaceMap（眼线、嘴线、正面深度），身体表情和实时特写都按它定位。只有演员本人（玩家材质，或显式指定 cast）使用独立身体，剧组 NPC 仍用共享模型。资产缺失或格式不符时回退到原来的共享网格和帽子。Kit 的三张回退静图已用新模型重新渲染。

@@ -2,9 +2,9 @@
 
 ## 接手位置
 
-- 最新实现提交 `b6baecb`（Claude，BODY-01）：Kit Fox 换成独立的 Grab3D Hiker 扫描（CC0），网格、拓扑、贴图和面部标定都是他自己的，加载时按蒙皮权重重定向到 Runner 骨架。交接提交本身的哈希用 `git log -1` 查询。
-- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY。新增 BODY-02，把同一流程用到 Sam 和 Vic（候选：Grab3D Boxer、Fisherman、Guitarist，均为 CC0，同一骨架格式）。
-- 风险：Kit 的背包在碰碰车座椅和推车握把附近可能穿插，没有逐帧检查。扫描贴图本身的鼻子和脸颊偏红。Kit 的面部标定是按深度剖面估算的（眼线 1.612），闭眼效果已目测，但没有逐项校准。实机 60 FPS 和实体 Xbox 手柄仍未验收。
+- 最新实现提交 `ab07e1d`（Claude，BODY-02）：Kit（Hiker）、Sam（Boxer）、Vic（Fisherman）都是独立的 Grab3D CC0 扫描，Max 保留原 Runner 扫描。眼线标定是用撞击闭眼帧扫描确定的。交接提交本身的哈希用 `git log -1` 查询。
+- 下轮先做 [BACKLOG.md](BACKLOG.md) 第一条 READY（CART-01）。BODY-03 记录了配件穿插和体型物理差异。
+- 风险：背包、雨衣下摆、拳击短裤与推车、座椅、滑板的穿插没有逐帧检查。三套扫描的物理参数（质量、身高）仍然相同。实机 60 FPS 和实体 Xbox 手柄仍未验收。
 
 ## 双方共用的流程
 
