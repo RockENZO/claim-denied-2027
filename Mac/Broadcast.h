@@ -32,7 +32,12 @@ static void disc(double x,double y,double r,int c){
     [rgb(c)setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)]fill];
 }
 static void headshot(double x,double y,double w,double angle){
-    static NSImage *portrait=[[NSImage alloc]initWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"Max" withExtension:@"png"]];
+    static NSImage *portraits[4];
+    if(!portraits[look]){
+        NSString *name=@[@"Max",@"Kit",@"Sam",@"Vic"][look];
+        portraits[look]=[[NSImage alloc]initWithContentsOfURL:[NSBundle.mainBundle URLForResource:name withExtension:@"png"]];
+    }
+    auto portrait=portraits[look];
     rotatePrint(x+w*.5,y+w*.5,angle);
     [portrait drawInRect:NSMakeRect(-w*.5,-w*.5,w,w) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
     [NSGraphicsContext restoreGraphicsState];

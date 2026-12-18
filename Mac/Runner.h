@@ -8,6 +8,26 @@ static SCNNode *actor;
 static NSData *sourceData;
 static SCNGeometryElement *element;
 static SCNMaterial *fabric;
+static int look=0;
+static void costume(SCNNode *target,int style){
+    auto hat=[target childNodeWithName:@"cast" recursively:NO];
+    if(!style){hat.hidden=YES;return;}
+    if(!hat||hat.categoryBitMask!=(NSUInteger)(1<<style)){
+        [hat removeFromParentNode];
+        hat=node(target,nil,{},0);hat.name=@"cast";hat.categoryBitMask=1<<style;
+        int tint=style==1?0xa62d17:style==2?0x1b543b:0x192441;
+        auto crown=node(hat,[SCNSphere sphereWithRadius:.110],{.004,.703,.034},tint);
+        crown.scale=xyz({1,style==2?1.13:1.01,1.2});
+        ((SCNSphere*)crown.geometry).geodesic=NO;
+        crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);"};
+        auto brim=node(hat,[SCNCylinder cylinderWithRadius:style==2?.114:.10 height:style==2?.035:.011],
+            {.004,.708,.034+(style==2?0.:style==1?.102:-.102)},tint);
+        brim.scale=xyz({.94,1,1.13});
+    }
+    hat.hidden=NO;
+    hat.simdOrientation=rig[17].simdOrientation;
+    hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);
+}
 static SCNGeometrySource *texcoords;
 static void deform(SCNNode *target,SCNMaterial *material){
     Mat m[24];
@@ -126,4 +146,5 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
     }
     deform(target,material);
+    if(material==fabric)costume(target,look);
 }

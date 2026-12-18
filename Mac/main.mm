@@ -124,17 +124,24 @@ static void panel(double x,double y,double w,double h,int c){
     [rgb(c) setFill];NSRectFill(NSMakeRect(x,y,w,h));
 }
 #include "Broadcast.h"
+#include "Life.h"
 #include "Show.h"
 #include "Street.h"
+#include "District.h"
 @implementation HUD
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)rect{
 
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
-    if(menu){showMenu();return;}
-    if(street){drawTow();return;}
-    if(outdoors){drawHill();return;}
-    drawRoof(replay?tape[cursor]:game);
+    if(town){drawTown();return;}
+    if(menu)showMenu();
+    else{
+        if(street)drawTow();
+        else if(outdoors)drawHill();
+        else drawRoof(replay?tape[cursor]:game);
+        if(!replay&&(street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game)))careerBar();
+    }
+    if(life.unconscious())drawBlackout();
 }
 @end
 @interface Play:SCNView
@@ -171,10 +178,36 @@ static void panel(double x,double y,double w,double h,int c){
     }
     self.hud.needsDisplay=YES;
 }
+-(void)enterTown{
+    resumeDuel=!menu&&!street&&!outdoors&&match.enabled&&match.settled&&match.round<3;
+    menu=false;town=true;replay=false;street=outdoors=false;
+    confirmBuy=false;notice=nil;
+    district=District{};
+    if(!neighborhood)makeTown();
+    self.scene=neighborhood;self.pointOfView=localCamera;syncTown();
+    self.hud.needsDisplay=YES;
+}
 -(void)action:(int)k{
     if(k<128)keys[k]=true;
     self.hud.needsDisplay=YES;
+    if(life.unconscious()){
+        if(blackout>=2.4&&(k==49||k==36)){
+            life.wake();menu=true;saveLife();wardrobe();blackout=0;[self enterTown];
+            notice=[NSString stringWithFormat:@"%@ wakes up. New face on the payroll.",talent()];
+        }
+        return;
+    }
+    if(town){
+        townAction(k);
+        if(!town&&resumeDuel){
+            menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);
+        }
+        return;
+    }
+    if(k==48){[self enterTown];return;}
+
     if(k==53){menu=true;replay=false;return;}
+    if(life.grounded()&&(k==49||k==36||k==15||(k>=18&&k<=21)||k==23)){[self enterTown];return;}
     if((k>=18&&k<=21)||k==23){[self selectEvent:k];return;}
     if(menu){
         if(k==126||k==13||k==123||k==0)selection=(selection+3)%4;
@@ -229,14 +262,15 @@ static void panel(double x,double y,double w,double h,int c){
     }
     pad=next;
     if(!profile)return;
-    if(next.x||next.y||next.brake||next.a||next.b||next.xButton||next.yButton||next.menuButton||next.release){
+    if(next.x||next.y||next.brake||next.a||next.b||next.xButton||next.yButton||next.menuButton||next.release||next.districtButton){
         if(!padUI){padUI=true;self.hud.needsDisplay=YES;}
     }
     if(menu&&next.x>.6&&old.x<=.6){[self action:124];keys[124]=false;}
     else if(menu&&next.x<-.6&&old.x>=-.6){[self action:123];keys[123]=false;}
     else if(next.y>.6&&old.y<=.6&&menu){[self action:126];keys[126]=false;}
     else if(next.y<-.6&&old.y>=-.6&&menu){[self action:125];keys[125]=false;}
-    if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
+    if(next.districtButton&&!old.districtButton)[self action:48];
+    else if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
     else if(next.a&&!old.a)[self action:49];
     else if(next.xButton&&!old.xButton)[self action:menu?19:15];
     else if(next.yButton&&!old.yButton)[self action:35];
@@ -250,7 +284,21 @@ static void panel(double x,double y,double w,double h,int c){
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     [self poll:profile];
-    if(menu){acc=0;return;}
+    acc=[self simulate:acc];
+}
+-(double)simulate:(double)acc{
+    if(life.unconscious()){
+        blackout+=acc;acc=0;self.hud.needsDisplay=YES;return acc;
+    }
+    if(town){
+        if(!confirmBuy){
+            double start=district.travel;
+            while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
+            if(district.travel!=start){notice=nil;syncTown();self.hud.needsDisplay=YES;}
+        }else acc=0;
+        return acc;
+    }
+    if(menu){acc=0;return acc;}
     if(street){
         bool changed=replay||tow.phase==Tow::Ride||tow.phase==Tow::Spill;
         while(acc>=dt){
@@ -264,15 +312,16 @@ static void panel(double x,double y,double w,double h,int c){
                     tow.step(horizontal());streetTape.push_back(tow);
                     if(prior!=tow.cleared)[[NSSound soundNamed:@"Pop"] play];
                     if(tow.phase==Tow::Done){
+                        payout(tow.score(),tow.damage,0);
                         streetBest=std::max(streetBest,tow.score());
-                        [NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
+                        if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
                     }
                 }
             }
         }
         if(changed){syncTow();self.hud.needsDisplay=YES;}
-        return;
+        return acc;
     }
     if(outdoors){
         bool changed=replay||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&vertical()!=0);
@@ -288,15 +337,16 @@ static void panel(double x,double y,double w,double h,int c){
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
                     if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
+                        payout(hill.score(),hill.peak,hill.hits);
                         hillHigh=std::max(hillHigh,hill.score());
-                        [NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
+                        if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
                         [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
                     }
                 }
             }
         }
         if(changed){syncHill();self.hud.needsDisplay=YES;}
-        return;
+        return acc;
     }
     while(acc>=dt){
         acc-=dt;
@@ -309,16 +359,18 @@ static void panel(double x,double y,double w,double h,int c){
             tape.push_back(game);if(match.enabled)rivalTape.push_back(match.rival);
             if(game.hits>old)[[NSSound soundNamed:@"Pop"] play];
             if(match.settled){
-                best=std::max(best,game.score());[NSUserDefaults.standardUserDefaults setInteger:best forKey:@"roofBest"];
+                payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits);
+                best=std::max(best,game.score());if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:best forKey:@"roofBest"];
                 [[NSSound soundNamed:game.won()?@"Glass":@"Basso"] play];
             }
         }
     }
     static int lastPhase=-1;
-    if(!replay&&(game.phase==Game::Ready||match.settled)&&lastPhase==game.phase)return;
+    if(!replay&&(game.phase==Game::Ready||match.settled)&&lastPhase==game.phase)return acc;
     lastPhase=replay||(!match.settled&&game.phase==Game::Result)?-1:game.phase;
     syncScene(replay?tape[cursor]:game);
     self.hud.needsDisplay=YES;
+    return acc;
 }
 @end
 @interface Delegate:NSObject<NSApplicationDelegate>
@@ -337,6 +389,7 @@ int main(int argc,char**argv){@autoreleasepool{
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
     if(argc>1&&strcmp(argv[1],"--portrait")==0){
+        if(argc>2){life.cast=atoi(argv[2]);wardrobe();}
         auto studio=[SCNScene scene];auto stage=studio.rootNode;
         studio.background.contents=NSColor.clearColor;
         auto subject=node(stage,nil,{},0);
@@ -347,12 +400,12 @@ int main(int argc,char**argv){@autoreleasepool{
         light.light.type=SCNLightTypeDirectional;light.light.intensity=1050;
         [light lookAt:xyz({0,1.5,1.26})];
         auto bounce=node(stage,nil,{},0);bounce.light=[SCNLight light];bounce.light.type=SCNLightTypeAmbient;bounce.light.intensity=650;
-        auto lens=node(stage,nil,{-.13,1.53,.34},0);lens.camera=[SCNCamera camera];lens.camera.zNear=.03;lens.camera.fieldOfView=32;
+        auto lens=node(stage,nil,{-.13,1.53,.34},0);lens.camera=[SCNCamera camera];lens.camera.zNear=.03;lens.camera.fieldOfView=37;
         [lens lookAt:xyz({0,1.49,1.26})];
         auto r=[SCNRenderer rendererWithDevice:nil options:nil];r.scene=studio;r.pointOfView=lens;
         auto shot=[r snapshotAtTime:0 withSize:CGSizeMake(400,400) antialiasingMode:SCNAntialiasingModeMultisampling4X];
         auto bitmap=[NSBitmapImageRep imageRepWithData:shot.TIFFRepresentation];
-        return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:@".build/Max.png" atomically:YES]?0:1;
+        return [[bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/%@.png",@[@"Max",@"Kit",@"Sam",@"Vic"][look]] atomically:YES]?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--pad-test")==0){
         printf("Connected physical controllers: %lu\n",(unsigned long)GCController.controllers.count);
@@ -402,6 +455,80 @@ int main(int argc,char**argv){@autoreleasepool{
         tap(g.buttonX);assert(tow.phase==Tow::Ready);
         tap(g.buttonB);assert(menu);
         puts("Native GameController snapshot test passed");
+        return 0;
+    }
+    if(argc>1&&strcmp(argv[1],"--district")==0){
+        assert(!saveEnabled);
+        auto shot=[&](NSString *name){
+            [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
+            [pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+            auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+            NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
+            if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
+        };
+        auto virtualPad=[GCController controllerWithExtendedGamepad];
+        auto profile=virtualPad.extendedGamepad;[view poll:profile];
+        auto tap=[&](GCControllerButtonInput *b){
+            [b setValue:1];[view poll:profile];[b setValue:0];[view poll:profile];
+        };
+        // Exercise the same end-of-event transitions as the display timer, without writing defaults.
+        for(int mode:{18,19,20,21,23}){
+            life=Career{};life.cash=10000;
+            [view selectEvent:mode];tap(profile.buttonA);
+            int frames=0;
+            while(!life.takes&&frames<3700)@autoreleasepool {
+                if(mode<=19&&frames==516)tap(profile.buttonA);
+                [view simulate:dt*4];frames+=4;
+            }
+            int money=street?tow.score():outdoors?hill.score():match.enabled?Duel::points(game):game.score();
+            assert(life.takes==1&&life.cash==10000+money);
+            printf("Event %d: $%d at %d ticks, %d injury\n",mode,money,frames,life.injury);
+            if(mode==20)shot(@"earned");
+            auto settled=record();
+            tap(profile.buttonY);assert(replay);
+            [view simulate:(frames+10)*dt*2];assert(!replay&&[record() isEqual:settled]);
+            tap(profile.buttonX);assert([record() isEqual:settled]);
+            if(mode==19){
+                life=Career{};life.cash=10000;
+                for(int n=1;n<=3;n++){
+                    tap(profile.buttonA);[view simulate:516*dt+.00001];tap(profile.buttonA);[view simulate:5.];
+                    assert(match.settled&&life.takes==n&&match.round==n);
+                    if(n==1){
+                        tap(profile.leftShoulder);assert(town&&resumeDuel);
+                        tap(profile.buttonA);tap(profile.buttonA);tap(profile.buttonB);
+                        assert(!town&&!menu&&!life.injury&&match.settled);
+                    }
+                    tap(profile.buttonA);
+                }
+            }
+        }
+        tap(profile.buttonB);
+        life=Career{};
+        payout(78000,10,46);payout(78000,12,42);
+        tap(profile.buttonA);assert(town&&life.grounded());
+        tap(profile.buttonA);shot(@"hospital");tap(profile.buttonB);assert(life.injury);
+        tap(profile.buttonA);tap(profile.buttonA);assert(!life.injury);
+        for(int i=1;i<4;i++){
+            [profile.leftThumbstick setValueForXAxis:0 yAxis:1];[view poll:profile];
+            [view simulate:(Career::blocks[i]-district.distance)/4+.00001];
+            [profile.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:profile];
+            assert(district.nearby()==i);
+            if(i==3)life.cash+=60000;
+            tap(profile.buttonA);shot(places[i]);tap(profile.buttonA);
+            if(i==1){tap(profile.buttonX);assert(district.driving);[profile.leftThumbstick setValueForXAxis:0 yAxis:1];[view poll:profile];
+                [view simulate:1.75];assert(district.distance>60);
+                [profile.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:profile];shot(@"drive");tap(profile.buttonX);}
+            if(i==2)assert(life.lease==6);
+        }
+        auto saved=record();life=Career{};loadLife(saved);
+        assert(life.car&&life.home&&life.cash==29200);
+        tap(profile.buttonB);assert(menu);
+        tap(profile.leftShoulder);assert(town);tap(profile.buttonB);
+        life.cash=0;payout(40,17,3);blackout=3;
+        assert(life.unconscious());shot(@"blackout");tap(profile.buttonA);
+        assert(town&&!life.cash&&!life.car&&!life.home&&life.cast==1);shot(@"awake");
+        selection=1;tap(profile.buttonB);tap(profile.buttonA);assert(outdoors&&!town);
+        puts("District input, blackout and save roundtrip passed");
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--covers")==0){
@@ -519,6 +646,9 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
+    saveEnabled=true;
+    loadLife([NSUserDefaults.standardUserDefaults dictionaryForKey:@"district.v1"]);
+    if(life.unconscious())blackout=3;
     [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:view];[app activateIgnoringOtherApps:YES];
     [NSTimer scheduledTimerWithTimeInterval:1./60 target:view selector:@selector(tick:) userInfo:nil repeats:YES];
     [app run];(void)delegate;return 0;

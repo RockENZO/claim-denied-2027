@@ -1,0 +1,28 @@
+#include "../Unreal/Source/Claims/Career.h"
+#include <cassert>
+#include <cstdio>
+using namespace Roof;
+int main(){
+    Career c;
+    assert(!c.buy(Career::Dealer)&&!c.buy(Career::Hospital));
+    c.settle(18500,10,4);
+    assert(c.cost()==1020&&!c.buy(Career::Dealer));
+    assert(c.buy(Career::Hospital)&&c.cash==17480&&c.injury==0);
+    c.settle(10000,0,0);
+    assert(c.buy(Career::Dealer)&&!c.buy(Career::Dealer));
+    assert(c.buy(Career::Flats)&&!c.buy(Career::Flats));
+    for(int i=0;i<6;i++)c.settle(30000,4,1);
+    assert(!c.lease&&!c.injury&&c.buy(Career::Villa)&&!c.buy(Career::Flats));
+    c.settle(10000,8,2);assert(!c.injury);
+    c.settle(10000,14,48);c.settle(10000,14,48);
+    assert(c.grounded());auto prior=c.cash;c.settle(90000,0,0);assert(c.cash==prior);
+    assert(c.buy(Career::Hospital)&&!c.grounded());
+    c.cash=0;c.settle(10,15,5);assert(c.unconscious());
+    c.wake();c.wake();assert(c.cast==1&&!c.car&&!c.home&&c.cash==0&&!c.injury&&!c.takes);
+    District d;assert(d.nearby()==0);
+    for(int i=0;i<1080;i++)d.step(0,1,1./120);
+    assert(d.nearby()==1);
+    d.driving=true;for(int i=0;i<1800;i++)d.step(1,1,1./120);
+    assert(d.x<=3.6&&d.distance==150);
+    puts("Career: reserve, treatment, housing, blackout, ownership and district checks passed");
+}

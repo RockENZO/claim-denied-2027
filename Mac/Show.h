@@ -66,6 +66,10 @@ static void showMenu(){
         [NSGraphicsContext restoreGraphicsState];
     }
     type(padUI?@"D-PAD    select":@"←  →    select",46,667,22);
+    cut(750,95,485,89,blackInk);
+    type(wallet(),1213,106,24,paper,1,@"HelveticaNeue-Bold",false,425);
+    type([NSString stringWithFormat:@"hospital   $%d    /    take %d",life.cost(),life.takes],1213,144,20,paper,1);
+    prompt(@"district",padUI?@"LB":@"TAB",663,545);
     prompt(@"rooftop duel",padUI?@"X":@"2",663,967);
     prompt(@"start event",padUI?@"A":@"SPACE",663);
 }
@@ -121,11 +125,11 @@ static void drawRoof(const Game &g){
     if(!replay&&match.done(g)){
         if(match.enabled){
             int diff=match.playerWins-match.rivalWins;
-            NSString *heading=match.round==3?(diff>0?@"max wins":diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round %d / 3",match.round];
+            NSString *heading=match.round==3?(diff>0?[talent() stringByAppendingString:@" wins"]:diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round %d / 3",match.round];
             bill(heading,@"Five boxes and a voluntary exit. Read the fine print.",
-                @[@[[NSString stringWithFormat:@"max   /   %d boxes",g.hits],cash(Duel::points(g))],
+                @[@[[NSString stringWithFormat:@"%@   /   %d boxes",talent(),g.hits],cash(Duel::points(g))],
                   @[[NSString stringWithFormat:@"ed   /   %d boxes",match.rival.hits],cash(Duel::points(match.rival))]],
-                [NSString stringWithFormat:@"MAX   %d – %d   ED",match.playerWins,match.rivalWins],
+                [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
                 padUI?@"A   continue     Y   replay     B   events":@"SPACE   continue     P   replay     ESC   events");
         }else{
             bill(g.won()?@"claim approved":@"claim denied",
@@ -143,7 +147,7 @@ static void drawRoof(const Game &g){
     for(int i=0;i<5;i++){
         panel(556+i*35,87,28,24,paper);panel(558+i*35,89,24,20,g.hits>i?redInk:blackInk);
     }
-    type(match.enabled?[NSString stringWithFormat:@"max  %d – %d  ed",match.playerWins,match.rivalWins]:@"max bell",1234,32,30,paper,1);
+    type(match.enabled?[NSString stringWithFormat:@"%@  %d – %d  ed",talent(),match.playerWins,match.rivalWins]:talent(),1234,32,30,paper,1);
     type(cash(g.score()),1234,74,25,paper,1);
     if(g.phase==Game::Ready){
         type(@"jump off and smash five boxes",640,525,32,paper,.5);
