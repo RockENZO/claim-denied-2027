@@ -50,6 +50,8 @@ static void careerBar(){
     cut(28,23,1225,51,blackInk);
     type(wallet(),51,31,24);
     type([NSString stringWithFormat:@"hospital   $%d",life.cost()],644,31,24,life.grounded()?0xff7373:paper);
+    if(life.last.take==life.takes-1)
+        type([NSString stringWithFormat:@"credited +$%d   ($%d x%.1f%@  +  pain $%d  +  fans $%d)",life.last.total,life.last.fee,life.last.multiplier,life.last.clean?@" x0.5 clean":@"",life.last.pain,life.last.stipend],51,116,23,0x9fe3a0);
     if(life.ready())type([NSString stringWithFormat:@"sponsor   +$%d   /   collect in district",life.ready()],1215,116,23,0xffcf5a,1);
     prompt(life.grounded()?@"treatment required":@"district",padUI?@"LB":@"TAB",31,1221);
 }

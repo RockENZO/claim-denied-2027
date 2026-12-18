@@ -24,7 +24,10 @@ static void rules(){
     assert(unlucky.coma&&!unlucky.rescueOk&&unlucky.forcedRestart);
     unlucky.wake();assert(unlucky.cast==1&&!unlucky.cash&&std::abs(unlucky.hype-fans*.15)<1e-9);
     Career fan;fan.hype=400;int fee=fan.settle(1000,0,0);
-    assert(fee==int(std::round(1000*Career::multiplier(400)))+1000);
+    assert(fee==int(std::round(1000*Career::multiplier(400)*Career::cleanCut))+1000&&fan.last.total==fee&&fan.last.stipend==1000);
+    assert(std::abs(fan.hype-(400*Career::boredDecay+std::min(4.,fan.worth()/250000.)))<1e-9);
+    Career hurt;hurt.hype=400;hurt.settle(0,10,0);
+    assert(hurt.last.pain==int(std::round(14*Career::painFee*Career::multiplier(400)))&&hurt.hype>400*Career::decay);
 }
 struct Take{int pay;double speed;int contacts;};
 // Representative results from the event simulations, sorted from light to heavy injuries.
@@ -59,8 +62,10 @@ static void careers(){
     Outcome safe=career({0,2,12,5}),balanced=career({0,6,45,35}),reckless=career({2,6,70,80});
     for(auto [name,o]:{std::pair{"safe",safe},{"balanced",balanced},{"reckless",reckless}})
         printf("40h %-8s villa money %.1fh, retired %.2f, care %.0f%% of earnings\n",name,o.villa,o.retired,100*o.care/o.earned);
-    // Pace: every style can afford the villa inside eight hours of 20 takes.
+    // Pace: every style can afford the villa inside eight hours of 20 takes,
+    // and playing it safe is clearly slower than taking some hits.
     assert(safe.villa<8&&balanced.villa<8&&reckless.villa<8);
+    assert(safe.villa>balanced.villa*1.25&&reckless.villa<=balanced.villa);
     // Risk: more falls mean more recasts and a larger share of income going to care.
     assert(reckless.retired>balanced.retired&&balanced.retired>safe.retired);
     double light=safe.care/safe.earned,mid=balanced.care/balanced.earned,heavy=reckless.care/reckless.earned;
@@ -79,19 +84,19 @@ int main(){
     assert(comas==85);
     Career c;
     assert(!c.buy(Career::Dealer)&&!c.buy(Career::Hospital));
-    assert(c.settle(18500,10,4)==18500&&c.injury==20);
-    assert(c.cost()==520&&!c.buy(Career::Dealer));
-    assert(c.buy(Career::Hospital)&&c.cash==17980&&c.injury==0);
-    c.settle(10000,0,0);assert(c.cash>27980);
+    assert(c.settle(17500,10,4)==17500+20*Career::painFee&&c.injury==20&&c.last.pain==600);
+    assert(c.cost()==520&&c.cash==18100&&!c.buy(Career::Dealer));
+    assert(c.buy(Career::Hospital)&&c.cash==17580&&c.injury==0);
+    c.settle(10000,0,0);assert(c.cash>17580+5000&&!c.last.pain);
     assert(c.buy(Career::Dealer)&&!c.buy(Career::Dealer));
     assert(c.buy(Career::Flats)&&!c.buy(Career::Flats));
-    for(int i=0;i<6;i++)c.settle(40000,2,1);
+    for(int i=0;i<6;i++)c.settle(80000,2,1);
     assert(!c.lease&&!c.injury&&c.buy(Career::Villa)&&!c.buy(Career::Flats));
     c.settle(10000,5,2);assert(!c.injury);
     c.settle(10000,24,48);c.settle(10000,24,48);
     assert(c.grounded());auto prior=c.cash;c.settle(90000,0,0);assert(c.cash==prior);
     assert(c.buy(Career::Hospital)&&!c.grounded());
-    c.cash=0;c.hype=0;c.settle(10,15,5);assert(c.unconscious());
+    c.cash=0;c.hype=0;c.injury=70;c.settle(0,15,5);assert(c.unconscious());
     c.wake();c.wake();assert(c.cast==1&&!c.car&&!c.home&&c.cash==0&&!c.injury&&!c.takes);
     Career jobs;
     for(int i=0;i<Career::JobCount;i++){
@@ -100,7 +105,7 @@ int main(){
         int amount=jobs.collect();assert(amount==Career::fees[i]&&jobs.collect()==0);
     }
     assert(jobs.cash==22000&&jobs.hype>0);
-    jobs.cash=0;jobs.settle(0,10,1);jobs.wake();
+    jobs.cash=0;jobs.hype=0;jobs.injury=70;jobs.settle(0,10,1);jobs.wake();
     assert(!jobs.completed&&!jobs.paid&&!jobs.ready());
     District d;assert(d.nearby()==0);
     for(int i=0;i<1080;i++)d.step(0,1,1./120);

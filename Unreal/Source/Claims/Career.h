@@ -24,11 +24,17 @@ struct Career {
     int64_t cash=0;
     int injury=0,lease=0,cast=0,takes=0,rescues=0;
     double hype=0;
+    // What the last settlement actually credited, for the receipt.
+    struct Receipt{int fee=0,paid=0,pain=0,stipend=0,total=0,take=-1;double multiplier=1;bool clean=false;} last;
     bool car=false,home=false,coma=false,forcedRestart=false,rescueOk=true;
     // Treatment rises faster than injury, so stacking takes without care costs more.
     static int treatment(int points){return points*20+points*points*3/10;}
     // Popularity turns into a fee multiplier and a standing sponsor stipend.
     static double multiplier(double fans){return 1+.8*std::log2(1+fans/150);}
+    // The audience pays for visible pain. A clean take (under 12 points) has no
+    // footage worth selling: half the fee, and the fans drift off faster.
+    static constexpr int painFee=30,boredBelow=12;
+    static constexpr double boredDecay=.7,decay=.9,cleanCut=.5;
     static int stipend(double fans){
         return fans>=1400?6000:fans>=700?2500:fans>=350?1000:fans>=150?300:0;
     }
@@ -68,9 +74,13 @@ struct Career {
         int recovery=home?12:lease?6:0;
         injury=std::clamp(injury+hurt-recovery,0,100);
         if(lease)--lease;
-        int earned=int(std::round(std::max(0,payout)*multiplier(hype)))+stipend(hype);
+        double m=multiplier(hype);
+        bool clean=hurt<boredBelow;
+        int fee=int(std::round(std::max(0,payout)*m*(clean?cleanCut:1))),pain=int(std::round(hurt*painFee*m)),bonus=stipend(hype);
+        int earned=fee+pain+bonus;
         cash+=earned;
-        hype=hype*.9+std::pow(hurt,1.5)/3.5+(job>=0?10:0)+std::min(4.,worth()/250000.);
+        last={std::max(0,payout),fee,pain,bonus,earned,takes,m,clean};
+        hype=hype*(hurt<boredBelow?boredDecay:decay)+std::pow(hurt,1.5)/3.5+(job>=0?10:0)+std::min(4.,worth()/250000.);
         ++takes;
         if(job>=0&&job<JobCount)completed|=1<<job;
         return earned;

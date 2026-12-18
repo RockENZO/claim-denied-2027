@@ -680,8 +680,8 @@ int main(int argc,char**argv){@autoreleasepool{
                 [view simulate:dt*4];frames+=4;
             }
             int money=street?tow.score():outdoors?hill.score():match.enabled?Duel::points(game):game.score();
-            assert(life.takes==1&&life.cash==10000+money);
-            printf("Event %d: $%d at %d ticks, %d injury\n",mode,money,frames,life.injury);
+            assert(life.takes==1&&life.last.fee==money&&life.last.total==life.last.paid+life.last.pain&&life.cash==10000+life.last.total);
+            printf("Event %d: $%d fee + $%d pain at %d ticks, %d injury\n",mode,money,life.last.pain,frames,life.injury);
             if(mode==20)shot(@"earned");
             auto settled=record();
             tap(profile.buttonY);assert(replay);
@@ -690,7 +690,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 assert(life.ready()==Career::fees[0]);
                 tap(profile.leftShoulder);tap(profile.buttonY);assert(jobs);shot(@"jobs");
                 tap(profile.buttonA);tap(profile.buttonA);
-                assert(life.cash==10000+money+Career::fees[0]&&!life.ready());
+                assert(life.cash==10000+life.last.total+Career::fees[0]&&!life.ready());
                 auto value=record();life=Career{};loadLife(value);assert(life.paid==1);
                 tap(profile.buttonB);tap(profile.buttonB);assert(menu);
                 continue;
@@ -733,7 +733,7 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(life.car&&life.home&&life.cash==healed+120000-18000-2800-Career::prices[Career::Villa]&&life.hype==[saved[@"hype"] doubleValue]);
         tap(profile.buttonB);assert(menu);
         tap(profile.leftShoulder);assert(town);tap(profile.buttonB);
-        life.cash=0;life.hype=0;payout(40,17,3);blackout=3;
+        life.cash=0;life.hype=0;life.injury=70;payout(0,17,3);blackout=3;
         assert(life.unconscious());shot(@"blackout");tap(profile.buttonA);
         assert(town&&!life.cash&&!life.car&&!life.home&&life.cast==1);shot(@"awake");
         selection=1;tap(profile.buttonB);tap(profile.buttonA);assert(outdoors&&!town);
