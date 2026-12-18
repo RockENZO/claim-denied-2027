@@ -146,7 +146,7 @@ static void syncArena(){
 static void drawArena(){
     auto &b=derby();
     if(b.phase==Bumper::Done&&!replay){
-        bill(b.won()?@"last car standing":b.fell()?@"wrong floor":b.bailed?@"early exit":@"time's up",
+        settlement(b.rider.worst,b.rider.impact,b.won()?@"last car standing":b.fell()?@"wrong floor":b.bailed?@"early exit":@"time's up",
              b.fell()?@"The elevator was included in the rental.":Booth::line[Booth::Parking],
              @[@[@"rivals out",cash((3-b.rivals())*Bumper::rivalFee)],@[@"vent damage",cash(b.smashed()*Bumper::ventFee)],@[@"survivor",cash(b.won()?Bumper::survivorFee:0)]],
              cash(b.score()),life.forcedRestart?(life.coma&&!life.rescueOk?@"resuscitation failed   /   recasting":@"hospital transfer   /   short on cash"):

@@ -8,7 +8,7 @@
 
 - Ryan 负责弹射开拍、双车胜利、牵引滑板撞车和屋顶结算。Aiden 负责医院、别墅、暂停和换角。九句离线配音随应用打包，音量设为零时保留字幕。详见 [音轨说明](Assets/Booth/README.md)。
 - 比赛中按 **Return / Xbox Menu** 暂停和继续。暂停时用 **M / Xbox X** 切换评论员音量，依次为关闭、低、全音量。键盘 M 也可在比赛中使用。心电仪独立播放。
-- 结算时按 **I / Xbox RT** 展开或合上收据。Esc / B 优先合上收据。**Tab / LB** 仍进入街区。减少动态效果开启时直接切换。下山和弹射的 X 光保留在收据合起时的画面中。
+- 结算时按 **I / Xbox RT** 展开或合上收据。Esc / B 优先合上收据。**Tab / LB** 仍进入街区。减少动态效果开启时直接切换。展开时左侧标题和台词淡出，换成模拟 X 光片。下山和弹射直接将原来的小片移到左侧放大。身体有撞击记录时展示本局最强撞击的部位与速度，仅有车身碰撞或没有可定位冲击时用例行胸片，不推断伤处。
 - 弹射开场显示 3、2、1 和 action!，提前蓄力可跳过。抢救时当前画面压暗，心电与心音同时变化。抢救失败或欠费时显示下一位演员和资产后果，抢救成功时显示治疗后余额。空格 / A 确认，坠楼强制换角超时后自动继续。
 
 
@@ -125,7 +125,7 @@ open "Claim Denied 2027 - Rooftop.app"
 
 ### 手柄和新项目验证
 
-`--economy` 用固定测试数据生成结算、收据与抢救界面，测试不写玩家存档。`--economy video` 额外在 .build 中导出 24 fps 的 commentary 和 final-take 原生画面序列。前者 5 秒，后者 9.875 秒。可用 parking.wav、heart-lost.wav、recast.wav 分别在合并时间线的 0、5、11.29 秒混音。
+`--economy` 用固定测试数据生成结算、收据与抢救界面，测试不写玩家存档。`--economy video` 额外在 .build 中导出 24 fps 的 commentary 和 final-take 原生画面序列。前者 5 秒，后者 9.875 秒。`--district video` 额外导出 4 秒的 scan 序列，可检查下山结算时底片放大、收据展开及收回。可用 parking.wav、heart-lost.wav、recast.wav 分别在合并时间线的 0、5、11.29 秒混音。
 
 ```sh
 app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"

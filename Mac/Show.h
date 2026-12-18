@@ -1,28 +1,3 @@
-// Atlas rows are ordered from the top. AppKit source rectangles start at the bottom.
-static NSString *partName(int part){
-    static NSArray *names=@[@"pelvis",@"ribs",@"skull",@"left elbow",@"left wrist",@"right elbow",
-                            @"right wrist",@"left knee",@"left ankle",@"right knee",@"right ankle"];
-    return names[part];
-}
-static void film(int part,double x,double y,double side,double angle,double alpha){
-    if(part<0)return;
-    static NSImage *atlas=[[NSImage alloc]initWithContentsOfURL:[NSBundle.mainBundle URLForResource:@"Films" withExtension:@"png"]];
-    constexpr int tiles[]={0,1,2,3,4,3,4,6,7,6,7};
-    int tile=tiles[part];
-    double w=atlas.size.width/3,h=atlas.size.height/3;
-    NSRect crop=NSInsetRect(NSMakeRect(tile%3*w,(2-tile/3)*h,w,h),4,4);
-    rotatePrint(x+side*.5,y+side*.5,angle);
-    double r=side*.5;
-    auto border=[NSBezierPath bezierPathWithRect:NSMakeRect(-r+1,-r+1,side-2,side-2)];
-    [[rgb(blackInk) colorWithAlphaComponent:.38*alpha]setStroke];border.lineWidth=4;[border stroke];
-    [[rgb(paper) colorWithAlphaComponent:alpha]setStroke];border.lineWidth=2;[border stroke];
-    if(part==5||part==6||part==9||part==10){
-        auto mirror=[NSAffineTransform transform];[mirror scaleXBy:-1 yBy:1];[mirror concat];
-    }
-    [atlas drawInRect:NSMakeRect(-r+2,-r+2,side-4,side-4) fromRect:crop
-             operation:NSCompositingOperationSourceOver fraction:alpha respectFlipped:YES hints:nil];
-    [NSGraphicsContext restoreGraphicsState];
-}
 static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
 
 static void showMenu(){
@@ -147,7 +122,7 @@ static void drawNotes(const Canyon &h){
 static void drawHill(){
     const auto& h=runNow();
     if(h.state==Canyon::Done&&!replay){
-        bill(h.win()?@"claim approved":@"claim denied",h.sling?[NSString stringWithFormat:@"%d of %d addresses reached. Three were required.",h.addresses(),int(Yard::GoalCount)]:@"Mountain rescue charged by the bounce.",
+        settlement(h.peakPart,h.peak,h.win()?@"claim approved":@"claim denied",h.sling?[NSString stringWithFormat:@"%d of %d addresses reached. Three were required.",h.addresses(),int(Yard::GoalCount)]:@"Mountain rescue charged by the bounce.",
             @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*Canyon::abrasionFee))],@[@"combo bonus",cash(h.bonus)],
               @[h.sling?@"delivery bonus":@"finish bonus",cash(h.style)],
               @[h.sling?@"property damage":@"gold gates",cash(h.extra())]],
@@ -156,7 +131,6 @@ static void drawHill(){
         rotatePrint(700+600*MenuMotion::ease(Receipt::progress/.45),-48,0);
         type([NSString stringWithFormat:@"best    $%d",hillHigh],265,185,23,paper,.5);
         if(h.peakPart>=0){
-            film(h.peakPart,153,237,225,-3,1);
             type([NSString stringWithFormat:@"%@    %.1f m/s",partName(h.peakPart),h.peak],265,480,23,white,.5);
         }
         type([NSString stringWithFormat:@"peak combo    %d×",h.best],167,531,24);
@@ -223,13 +197,13 @@ static void drawRoof(const Game &g){
         if(match.enabled){
             int diff=match.playerWins-match.rivalWins;
             NSString *heading=match.round==3?(diff>0?[talent() stringByAppendingString:@" wins"]:diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round %d / 3",match.round];
-            bill(heading,match.round==3&&diff>0?Booth::line[Booth::DuelWin]:@"Five boxes and a voluntary exit. Read the fine print.",
+            settlement(g.worst,g.impact,heading,match.round==3&&diff>0?Booth::line[Booth::DuelWin]:@"Five boxes and a voluntary exit. Read the fine print.",
                 @[@[[NSString stringWithFormat:@"%@   /   %d boxes",talent(),g.hits],cash(Duel::points(g))],
                   @[[NSString stringWithFormat:@"ed   /   %d boxes",match.rival.hits],cash(Duel::points(match.rival))]],
                 [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
                 padUI?@"A   continue     Y   replay     B   events":@"SPACE   continue     P   replay     ESC   events");
         }else{
-            bill(g.won()?@"claim approved":g.stopped?@"no claim filed":@"claim denied",
+            settlement(g.worst,g.impact,g.won()?@"claim approved":g.stopped?@"no claim filed":@"claim denied",
                 g.stopped?@"Nobody got hurt. Legal is furious.":!g.manual?@"The cart did the stunt. We paid the cart.":g.won()?@"The boxes have filed a joint complaint.":@"Cardboard wins this round.",
                 g.stopped?@[@[[NSString stringWithFormat:@"ride    %.1f m",g.rideDistance],cash(g.ridePay())],
                   @[[NSString stringWithFormat:@"parked    %.1f m from the barrier",g.barGap()],cash(g.parkPay())]]:

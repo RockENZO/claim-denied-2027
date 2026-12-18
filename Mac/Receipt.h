@@ -1,4 +1,5 @@
 #pragma once
+#include "XRay.h"
 namespace Receipt {
 static double progress=0;
 static bool open=false;
@@ -10,7 +11,37 @@ static bool advance(double dt){
 }
 static double focus(){return MenuMotion::ease(progress/.74);}
 }
-static void bill(NSString *heading,NSString *line,NSArray *rows,NSString *total,NSString *controls){
+// A car-body collision alone cannot localize a rider injury.
+static void scan(int part,double speed,double u){
+    const bool measured=part>=0&&part<11&&speed>0;
+    // In the canyon and yard the film already exists on the right.
+    // Carry the same sheet across the frame rather than cutting to another copy.
+    bool carry=outdoors&&measured;
+    if(carry){
+        double travel=MenuMotion::ease((u-.12)/.60);
+        film(part,853-721*travel,189-88*travel,225+209*travel,-3+travel,1);
+    }
+    double fade=MenuMotion::ease((u-.28)/.62);
+    if(fade<=0)return;
+    rotatePrint(0,40*(1-fade),0);
+    auto context=NSGraphicsContext.currentContext.CGContext;
+    CGContextSetAlpha(context,fade);
+    CGContextBeginTransparencyLayer(context,nullptr);
+    type(measured?@"IMPACT FILM":@"ROUTINE SCREEN",88,54,19,0xa7dbef,0,@"Menlo-Bold",false);
+    type(talent().uppercaseString,608,54,19,paper,1,@"Menlo-Bold",false,280);
+    if(!carry)film(measured?part:1,132,101,434,-2-4*(1-fade),1);
+    // The light travels on the same timeline as the paper, including reversals.
+    if(u<1){
+        double y=96+441*fade;
+        overlay(116,y-11,466,23,0x89d6ff,.12);
+        overlay(112,y,474,2,0xbcecff,.85);
+    }
+    NSString *caption=measured?[NSString stringWithFormat:@"%@    /    %.1f m/s",partName(part).uppercaseString,speed]:@"CHEST   /   NO LOCALIZED IMPACT";
+    type(caption,350,564,22,paper,.5,@"Menlo-Bold",false,545);
+    CGContextEndTransparencyLayer(context);
+    [NSGraphicsContext restoreGraphicsState];
+}
+static void settlement(int part,double speed,NSString *heading,NSString *line,NSArray *rows,NSString *total,NSString *controls){
     double f=Receipt::focus(),u=Receipt::progress;
     bool series=![total hasPrefix:@"$"];
     bool paid=life.takes>0&&life.last.take==life.takes-1;
@@ -18,23 +49,33 @@ static void bill(NSString *heading,NSString *line,NSArray *rows,NSString *total,
     NSGradient *shade=[[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:.025 alpha:.95]
                                                    endingColor:[NSColor colorWithWhite:.025 alpha:.24+.48*f]];
     [shade drawInRect:NSMakeRect(0,0,1280,720) angle:0];
-    double x=80-14*f;
-    type(talent().uppercaseString,x,67,23,paper);
-    type(heading.uppercaseString,x,176+8*f,99-9*f,paper,0,@"Impact",true,770-155*f);
-    NSString *amount=paid?[NSString stringWithFormat:@"+$%d",life.last.total]:total;
-    rotatePrint(x,315-22*(1-MenuMotion::ease(billAge/.22)),-2);
-    cut(-4,-3,textWidth(amount,39)+40,60,ink);
-    type(amount,12,0,39,blackInk,0,@"HelveticaNeue-Bold",false);
-    [NSGraphicsContext restoreGraphicsState];
-    if(series)type(total,x,393,24,ink,0,@"HelveticaNeue-Bold",true,610);
-    NSArray *parts=[line componentsSeparatedByString:@". "];
-    double y=series?444:416;
-    if(parts.count==2){
-        type([parts[0] stringByAppendingString:@"."],x,y,35,paper,0,@"HelveticaNeue-Bold",true,610);
-        type(parts[1],x,y+44,35,paper,0,@"HelveticaNeue-Bold",true,610);
-    }else type(line,x,y,34,paper,0,@"HelveticaNeue-Bold",true,620);
-    if(life.grounded())type([NSString stringWithFormat:@"Treatment required   $%d",life.cost()],x,554,24,ink);
-    else if(life.ready())type([NSString stringWithFormat:@"District pickup   +$%d",life.ready()],x,554,23,ink);
+    double exit=MenuMotion::ease(u/.36);
+    if(exit<1){
+        rotatePrint(-96*exit,0,0);
+        auto context=NSGraphicsContext.currentContext.CGContext;
+        CGContextSetAlpha(context,1-exit);
+        CGContextBeginTransparencyLayer(context,nullptr);
+        double x=80-14*f;
+        type(talent().uppercaseString,x,67,23,paper);
+        type(heading.uppercaseString,x,176+8*f,99-9*f,paper,0,@"Impact",true,770-155*f);
+        NSString *amount=paid?[NSString stringWithFormat:@"+$%d",life.last.total]:total;
+        rotatePrint(x,315-22*(1-MenuMotion::ease(billAge/.22)),-2);
+        cut(-4,-3,textWidth(amount,39)+40,60,ink);
+        type(amount,12,0,39,blackInk,0,@"HelveticaNeue-Bold",false);
+        [NSGraphicsContext restoreGraphicsState];
+        if(series)type(total,x,393,24,ink,0,@"HelveticaNeue-Bold",true,610);
+        NSArray *parts=[line componentsSeparatedByString:@". "];
+        double y=series?444:416;
+        if(parts.count==2){
+            type([parts[0] stringByAppendingString:@"."],x,y,35,paper,0,@"HelveticaNeue-Bold",true,610);
+            type(parts[1],x,y+44,35,paper,0,@"HelveticaNeue-Bold",true,610);
+        }else type(line,x,y,34,paper,0,@"HelveticaNeue-Bold",true,620);
+        if(life.grounded())type([NSString stringWithFormat:@"Treatment required   $%d",life.cost()],x,554,24,ink);
+        else if(life.ready())type([NSString stringWithFormat:@"District pickup   +$%d",life.ready()],x,554,23,ink);
+        CGContextEndTransparencyLayer(context);
+        [NSGraphicsContext restoreGraphicsState];
+    }
+    scan(part,speed,u);
     overlay(0,624,1280,96,blackInk,.72);
     type(Receipt::open?(padUI?@"RT   close":@"I   close"):(padUI?@"RT   details":@"I   details"),76,652,23,ink);
     type(padUI?@"LB   district":@"TAB   district",285,652,23);
@@ -64,7 +105,7 @@ static void bill(NSString *heading,NSString *line,NSArray *rows,NSString *total,
         panel(24,411,437,2,blackInk);
         entry(@"Wallet",money(life.cash),419);
         entry(fans(),@"",448);
-        entry(@"Care estimate",money(life.cost()),478);
+        entry(life.grounded()?@"Treatment required":@"Care estimate",money(life.cost()),478);
         entry(@"Pending sponsor bonus",money(life.ready()),508);
     }
     if(unroll<1)panel(0,bottom-9,486,9,0xc7bea8);

@@ -814,23 +814,23 @@ int main(int argc,char**argv){@autoreleasepool{
             NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
             if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
         };
+        // Export the native HUD over one frozen SceneKit frame per sequence.
+        auto reel=[&](int frames,NSString *prefix,auto setTime){
+            if(argc<3||strcmp(argv[2],"video"))return;
+            [SCNTransaction flush];(void)view.snapshot;NSImage *still=view.snapshot;
+            still.size=view.bounds.size;
+            for(int i=0;i<frames;i++)@autoreleasepool{
+                setTime(i/24.);
+                auto image=[[NSImage alloc]initWithSize:still.size];
+                [image lockFocusFlipped:YES];
+                [still drawInRect:view.bounds fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1 respectFlipped:YES hints:nil];
+                [view.hud drawRect:view.bounds];[image unlockFocus];
+                auto rep=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+                auto jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}];
+                if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@-%03d.jpg",prefix,i] atomically:YES])abort();
+            }
+        };
         if(!strcmp(argv[1],"--economy")){
-            // Export the native HUD over one frozen SceneKit frame per sequence.
-            auto reel=[&](int frames,NSString *prefix,auto setTime){
-                if(argc<3||strcmp(argv[2],"video"))return;
-                [SCNTransaction flush];(void)view.snapshot;NSImage *still=view.snapshot;
-                still.size=view.bounds.size;
-                for(int i=0;i<frames;i++)@autoreleasepool{
-                    setTime(i/24.);
-                    auto image=[[NSImage alloc]initWithSize:still.size];
-                    [image lockFocusFlipped:YES];
-                    [still drawInRect:view.bounds fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1 respectFlipped:YES hints:nil];
-                    [view.hud drawRect:view.bounds];[image unlockFocus];
-                    auto rep=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
-                    auto jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}];
-                    if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@-%03d.jpg",prefix,i] atomically:YES])abort();
-                }
-            };
             // Deterministic UI fixtures, never touch the player's preferences.
             life=Career{};life.salt=721;life.cast=7;life.cash=1234567;life.hype=1499;
             life.completed=(1<<Career::JobCount)-1;
@@ -900,6 +900,15 @@ int main(int argc,char**argv){@autoreleasepool{
             int money=street?tow.score():outdoors?hill.score():match.enabled?Duel::points(game):game.score();
             assert(life.takes==1&&life.last.fee==money&&life.last.total==life.last.paid+life.last.pain&&life.cash==10000+life.last.total);
             printf("Event %d: $%d fee + $%d pain at %d ticks, %d injury\n",mode,money,life.last.pain,frames,life.injury);
+            if(mode==20&&argc>2&&!strcmp(argv[2],"video")){
+                assert(hill.peakPart>=0&&hill.peak>0);
+                motion.enabled=true;
+                reel(96,@"scan",[](double t){
+                    Receipt::open=t>=.75&&t<3;
+                    Receipt::advance(1./24);
+                });
+                Receipt::reset();motion.enabled=false;
+            }
             [profile.rightTrigger setValue:1];[view poll:profile];
             assert(Receipt::open&&Receipt::progress==1);
             shot([NSString stringWithFormat:@"receipt-%d",mode]);

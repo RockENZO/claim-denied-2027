@@ -397,7 +397,7 @@ static NSArray *receipt(const Tow &t){
 static void drawTow(){
     const auto &t=currentTow();
     if(t.phase==Tow::Done&&!replay){
-        bill(t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
+        settlement(t.man.worst,t.man.impact,t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
             t.strikes?Booth::line[Booth::Airbags]:t.won()?@"Your commute is no longer reimbursable.":@"The bin lid made it. HR has questions.",
             receipt(t),
             cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
