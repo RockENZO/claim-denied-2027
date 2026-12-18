@@ -97,7 +97,7 @@ static void makeValley(bool flat){
         }
     }
     auto falloff=[NSImage imageWithSize:NSMakeSize(96,96) flipped:NO drawingHandler:^BOOL(NSRect rect){
-        auto gradient=[[NSGradient alloc] initWithStartingColor:[NSColor blackColor] endingColor:[NSColor colorWithWhite:0 alpha:0]];
+        auto gradient=[[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:0 alpha:0] endingColor:[NSColor blackColor]];
         [gradient drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:rect] relativeCenterPosition:NSZeroPoint];
         return YES;
     }];
@@ -162,6 +162,31 @@ static void makeValley(bool flat){
         }
     }
 }
+// The slope bends inside the shadow's width, so a flat disc cuts into it. Lay a small grid on the ground instead.
+static void drapeShade(V p,bool flat,double opacity){
+    static SCNNode *cloth;static SCNGeometryElement *faces;static SCNGeometrySource *coords;
+    constexpr int n=14;
+    if(flat||opacity<=.001){cloth.hidden=YES;return;}
+    if(!faces){
+        std::vector<unsigned> tri;std::vector<CGPoint> uv;
+        for(int j=0;j<=n;j++)for(int i=0;i<=n;i++){
+            uv.push_back(CGPointMake(double(i)/n,double(j)/n));
+            if(i&&j){unsigned k=j*(n+1)+i;tri.insert(tri.end(),{k-n-2,k-n-1,k,k-n-2,k,k-1});}
+        }
+        coords=[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()];
+        faces=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+        cloth=[SCNNode node];cloth.castsShadow=NO;
+    }
+    if(cloth.parentNode!=contactShade.parentNode)[contactShade.parentNode addChildNode:cloth];
+    SCNVector3 points[(n+1)*(n+1)];
+    for(int j=0;j<=n;j++)for(int i=0;i<=n;i++){
+        double x=p.x+(2.*i/n-1)*.62,z=p.z+(2.*j/n-1)*.8;
+        points[j*(n+1)+i]=xyz({x,Canyon::ground(x,z)+.03,z});
+    }
+    auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:points count:(n+1)*(n+1)],coords] elements:@[faces]];
+    geo.firstMaterial=contactShade.childNodes.firstObject.geometry.firstMaterial;geo.firstMaterial.doubleSided=YES;
+    cloth.geometry=geo;cloth.opacity=opacity;cloth.hidden=NO;
+}
 static void syncHill(){
     const auto& c=runNow();
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
@@ -202,10 +227,11 @@ static void syncHill(){
     }
     double h=Canyon::ground(p.x,p.z,c.sling);
     auto ground=[&](double x,double z){return Canyon::ground(x,z,c.sling);};
+    drapeShade(p,c.sling,std::clamp(.39-(p.y-h)*.24,0.,.36));
     double sx=(ground(p.x+.05,p.z)-h)*20,sz=(ground(p.x,p.z+.05)-h)*20;
     contactShade.position=xyz({p.x,h+.032,p.z});
     contactShade.simdOrientation=simd_quaternion(F3{0,1,0},simd_normalize(point({-sx,1,-sz})));
-    contactShade.scale=xyz({.62,1,.8});contactShade.opacity=std::clamp(.39-(p.y-h)*.24,0.,.36);
+    contactShade.scale=xyz({.62,1,.8});contactShade.opacity=c.sling?std::clamp(.39-(p.y-h)*.24,0.,.36):0;
     for(int i=0;i<18;i++){
         auto n=dust[i];double age=c.time-c.last-.008*i;
         n.hidden=age<0||age>.51||c.zone<0;

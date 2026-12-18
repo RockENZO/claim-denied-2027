@@ -421,7 +421,11 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     // Letting go takes a moment: cross from the push pose to the ragdoll instead of snapping.
     float go=1;
     if(loose){
-        auto fallen=simd_mul(simd_quaternion(up,simd_normalize(point(g.body[1])-hip)),turn);
+        // Spine plus tracked roll give a full orientation, so the chest turns with the limbs.
+        F3 spine=simd_normalize(point(g.body[1])-hip),across=point(g.side);
+        across-=spine*simd_dot(across,spine);
+        across=simd_length_squared(across)>1e-6f?simd_normalize(across):F3{1,0,0};
+        auto fallen=simd_mul(simd_quaternion(simd_matrix(across,spine,simd_cross(across,spine))),turn);
         if(g.released)go=releaseBlend?float(Game::ease(g.fall/.16)):1;
         lean=simd_slerp(lean,fallen,go);
     }

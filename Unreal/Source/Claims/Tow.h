@@ -38,7 +38,7 @@ struct Tow {
         return board+Route(station).world(Game::rotate(turned,deckPitch()));
     }
     void poseRider(){
-        man.phase=Game::Fall;
+        man.phase=Game::Fall;man.side=Route(station).right;
         constexpr V riding[]={{0,.92,.05},{0,1.27,-.13},{0,1.53,-.23},
             {-.23,1.12,-.34},{-.205,1.07,-.60},{.23,1.12,-.34},{.205,1.07,-.60},
             {-.18,.58,-.28},{-.09,.26,-.29},{.18,.58,.05},{.09,.26,.30}};
@@ -98,6 +98,7 @@ struct Tow {
                     if(q.y<.20*man.stature)man.prev[i]=q-(q-man.prev[i])*.88;
                 }
             }
+            man.trackRoll();
             damage=man.impact;
             if(fall>=2.3)phase=Done;
             return;

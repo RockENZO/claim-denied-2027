@@ -349,6 +349,7 @@ static void syncTow(){
     for(auto &part:local.body){
         V v=part-t.board;part={dot(v,route.right),v.y,-dot(v,route.forward)};
     }
+    local.side={dot(t.man.side,route.right),t.man.side.y,-dot(t.man.side,route.forward)};
     skater.position=xyz(t.board);skater.eulerAngles=xyz({0,-route.angle,0});
     V foot=t.deckPoint({0,-.115,-.1})-t.board;
     V shoe={dot(foot,route.right),foot.y,-dot(foot,route.forward)};

@@ -283,6 +283,49 @@ struct Game {
             body[i]=body[i]+offset;prev[i]=prev[i]+offset-n*(closing*.55);
         }
     }
+    // Which way the chest faces. Hips and neck alone cannot say how far a body has
+    // rolled, so follow the elbows and knees. Drawing only; the physics never reads it.
+    V side{1,0,0};
+    void trackRoll(){
+        V axis=unit(body[1]-body[0]);
+        auto across=[&](V v){return v-axis*dot(v,axis);};
+        V now=across(side);
+        if(now.len()<.05)now=across(V{1,0,0});
+        now=unit(now);
+        V limbs=across((body[5]-body[3])+(body[9]-body[7]));
+        double trust=std::min(1.,limbs.len()/(.5*stature));
+        if(trust>.15){
+            // Turn about the spine toward the limbs, at most 12 rad/s.
+            V front={axis.y*now.z-axis.z*now.y,axis.z*now.x-axis.x*now.z,axis.x*now.y-axis.y*now.x};
+            double angle=std::atan2(dot(limbs,front),dot(limbs,now));
+            double turn=std::clamp(angle*trust*18*dt,-12*dt,12*dt);
+            now=now*std::cos(turn)+front*std::sin(turn);
+        }
+        side=now;
+    }
+    // Legs and forearms are capsules: push apart where they would pass through each other.
+    void limbContacts(){
+        struct Limb{int a,b;double r;};
+        static constexpr Limb limbs[]={{7,8,.055},{9,10,.055},{0,7,.07},{0,9,.07},{3,4,.04},{5,6,.04}};
+        static constexpr int pairs[][2]={{0,1},{0,3},{1,2},{4,0},{4,1},{5,0},{5,1},{4,2},{4,3},{5,2},{5,3},{4,5}};
+        for(auto &pair:pairs){
+            auto &m=limbs[pair[0]],&n=limbs[pair[1]];
+            V u=body[m.b]-body[m.a],v=body[n.b]-body[n.a],w=body[m.a]-body[n.a];
+            double a=std::max(1e-9,dot(u,u)),b=dot(u,v),c=std::max(1e-9,dot(v,v)),d=dot(u,w),e=dot(v,w),det=a*c-b*b;
+            double s=det>1e-9?std::clamp((b*e-c*d)/det,0.,1.):.5,t=(b*s+e)/c;
+            if(t<0){t=0;s=std::clamp(-d/a,0.,1.);}else if(t>1){t=1;s=std::clamp((b-d)/a,0.,1.);}
+            V gap=w+u*s-v*t;double reach=(m.r+n.r)*stature,length=gap.len();
+            if(length>=reach)continue;
+            V normal=length>1e-6?gap*(1/length):side;
+            double wa=1-s,wb=s,wc=1-t,wd=t,total=wa*wa+wb*wb+wc*wc+wd*wd;
+            double push=(reach-length)*.5/total;
+            auto pace=[&](int i){return body[i]-prev[i];};
+            double closing=std::max(0.,-dot(pace(m.a)*wa+pace(m.b)*wb-pace(n.a)*wc-pace(n.b)*wd,normal))*.3/total;
+            // Shift both Verlet samples, then damp the closing speed, so contact adds no energy.
+            auto shift=[&](int i,double k){V move=normal*(push*k);body[i]=body[i]+move;prev[i]=prev[i]+move-normal*(closing*k);};
+            shift(m.a,wa);shift(m.b,wb);shift(n.a,-wc);shift(n.b,-wd);
+        }
+    }
     void freeFall(double edge){
         for(int i=0;i<11;i++){
             V p=body[i];body[i]=p+(p-prev[i])*.999+V{0,-gravity*dt*dt,0};prev[i]=p;
@@ -299,6 +342,7 @@ struct Game {
                 p.y=floor;prev[i]=p-groundImpact(v,{0,1,0},.19,.43)*dt;
             }
         }
+        trackRoll();
     }
     V basketOrigin()const{return cart+V{0,-.456*std::sin(pitch),0};}
     static V rotate(V v,double radians){
@@ -434,6 +478,7 @@ struct Game {
                     if((v-r)*dir>0){double impulse=(v-r)*.58;v-=impulse;r+=impulse;}
                 }
             }
+        trackRoll();
         rest=(body[0]-prev[0]).len()<.005?rest+dt:0;
         if(rest>1.15||fall>5)phase=Result;
     }

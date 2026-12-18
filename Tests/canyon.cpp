@@ -21,6 +21,7 @@ int main(){
     }
     assert(score.best>=5&&score.bonus==score.best/5*Canyon::comboFee);
     int finishes=0,perfect=0,miss=0,gold=0,delivery=0;
+    double legGap=9,armGap=9,rollError=0,rollStep=0;
     for(int i=-8;i<=8;i++){
         Canyon h;
         for(int i:{8,10}){
@@ -28,9 +29,23 @@ int main(){
             assert(std::abs(ankle.y-Canyon::ground(ankle.x,ankle.z)-.15)<1e-8);
         }
         h.press();
+        V before{};
         for(int f=0;f<3600;f++){
             h.step(std::sin(i*h.time),0);
             for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.36);
+            if(h.state==Canyon::Done)continue;
+            auto &b=h.man.body;
+            // Closest points sampled along both shins, and each forearm against each shin.
+            auto apart=[&](int a0,int a1,int b0,int b1){double d=9;for(int u=0;u<=10;u++)for(int v=0;v<=10;v++)
+                d=std::min(d,(b[a0]*(1-u*.1)+b[a1]*(u*.1)-b[b0]*(1-v*.1)-b[b1]*(v*.1)).len());return d;};
+            legGap=std::min(legGap,apart(7,8,9,10));
+            for(int a:{3,5})for(int l:{7,9})armGap=std::min(armGap,apart(a,a+1,l,l+1));
+            // The drawn chest follows the limbs and never flips.
+            V axis=unit(b[1]-b[0]),side=h.man.side,limbs=(b[5]-b[3])+(b[9]-b[7]);
+            limbs=limbs-axis*dot(limbs,axis);
+            if(limbs.len()>.25)rollError=std::max(rollError,std::acos(std::clamp(dot(unit(limbs),side),-1.,1.)));
+            if(f)rollStep=std::max(rollStep,std::acos(std::clamp(dot(side,before),-1.,1.)));
+            before=side;
         }
         assert(h.state==Canyon::Done&&h.hits>0&&h.abrasion>0&&h.peak<50);
         assert(h.gates>=0&&h.gates<=3&&h.extra()==Canyon::gateFee*h.gates);
@@ -60,5 +75,7 @@ int main(){
     assert(gold>0&&gold<finishes&&delivery>0);
     printf("Sponsor runs: %d gold finishes, %d freight finishes\n",gold,delivery);
     assert(finishes>0&&miss>0&&perfect>0);
+    printf("Tumble: shins stay %.3f m apart, forearms %.3f m from shins, chest within %.0f deg of the limbs, %.1f deg per tick at most\n",legGap,armGap,rollError*57.3,rollStep*57.3);
+    assert(legGap>.08&&armGap>.06&&rollError<1.3&&rollStep<.2);
     printf("17 downhill routes (%d finishes), 60 launches (%d perfect), combo and cooldown checks passed\n",finishes,perfect);
 }

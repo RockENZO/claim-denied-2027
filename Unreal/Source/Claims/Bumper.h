@@ -38,6 +38,7 @@ struct Bumper {
         if(phase!=Driving)return;
         bailed=true;phase=Exit;rider.phase=Game::Fall;
         auto &c=cars[0];V f=c.nose(),side={-f.z,0,f.x};
+        rider.side=side;
         for(int i=0;i<11;i++){
             V q=(pose[i]-pose[0])*rider.stature;
             rider.body[i]=c.p+side*q.x-f*q.z+V{0,1.1+q.y,0};
