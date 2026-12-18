@@ -506,6 +506,8 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&strcmp(argv[1],"--face")==0){
         // Scripted stress take for the live reaction window: idle, rope strain, impact, recovery.
         int who=argc>2?atoi(argv[2]):0;life.cast=who;wardrobe();
+        // Landmark calibration for a scanned head: FACE_EYE / FACE_MOUTH / FACE_FRONT override its FaceMap.
+        if(independent(who)){auto &m=ownBody[who].map;if(auto e=getenv("FACE_EYE"))m.eye=atof(e);if(auto e=getenv("FACE_MOUTH"))m.mouth=atof(e);if(auto e=getenv("FACE_FRONT"))m.front=atof(e);}
         auto stressAt=[](double t){
             if(t<1.2)return 0.;
             if(t<2.6)return (t-1.2)/1.4*.5;

@@ -259,7 +259,10 @@ static void loadRunner(){
         }
     }
     // Kit Fox: Grab3D Hiker scan (CC0), see Assets/NOTICE.md.
-    loadPerformer(1,@"Kit",FaceMap{1.612f,1.552f,-.007f});
+    loadPerformer(1,@"Kit",FaceMap{1.616f,1.552f,-.007f});
+    // Sam Vale: Grab3D Boxer scan. Vic Reed: Grab3D Fisherman scan. Both CC0.
+    loadPerformer(2,@"Sam",FaceMap{1.638f,1.560f,-.012f});
+    loadPerformer(3,@"Vic",FaceMap{1.642f,1.552f,-.032f});
 }
 static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};

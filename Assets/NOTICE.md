@@ -8,6 +8,11 @@ Cast/Kit.glb is the rigged download of [Hiker](https://grab3d.com/models/charact
 
 SHA-256 1235034c1d7224aeba9a51fe528bf80a19cd37ba67a8897a4a07d8781b96fbb1
 
+Cast/Sam.glb is the rigged [Boxer](https://grab3d.com/models/characters/boxer/) and Cast/Vic.glb the rigged [Fisherman](https://grab3d.com/models/characters/fisherman/), both by Grab3D, CC0 1.0, downloaded 2026-12-18, bundled unmodified and retargeted the same way. Show/Sam*.png and Show/Vic*.png are fallback stills rendered from them.
+
+SHA-256 Sam.glb e47874914751aa063705a7c8666b38ff6b403eb6636a77cba6c199132301555b
+SHA-256 Vic.glb 3986f102ad6828cd1b54c24cfda640dbab4b55d577f2c13eb4967bf8830b387a
+
 ## Rooftop environment
 
 [Poly Haven CC0](https://polyhaven.com/license) assets bundled for offline play.
