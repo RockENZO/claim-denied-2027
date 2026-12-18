@@ -10,6 +10,7 @@ int main(){
         assert(match.round==round&&!match.settled);
         assert(g.phase==Game::Ready&&match.rival.phase==Game::Ready);
         assert(g.cart.x<0&&match.rival.cart.x>0);
+        assert(g.lean>.79&&match.rival.lean>.79&&g.crouchAmount==1&&match.rival.crouchAmount==1);
         g.phase=Game::Drive;
         for(int tick=0;tick<2200&&!match.done(g);tick++){
             if(round==1&&tick==516)g.eject(true);

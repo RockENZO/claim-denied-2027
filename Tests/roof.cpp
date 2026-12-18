@@ -62,6 +62,44 @@ int main(){
         runs++;
     }
     assert(plants>5000&&slip<1e-6&&wins>0&&peak<30);
+    {
+        // Start crouch: lower hips, chest over the handle, rear foot back; gone after the first steps.
+        Game s;s.crouch();
+        assert(s.lean>.79&&s.body[0].y<.87&&s.body[8].z-s.body[10].z>.35&&s.gripGap()<=0);
+        s.phase=Game::Drive;
+        double armError=0;
+        for(int i=0;i<60;i++){
+            s.step(0,false);
+            for(int k:{0,1})armError=std::max({armError,
+                std::abs((s.body[3+2*k]-s.body[1]).len()-(pose[3+2*k]-pose[1]).len()),
+                std::abs((s.body[4+2*k]-s.body[3+2*k]).len()-(pose[4+2*k]-pose[3+2*k]).len())});
+        }
+        assert(s.crouchAmount==0&&s.lean>.59&&s.lean<.7);
+        // Hard brake from top speed: heels forward, torso back, hands keep the bar.
+        for(int i=0;i<300;i++)s.step(0,false);
+        double top=s.vel.len(),from=s.cart.z,minLean=1;
+        int stopTicks=0;
+        for(;s.vel.len()>.01&&stopTicks<400;stopTicks++){
+            s.step(0,true);
+            minLean=std::min(minLean,s.lean);
+            for(int k:{0,1})armError=std::max({armError,
+                std::abs((s.body[3+2*k]-s.body[1]).len()-(pose[3+2*k]-pose[1]).len()),
+                std::abs((s.body[4+2*k]-s.body[3+2*k]).len()-(pose[4+2*k]-pose[3+2*k]).len())});
+            assert(s.gripGap()<=1e-9);
+            if(s.skid>.6)assert(s.body[8].z<s.body[0].z&&s.body[10].z<s.body[0].z);
+        }
+        assert(top>6.4&&minLean<.4&&armError<1e-6&&!s.braking);
+        double stopDistance=from-s.cart.z;
+        // Bail straight out of a skid: no launch from bone correction.
+        s.step(0,true);s.eject(true);
+        for(int i=0;i<1400&&s.phase!=Game::Result;i++){
+            s.step(0,false);
+            for(auto b:bones)assert((s.body[b.a]-s.body[b.b]).len()<1);
+        }
+        assert(s.phase==Game::Result&&s.impact<12);
+        printf("brake: %.2f m/s to 0 in %.2f s over %.2f m, lean %.2f rad, arm bone error %.1e m, bail from rest peak %.2f m/s\n",
+               top,stopTicks*dt,stopDistance,minLean,armError,s.impact);
+    }
     Game g;g.phase=Game::Drive;
     for(int i=0;i<2200;i++)g.step(0,true);
     assert(g.phase==Game::Result&&!g.won());

@@ -396,10 +396,11 @@ static void loadRunner(){
     loadPerformer(2,@"Sam",FaceMap{1.638f,1.560f,-.012f});
     loadPerformer(3,@"Vic",FaceMap{1.642f,1.552f,-.032f});
 }
+static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};
     auto turn=simd_quaternion(float(M_PI),up);
-    auto lean=simd_mul(simd_quaternion(-.59f,F3{1,0,0}),turn);
+    auto lean=simd_mul(simd_quaternion(-float(g.lean),F3{1,0,0}),turn);
     bool run=g.phase==Game::Drive&&g.vel.len()>.15;
     float cycle=run?std::min(double(frames)-.0001,fmod(g.travel/stride,1.)*frames):0;
     int f=int(cycle);
@@ -471,6 +472,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             float bend=std::sqrt(std::max(.0001f,upper*upper-along*along));
             elbow=shoulder+axis*along+simd_normalize(pole-axis*simd_dot(pole,axis))*bend;
         }
+        if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(restPos[b],restPos[b+1])+simd_distance(restPos[b+1],restPos[b+2]))));
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
     }
     int style=cast>=0?cast:material==fabric?look:1;

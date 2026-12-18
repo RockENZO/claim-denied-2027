@@ -112,12 +112,14 @@ static void syncScene(const Game &g){
         pull=pull*pull*(3-2*pull);
         double close=std::clamp((g.fall-.14)/.64,0.,1.);
         close=close*close*(3-2*close);
-        V track={-8.3-2.2*pull,2.12+.65*pull,mid+3.9-2.9*pull};
+        // Open close behind the near racer, then stand off on a longer lens so
+        // the far lane reads close to the near one during the run.
+        V track={-8.3-9.5*pull,2.12+1.38*pull,mid+3.9-2.1*pull};
         V crash=track*(1-close)+V{cam.position.x,cam.position.y,cam.position.z}*close;
         cam.position=xyz(crash);
         V focus=V{-.9,.92,mid-1.2}*(1-close)+p*close;
         [cam lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-        cam.camera.fieldOfView=42+pull*5-6*close;
+        cam.camera.fieldOfView=(42-14*pull)*(1-close)+(34+7*a)*close;
     }
     V eye={cam.position.x,cam.position.y,cam.position.z};
     sky.position=cam.position;
@@ -917,11 +919,30 @@ int main(int argc,char**argv){@autoreleasepool{
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--preview")==0){
-        for(int frame:{0,46,180,405,516,517,565,607,645,1200,-405,-565,-645}){
-            match.reset(game,versus);
+        // 10000+n: push to top speed, then hold brake for n ticks (no bail).
+        for(int frame:{0,46,180,405,516,517,565,607,645,1200,-405,-565,-645,10012,10036,10072}){
+            match.reset(game,versus);gripStretch=0;
             if(frame)game.phase=Game::Drive;
-            for(int i=0;i<std::abs(frame);i++){if(i==516)game.eject(true);match.step(game,frame<0?-1:0,false);}
+            bool skidTake=frame>=10000;
+            int ticks=skidTake?300+frame-10000:std::abs(frame);
+            for(int i=0;i<ticks;i++){
+                if(!skidTake&&i==516)game.eject(true);
+                match.step(game,frame<0?-1:0,skidTake&&i>=300);
+            }
             syncScene(game);
+            if(game.phase==Game::Drive||game.phase==Game::Ready)
+                printf("frame %d: lean %.2f rad, hips %.2f m, speed %.2f m/s, grip stretch %.3f, physics grip gap %.3f m\n",
+                       frame,game.lean,game.body[0].y,game.vel.len(),gripStretch,game.gripGap());
+            if(versus){
+                auto tall=[&](SCNNode *n){
+                    SCNVector3 lo,hi;[n getBoundingBoxMin:&lo max:&hi];
+                    SCNVector3 a=[view projectPoint:[n convertPosition:SCNVector3Make((lo.x+hi.x)/2,lo.y,(lo.z+hi.z)/2) toNode:nil]];
+                    SCNVector3 b=[view projectPoint:[n convertPosition:SCNVector3Make((lo.x+hi.x)/2,hi.y,(lo.z+hi.z)/2) toNode:nil]];
+                    return std::abs(b.y-a.y);
+                };
+                SCNVector3 me=[view projectPoint:xyz(game.body[2])],them=[view projectPoint:xyz(opponent().body[2])];
+                printf("frame %d: player head (%.0f,%.0f) rival head (%.0f,%.0f), cart heights %.0f / %.0f px\n",frame,me.x,me.y,them.x,them.y,tall(cart),tall(rivalCart));
+            }
             [SCNTransaction flush];(void)view.snapshot; NSImage *pic=view.snapshot;
             pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];

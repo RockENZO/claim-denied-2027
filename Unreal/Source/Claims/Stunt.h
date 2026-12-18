@@ -55,6 +55,10 @@ struct Game {
     int hits=0, worst=0;
     bool manual=false;
     double heft=1;   // performer mass relative to the 79 kg reference
+    // Torso pitch in radians (0.59 is the running push). The start crouch,
+    // drive lean and braking lean back blend around it; the renderer reads it.
+    double lean=.59, crouchAmount=0, drive=0, skid=0;
+    bool braking=false;
     bool won()const{return manual&&hits>=5;}
     double lane;
     Game(double center=0):lane(center){
@@ -67,12 +71,33 @@ struct Game {
     }
     // A planted foot stays in world space. During swing, bring it forward
     // before the next stance. Keep joint targets in the replay, not the renderer.
+    // Set position on the start line: low hips, rear foot back, chest over the handle.
+    void crouch(){crouchAmount=1;lean=.8;seat();}
+    void posture(bool brake){
+        bool push=phase==Drive&&!brake&&vel.z>-6.4;
+        drive+=((push?1.:0.)-drive)*std::min(1.,dt*7);
+        bool slide=phase==Drive&&brake&&vel.len()>.25;
+        skid+=((slide?1.:0.)-skid)*std::min(1.,dt*(slide?9:5));
+        if(phase==Drive)crouchAmount=std::max(0.,crouchAmount-dt/.45);
+        braking=slide;
+        lean=.59+.21*crouchAmount+.09*drive*(1-crouchAmount)-.25*skid;
+    }
     void seat(){
         for(int i=0;i<11;i++)body[i]=cart+pose[i];
         double weight=std::clamp(vel.len()/2.,0.,1.);
         double cycle=travel/stride;
         body[0].y-=weight*(.018+.029*std::cos(4*3.14159265*(cycle-.12)));
+        // Hips drop for the start and sit back against a skid.
+        body[0].y-=.1*crouchAmount+.13*skid;
+        body[0].z+=.06*crouchAmount;
         body[1].y+=(body[0].y-.96)*.65;
+        // Pitch the neck and head about the hips; hands stay on the handle.
+        double tilt=lean-.59;
+        for(int i:{1,2}){
+            V o=pose[i]-pose[0];
+            o.y+=i==1?(body[0].y-cart.y-.96)*.65:0;
+            body[i]=body[0]+rotate(o,-tilt);
+        }
         for(int i=0;i<2;i++){
             auto &foot=feet[i];
             double u=std::fmod(cycle+i*.5,1.);
@@ -94,6 +119,17 @@ struct Game {
                 }
                 ankle=(cart+pose[8+2*i])*(1-weight)+ankle*weight;
             }else foot.planted=false;
+            if(crouchAmount>0){
+                // Staggered start: left foot back, right foot under the hips.
+                V set=cart+pose[8+2*i]+V{0,0,i?-.06:.34};
+                ankle=ankle*(1-crouchAmount)+set*crouchAmount;
+            }
+            if(skid>0){
+                // Heels dig in ahead of the hips and slide with the cart.
+                V plant=cart+V{sign*.17,.13,i?.84:.97};
+                ankle=ankle*(1-skid)+plant*skid;
+                if(skid>.5)foot.planted=false;
+            }
             V thigh=body[0]+V{sign*.1,-.09,0};
             V leg=ankle-thigh;
             V forward={0,0,-1};
@@ -101,7 +137,24 @@ struct Game {
             double reach=std::sqrt(std::max(.001,.395*.395-dot(leg,leg)*.25));
             body[7+2*i]=(thigh+ankle)*.5+bend*reach;
             body[8+2*i]=ankle;
+            // Elbows solve between the neck and the fixed grip with bind lengths.
+            V root=body[1],grip=body[4+2*i];
+            double upper=(pose[3+2*i]-pose[1]).len(),lower=(pose[4+2*i]-pose[3+2*i]).len();
+            double span=std::clamp((grip-root).len(),.05,upper+lower-1e-4);
+            V axis=unit(grip-root),pole=pose[3+2*i]-pose[1];
+            double along=(upper*upper-lower*lower+span*span)/(2*span);
+            double bendOut=std::sqrt(std::max(0.,upper*upper-along*along));
+            body[3+2*i]=root+axis*along+unit(pole-axis*dot(pole,axis))*bendOut;
         }
+    }
+    // Shortfall between the neck-to-handle distance and full arm length (0 when the grip holds).
+    double gripGap()const{
+        double worst=0;
+        for(int i=0;i<2;i++){
+            double arm=(pose[3+2*i]-pose[1]).len()+(pose[4+2*i]-pose[3+2*i]).len();
+            worst=std::max(worst,(body[4+2*i]-body[1]).len()-arm);
+        }
+        return worst;
     }
     void eject(bool voluntary){
         if(phase!=Drive) return;
@@ -204,6 +257,7 @@ struct Game {
         double limit=lane==0?7.4:2.65;
         if(std::abs(cart.x-lane)>limit){cart.x=lane+std::copysign(limit,cart.x-lane);vel.x*=-.5;}
         if(phase==Drive){
+            posture(brake);
             seat();
             if(cart.z<=-25.1 || time>12) eject(false);
         }
