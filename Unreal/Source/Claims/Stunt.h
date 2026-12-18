@@ -68,6 +68,24 @@ struct Game {
     // drive lean and braking lean back blend around it; the renderer reads it.
     double lean=.59, crouchAmount=0, drive=0, skid=0;
     bool braking=false;
+    // Riding: after a run-up the performer hops onto the lower rack, coasts, and
+    // can drag one foot to stop. ride blends running to standing, drag is the foot brake.
+    bool mounted=false,stopped=false,released=false;
+    std::array<V,4> letgo{}; // knees and ankles from the hips at release, for drawing only
+    double ride=0,drag=0,mountTime=0,mountSpeed=0,mountZ=0,rideDistance=0;
+    static constexpr double mountMin=3,shelf=.231,bar=-25.1;
+    bool canMount()const{return phase==Drive&&!mounted&&!braking&&vel.len()>=mountMin&&cart.z>-19;}
+    bool mount(){
+        if(!canMount())return false;
+        mounted=true;mountTime=time;mountSpeed=vel.len();mountZ=cart.z;return true;
+    }
+    double barGap()const{return std::max(0.,cart.z-bar);}
+    // Rubber left on the roof, newest overwriting oldest. Kept here so replays match.
+    struct Mark{float x,z,x2,z2,wide;};
+    static constexpr int markCount=24;
+    std::array<Mark,markCount> marks{};
+    int markTotal=0;bool marking=false;
+    static double ease(double u){u=std::clamp(u,0.,1.);return u*u*(3-2*u);}
     bool won()const{return manual&&hits>=5;}
     double lane;
     Game(double center=0):lane(center){
@@ -83,13 +101,19 @@ struct Game {
     // Set position on the start line: low hips, rear foot back, chest over the handle.
     void crouch(){crouchAmount=1;lean=.8;seat();}
     void posture(bool brake){
-        bool push=phase==Drive&&!brake&&vel.z>-6.4;
+        if(mounted){
+            ride=std::min(1.,ride+dt/.45);
+            drag+=((brake&&ride>=1?1.:0.)-drag)*std::min(1.,dt*(brake?7:5));
+        }
+        bool push=phase==Drive&&!brake&&!mounted&&vel.z>-6.4;
         drive+=((push?1.:0.)-drive)*std::min(1.,dt*7);
-        bool slide=phase==Drive&&brake&&vel.len()>.25;
+        bool slide=phase==Drive&&brake&&!mounted&&vel.len()>.25;
         skid+=((slide?1.:0.)-skid)*std::min(1.,dt*(slide?9:5));
         if(phase==Drive)crouchAmount=std::max(0.,crouchAmount-dt/.45);
         braking=slide;
+        double on=ease(ride);
         lean=.59+.21*crouchAmount+.09*drive*(1-crouchAmount)-.25*skid;
+        if(mounted)lean+=(.5-.16*drag-lean)*on;
     }
     void seat(){
         for(int i=0;i<11;i++)body[i]=cart+stance(i);
@@ -99,12 +123,20 @@ struct Game {
         // Hips drop for the start and sit back against a skid.
         body[0].y-=size*(.1*crouchAmount+.13*skid);
         body[0].z+=size*.06*crouchAmount;
+        double on=ease(ride);
+        // Ride stance: weight back over the rear edge so the knees clear the basket.
+        // Dragging a foot sits the hips down and further back.
+        double settle=mounted?.045*std::exp(-5*std::max(0.,time-mountTime-.4))*on*(1-drag):0;
+        if(mounted){
+            V stand=cart+V{0,shelf+(.145+.664-.12*drag-settle)*size,.40+(.55+.05*drag)*size};
+            body[0]=body[0]*(1-on)+stand*on;
+        }
         body[1].y+=(body[0].y-.96*size)*.65;
         // Pitch the neck and head about the hips; hands stay on the handle.
         double tilt=lean-.59;
         for(int i:{1,2}){
             V o=(pose[i]-pose[0])*size;
-            o.y+=i==1?(body[0].y-cart.y-.96*size)*.65:0;
+            o.y+=i==1?(body[0].y-cart.y-.96*size)*.65*(1-on):0;
             body[i]=body[0]+rotate(o,-tilt);
         }
         for(int i=0;i<2;i++){
@@ -139,7 +171,23 @@ struct Game {
                 ankle=ankle*(1-skid)+plant*skid;
                 if(skid>.5)foot.planted=false;
             }
+            if(mounted){
+                // Left foot steps up first. The right one follows, and comes down again to brake.
+                double step=ease(ride*1.7-(i?.7:0));
+                V rack=cart+V{sign*.125,shelf+.145*size,.40+.1*size};
+                ankle=ankle*(1-step)+rack*step+V{0,.11*size*std::sin(3.14159265*step),0};
+                if(i){
+                    V scrape=cart+V{.19*size,.145*size,.40+.72*size};
+                    ankle=ankle*(1-drag)+scrape*drag;
+                }
+                foot.planted=false;
+            }
             V thigh=body[0]+V{sign*.1*size,-.09*size,0};
+            if(mounted){
+                // The running stride overreaches slightly; ease that out, then never let a leg stretch.
+                V span=ankle-thigh;double limit=.79*size*(1.08-.081*ease(ride/.15));
+                if(span.len()>limit)ankle=thigh+span*(limit/span.len());
+            }
             V leg=ankle-thigh;
             V forward={0,0,-1};
             V bend=unit(forward-unit(leg)*dot(forward,unit(leg)));
@@ -167,12 +215,30 @@ struct Game {
     }
     void eject(bool voluntary){
         if(phase!=Drive) return;
-        phase=Fall; manual=voluntary;
+        phase=Fall; manual=voluntary;released=true;braking=false;
+        for(int i=0;i<4;i++)letgo[i]=body[7+i]-body[0];
         for(int i=0;i<11;i++)
             prev[i]=body[i]-(vel+V{(i%2?.4:-.4),voluntary?4.35:1.25,-.25-pose[i].y*1.65})*dt;
     }
-    static constexpr int boxFee=200,impactFee=20,bailFee=300;
-    int score()const{return hits*boxFee+int(impact*impactFee)+(manual&&hits?bailFee:0);}
+    static constexpr int boxFee=200,impactFee=20,bailFee=300,rideFee=15,parkFee=500;
+    static constexpr double parkRange=4;
+    int ridePay()const{return int(rideDistance*rideFee);}
+    // Parking pays for nerve: nothing four metres out, full fee touching the bar.
+    int parkPay()const{return stopped?int(parkFee*std::clamp(1-barGap()/parkRange,0.,1.)):0;}
+    int score()const{return hits*boxFee+int(impact*impactFee)+(manual&&hits?bailFee:0)+ridePay()+parkPay();}
+    void leaveMarks(){
+        double speed=vel.len();
+        bool rub=phase==Drive&&speed>.35&&(mounted?drag>.5:skid>.45);
+        if(!rub){marking=false;return;}
+        double wide=mounted?0:.17*stature;
+        V at=mounted?body[10]:cart+V{0,0,standoff(.9)};
+        if(!marking||std::hypot(marks[(markTotal-1)%markCount].x-at.x,marks[(markTotal-1)%markCount].z-at.z)>.45){
+            Mark next={float(at.x),float(at.z),float(at.x),float(at.z),float(wide)};
+            if(marking){auto &last=marks[(markTotal-1)%markCount];next.x=last.x2;next.z=last.z2;}
+            marks[markTotal++%markCount]=next;marking=true;
+        }
+        auto &now=marks[(markTotal-1)%markCount];now.x2=float(at.x);now.z2=float(at.z);
+    }
     void constrain(Joint j,double strength){
         V d=body[j.b]-body[j.a];
         V adjust=d*((1-stature*(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
@@ -259,8 +325,15 @@ struct Game {
         if(phase==Ready||phase==Result)return;
         time+=dt;
         if(phase==Drive){
-            vel.x+=(axis*11-vel.x*4.)*dt;
-            vel.z=std::clamp(vel.z+(brake?7.5:-4.6)*dt,-6.45,0.);
+            if(mounted){
+                // Nobody is pushing: lean to steer, roll to a stop, or drag a foot.
+                vel.x+=(axis*6-vel.x*2.6)*dt;
+                vel.z=std::clamp(vel.z+(.30+3.4*drag)*dt,-6.45,0.);
+                rideDistance=std::max(0.,mountZ-cart.z);
+            }else{
+                vel.x+=(axis*11-vel.x*4.)*dt;
+                vel.z=std::clamp(vel.z+(brake?7.5:-4.6)*dt,-6.45,0.);
+            }
         }
         travel+=vel.len()*dt;
         wheelAngle+=vel.z*dt/wheelRadius;
@@ -270,7 +343,12 @@ struct Game {
         if(phase==Drive){
             posture(brake);
             seat();
+            leaveMarks();
             if(cart.z<=-25.1 || time>12) eject(false);
+            else if(mounted&&ride>=1&&vel.z>-.02){
+                rest+=dt;vel={};
+                if(rest>.7){stopped=true;phase=Result;}
+            }
         }
         if(phase!=Fall)return;
         fall+=dt;

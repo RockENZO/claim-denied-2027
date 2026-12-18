@@ -172,11 +172,13 @@ static void drawRoof(const Game &g){
                 [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
                 padUI?@"A   continue     Y   replay     B   events":@"SPACE   continue     P   replay     ESC   events");
         }else{
-            bill(g.won()?@"claim approved":@"claim denied",
-                !g.manual?@"The cart did the stunt. We paid the cart.":g.won()?@"The boxes have filed a joint complaint.":@"Cardboard wins this round.",
+            bill(g.won()?@"claim approved":g.stopped?@"no claim filed":@"claim denied",
+                g.stopped?@"Nobody got hurt. Legal is furious.":!g.manual?@"The cart did the stunt. We paid the cart.":g.won()?@"The boxes have filed a joint complaint.":@"Cardboard wins this round.",
+                g.stopped?@[@[[NSString stringWithFormat:@"ride    %.1f m",g.rideDistance],cash(g.ridePay())],
+                  @[[NSString stringWithFormat:@"parked    %.1f m from the barrier",g.barGap()],cash(g.parkPay())]]:
                 @[@[[NSString stringWithFormat:@"boxes    × %d",g.hits],cash(Game::boxFee*g.hits)],
                   @[[NSString stringWithFormat:@"impact    %.1f m/s",g.impact],cash(int(g.impact*Game::impactFee))],
-                  @[@"bail out bonus",cash(g.manual&&g.hits?Game::bailFee:0)]],
+                  @[g.mounted?@"bail out bonus + ride":@"bail out bonus",cash((g.manual&&g.hits?Game::bailFee:0)+g.ridePay())]],
                 cash(g.score()),padUI?@"X   retry     Y   replay     B   events":@"R   retry     P   replay     ESC   events");
         }
         if(!match.enabled)type([NSString stringWithFormat:@"best    $%d",best],1144,183,23,paper,1);
@@ -201,11 +203,14 @@ static void drawRoof(const Game &g){
     }
     if(g.phase==Game::Ready){
         type(@"jump off and smash five boxes",640,525,32,paper,.5);
+        type(@"or hop on and park at the striped barrier",640,566,23,paper,.5);
         prompt(@"events",padUI?@"B":@"ESC",600);
         prompt(@"push",padUI?@"A":@"SPACE",644);
     }else if(g.phase==Game::Drive){
         prompt(@"steer",padUI?@"LS":@"A D",559);
-        prompt(@"brake",padUI?@"LT":@"S",601);
+        if(g.canMount())prompt(@"hop on",padUI?@"Y":@"W",517);
+        if(g.mounted)type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1234,478,27,g.barGap()<7?0xffcc64:paper,1);
+        prompt(g.mounted?@"drag foot":@"brake",padUI?@"LT":@"S",601);
         if(g.cart.z< -21.5)cut(987,637,263,47,redInk);
         prompt(@"bail out",padUI?@"A":@"SPACE",643);
     }else if(g.phase==Game::Result)type(@"waiting for ed",1234,620,26,paper,1);

@@ -46,6 +46,7 @@ static SCNCamera *showLens(){
 #include "Suburb.h"
 #include "CanyonScene.h"
 #include "Pad.h"
+#include "Scrape.h"
 static void makeWorld(SCNView *view){
     SCNScene *scene=[SCNScene scene];root=scene.rootNode;roofScene=scene;
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
@@ -73,7 +74,7 @@ static void syncScene(const Game &g){
     cart.position=xyz(g.basketOrigin());
     cart.eulerAngles=xyz({g.pitch,0,0});
     for(auto w:wheels)w.eulerAngles=xyz({g.wheelAngle,0,0});
-    animateRunner(g);
+    animateRunner(g);syncMarks(g,0);if(match.enabled)syncMarks(opponent(),1);
     rivalRoot.hidden=!match.enabled;
     if(match.enabled){
         const Game &other=opponent();
@@ -107,7 +108,9 @@ static void syncScene(const Game &g){
     if(match.enabled&&!replay){
         // Broadside coverage holds both racers until the first impact.
         V other=opponent().body[0];
-        double mid=(p.z+other.z)*.5;
+        // A rider who coasts falls behind; hold the shot on them rather than the empty middle.
+        double mid=p.z+(other.z-p.z)*.5;
+        if(g.mounted)mid=p.z+std::clamp((other.z-p.z)*.5,-2.2,2.2);
         double pull=std::clamp((g.time-.6)/2.6,0.,1.);
         pull=pull*pull*(3-2*pull);
         double close=std::clamp((g.fall-.14)/.64,0.,1.);
@@ -115,6 +118,8 @@ static void syncScene(const Game &g){
         // Open close behind the near racer, then stand off on a longer lens so
         // the far lane reads close to the near one during the run.
         V track={-8.3-9.5*pull,2.12+1.38*pull,mid+3.9-2.1*pull};
+        // Look down over the near parapet when the near racer hugs it.
+        track.y+=2*pull*Game::ease((-3.6-p.x)/2);
         V crash=track*(1-close)+V{cam.position.x,cam.position.y,cam.position.z}*close;
         cam.position=xyz(crash);
         V focus=V{-.9,.92,mid-1.2}*(1-close)+p*close;
@@ -300,6 +305,7 @@ static void panel(double x,double y,double w,double h,int c){
         tape.clear();rivalTape.clear();replay=false;
         syncScene(game);self.hud.needsDisplay=YES;
     }
+    if((k==13||k==126)&&!replay&&game.mount()){self.hud.needsDisplay=YES;return;}
     if(k==35&&match.done(game)&&!tape.empty()){replay=!replay;cursor=0;}
     if(k==49&&!replay){
         if(match.enabled&&match.settled){
@@ -334,20 +340,25 @@ static void panel(double x,double y,double w,double h,int c){
     else if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
     else if(next.a&&!old.a)[self action:49];
     else if(next.xButton&&!old.xButton)[self action:menu?19:15];
-    else if(next.yButton&&!old.yButton)[self action:35];
+    else if(next.yButton&&!old.yButton){
+        bool rolling=!menu&&!town&&!bumper&&!street&&!outdoors&&!replay&&game.phase==Game::Drive;
+        [self action:rolling?13:35];if(rolling)keys[13]=false;
+    }
     else if(next.release&&!old.release&&!menu&&(street||bumper))[self action:14];
     if(!next.a&&old.a)[self releaseKey:49];
 }
 -(void)tick:(NSTimer*)timer{
     static double last=CACurrentMediaTime(),acc=0;
     double now=CACurrentMediaTime();double frameTime=std::min(.06,now-last);acc+=frameTime;last=now;
-    if(!NSApp.isActive||!self.window.isKeyWindow){acc=0;return;}
+    if(!NSApp.isActive||!self.window.isKeyWindow){acc=0;scrape(0);return;}
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     if(FaceCam::live())self.hud.needsDisplay=YES;
     [self poll:profile];
     acc=[self simulate:acc];
+    bool onRoof=!menu&&!town&&!bumper&&!street&&!outdoors&&!life.unconscious();
+    scrape(onRoof?scrapeLevel(replay&&cursor<tape.size()?tape[cursor]:game):0);
     bool showing=!menu&&!town&&!replay&&(bumper?matchCars.phase==Bumper::Done:street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game));
     if(!showing||!motion.enabled)billAge=motion.enabled?0:1;
     else if(billAge<.65){billAge+=frameTime;self.hud.needsDisplay=YES;}
@@ -450,7 +461,7 @@ static void panel(double x,double y,double w,double h,int c){
             tape.push_back(game);if(match.enabled)rivalTape.push_back(match.rival);
             if(game.hits>old)[[NSSound soundNamed:@"Pop"] play];
             if(match.settled){
-                bool booked=match.enabled?Duel::points(game)>Duel::points(match.rival):game.won();
+                bool booked=game.won()&&(!match.enabled||Duel::points(game)>Duel::points(match.rival));
                 payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits,
                        booked?(match.enabled?Career::Versus:Career::Checkout):-1);
                 best=std::max(best,game.score());if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:best forKey:@"roofBest"];
@@ -639,6 +650,17 @@ int main(int argc,char**argv){@autoreleasepool{
         [g.leftTrigger setValue:0];[view poll:g];
         tap(g.buttonA);assert(game.phase==Game::Fall);
         tap(g.buttonX);assert(game.phase==Game::Ready);
+        // Run up, hop on with Y, coast, and stop with the trigger; then the same on keyboard W.
+        tap(g.buttonA);tap(g.buttonY);assert(!game.mounted);
+        for(int i=0;i<200;i++)match.step(game,0,false);
+        tap(g.buttonY);assert(game.mounted&&!replay);
+        for(int i=0;i<100;i++)match.step(game,0,false);
+        [g.leftTrigger setValue:.85];[view poll:g];
+        for(int i=0;i<600&&game.phase==Game::Drive;i++)match.step(game,0,pad.brake);
+        [g.leftTrigger setValue:0];[view poll:g];assert(game.stopped);
+        [view action:15];[view action:49];for(int i=0;i<200;i++)match.step(game,0,false);
+        [view action:13];assert(game.mounted);[view releaseKey:13];
+        [view action:15];assert(game.phase==Game::Ready&&!game.mounted);
         tap(g.buttonB);assert(menu);
         [g.leftThumbstick setValueForXAxis:0 yAxis:-1];[view poll:g];
         [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
@@ -963,14 +985,16 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--preview")==0){
         // 10000+n: push to top speed, then hold brake for n ticks (no bail).
-        for(int frame:{0,46,180,405,516,517,565,607,645,1200,-405,-565,-645,10012,10036,10072}){
+        for(int frame:{0,46,180,405,-500,516,517,565,607,645,1200,-405,-565,-645,10012,10036,10072,522,530,20015,20035,20100,20170,20405,20600,-530}){
             match.reset(game,versus);gripStretch=0;
             if(frame)game.phase=Game::Drive;
-            bool skidTake=frame>=10000;
-            int ticks=skidTake?300+frame-10000:std::abs(frame);
+            // 20000+n: hop on at tick 220 and drag a foot from tick 330; n counts from the hop.
+            bool rideTake=frame>=20000,skidTake=frame>=10000&&!rideTake;
+            int ticks=rideTake?220+frame-20000:skidTake?300+frame-10000:std::abs(frame);
             for(int i=0;i<ticks;i++){
-                if(!skidTake&&i==516)game.eject(true);
-                match.step(game,frame<0?-1:0,skidTake&&i>=300);
+                if(!skidTake&&!rideTake&&i==516)game.eject(true);
+                if(rideTake&&i==220)game.mount();
+                match.step(game,frame<0?-1:0,(skidTake&&i>=300)||(rideTake&&i>=330));
             }
             syncScene(game);
             if(game.phase==Game::Drive||game.phase==Game::Ready)

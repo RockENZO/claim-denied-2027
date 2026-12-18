@@ -25,7 +25,7 @@ struct Duel {
     bool done(const Game& player)const{
         return player.phase==Game::Result&&(!enabled||rival.phase==Game::Result);
     }
-    static int points(const Game& g){return g.won()?g.score():0;}
+    static int points(const Game& g){return g.won()||g.stopped?g.score():0;}
     void step(Game& player,double axis,bool brake){
         if(player.phase==Game::Ready||settled)return;
         if(enabled){

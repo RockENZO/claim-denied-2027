@@ -402,6 +402,7 @@ static void loadRunner(){
     loadPerformer(2,@"Sam",FaceMap{1.638f,1.560f,-.012f});
     loadPerformer(3,@"Vic",FaceMap{1.642f,1.552f,-.032f});
 }
+static bool releaseBlend=true;
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};
@@ -409,23 +410,28 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     F3 rest[24];for(int i=0;i<24;i++)rest[i]=restPos[i]*size;
     auto turn=simd_quaternion(float(M_PI),up);
     auto lean=simd_mul(simd_quaternion(-float(g.lean),F3{1,0,0}),turn);
-    bool run=g.phase==Game::Drive&&g.vel.len()>.15;
-    float cycle=run?std::min(double(frames)-.0001,fmod(g.travel/g.gait(),1.)*frames):0;
+    bool run=g.phase==Game::Drive&&g.vel.len()>.15&&!g.mounted;
+    bool letting=releaseBlend&&g.phase==Game::Fall&&g.released&&g.fall<.16;
+    float cycle=run||(letting&&!g.mounted)?std::min(double(frames)-.0001,fmod(g.travel/g.gait(),1.)*frames):0;
     int f=int(cycle);
     F3 legs[9];
     for(int i=0;i<9;i++)legs[i]=size*simd_mix(stridePose[f][i],stridePose[f+1][i],cycle-f);
     F3 hip=point(g.body[0]);
-    bool loose=g.phase==Game::Fall||g.phase==Game::Result;
+    bool loose=g.phase==Game::Fall||(g.phase==Game::Result&&!g.stopped);
+    // Letting go takes a moment: cross from the push pose to the ragdoll instead of snapping.
+    float go=1;
     if(loose){
-
-        lean=simd_mul(simd_quaternion(up,simd_normalize(point(g.body[1])-hip)),turn);
+        auto fallen=simd_mul(simd_quaternion(up,simd_normalize(point(g.body[1])-hip)),turn);
+        if(g.released)go=releaseBlend?float(Game::ease(g.fall/.16)):1;
+        lean=simd_slerp(lean,fallen,go);
     }
+    auto trunk=loose?simd_slerp(turn,lean,go):turn;
     auto set=[&](int i,F3 p,simd_quatf q){
         rig[i].simdOrientation=q;
         rig[i].simdPosition=p-simd_act(q,rest[i]);
     };
     auto link=[&](int i,int j,F3 p,F3 target){
-        auto base=loose?lean:turn;
+        auto base=trunk;
         F3 direction=target-p;
         auto q=base;
         if(simd_length_squared(direction)>1e-9f)
@@ -441,7 +447,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             auto swing=simd_quaternion(simd_act(lean,up),simd_normalize(axis));
             float angle=simd_angle(swing);
             if(angle>.68f)swing=simd_slerp(simd_quaternion(0.f,up),swing,.68f/angle);
-            auto neck=simd_mul(swing,lean);
+            auto neck=simd_slerp(turn,simd_mul(swing,lean),go);
             F3 pivot=hip+simd_act(lean,rest[16]-rest[0]);
             for(int i=16;i<=19;i++)set(i,pivot+simd_act(neck,rest[i]-rest[16]),neck);
         }
@@ -450,16 +456,23 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     for(int s=0;s<2;s++){
         int a=1+4*s,b=13+8*s;
         float sign=s?1:-1;
-        F3 thigh=hip+simd_act(loose?lean:turn,rest[a]-rest[0]);
+        F3 thigh=hip+simd_act(trunk,rest[a]-rest[0]);
         F3 knee=point(g.body[7+2*s]),ankle=point(g.body[8+2*s]);
+        if(letting){
+            // The ragdoll shortens an overreaching stride in one tick; spread that over the release.
+            knee=simd_mix(hip+point(g.letgo[2*s]),knee,go);
+            ankle=simd_mix(hip+point(g.letgo[1+2*s]),ankle,go);
+        }
         F3 toe=ankle+size*F3{0,-.115f,-.1f};
+        if(letting&&!g.mounted&&!g.feet[s].planted)
+            toe=simd_mix(toe,ankle+simd_act(turn,legs[a+3]-legs[a+2]),std::clamp((ankle.y-.15f*size)*5.f,0.f,1.f));
         if(shoe)toe=ankle+size*point(*shoe);
         else if(loose){
             // A tumbling shoe follows the shin, with dorsiflexion limited by the calf.
             F3 shin=ankle-knee;
             if(simd_length_squared(shin)>1e-7f){
                 auto swing=simd_quaternion(simd_act(lean,-up),simd_normalize(shin));
-                toe=ankle+simd_act(swing,simd_act(lean,size*F3{0,-.115f,.1f}));
+                toe=simd_mix(toe,ankle+simd_act(swing,simd_act(lean,size*F3{0,-.115f,.1f})),go);
             }
         }
         if(run&&!g.feet[s].planted){
@@ -470,8 +483,10 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
         F3 shoulder=hip+simd_act(lean,rest[b]-rest[0]);
         F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.245f,1.06f,.65f};
-        F3 elbow=point(g.body[3+s*2]);
-        if(!loose){
+        F3 elbow=point(g.body[3+s*2]),free=elbow;
+        // The drawn grip sits slightly inside the physics wrist; fade that offset out.
+        if(loose)wrist+=(1-go)*(F3{sign*.245f,1.06f,.65f}-point(pose[4+s*2]));
+        if(!loose||go<1){
             // Solve the two arm links using the actual bind lengths and a fixed handle grip.
             float upper=simd_distance(rest[b],rest[b+1]),lower=simd_distance(rest[b+1],rest[b+2]);
             float reach=std::max(.001f,simd_distance(shoulder,wrist));
@@ -479,6 +494,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             float along=(upper*upper-lower*lower+reach*reach)/(2*reach);
             float bend=std::sqrt(std::max(.0001f,upper*upper-along*along));
             elbow=shoulder+axis*along+simd_normalize(pole-axis*simd_dot(pole,axis))*bend;
+            if(loose)elbow=simd_mix(elbow,free,go);
         }
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
