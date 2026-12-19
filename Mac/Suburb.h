@@ -36,8 +36,9 @@ static void bungalow(SCNNode *parent,V site,double yaw,int variant){
     for(double side:{-1.,1.}){
         auto slope=box(lot,{0,3.82,side*1.92},{10.74,.22,4.14},white);
         slope.eulerAngles=xyz({side*.352,0,0});
-        repeatMap(slope.geometry.firstMaterial.diffuse,surface(@"Brick"),6,3);
-        slope.geometry.firstMaterial.multiply.contents=rgb(variant%2?0xbd9381:0x778693);
+        static const int tiles[]={0x778693,0xbd9381,0x766e65,0x945f4a};
+        repeatMap(slope.geometry.firstMaterial.diffuse,surface(@"Brick"),5+variant%3,3+variant%2);
+        slope.geometry.firstMaterial.multiply.contents=rgb(tiles[variant%4]);
         box(lot,{0,3.08,side*3.79},{10.72,.17,.24},0xe8e4d8);
         for(int j=0;j<12;j++)box(lot,{side*4.98,3.14+.12*j,0},{.06,.13,7.1-.57*j},color);
         for(int i=0;i<2;i++){

@@ -11,6 +11,7 @@ static SCNNode *obstacles[19],*dust[18],*contactShade;
 #include "YardScene.h"
 static SCNGeometry *landscape(){
     std::vector<SCNVector3> pts,normals;
+    std::vector<float> rgba;
     std::vector<CGPoint> uv;
     std::vector<unsigned> tri;
     for(unsigned j=0;j<=620;j++)for(unsigned i=0;i<=144;i++){
@@ -18,11 +19,19 @@ static SCNGeometry *landscape(){
         double h=Canyon::ground(x,z);
         pts.push_back(xyz({x,h,z}));
         normals.push_back(xyz(unit({(h-Canyon::ground(x+.02,z))*50,1,(h-Canyon::ground(x,z+.02))*50})));
+        // Occlusion follows the actual slope and fades outside each boulder footprint.
+        double shade=1;
+        for(auto b:rocks){
+            if(std::abs(z+b.d)>1.55*b.r)continue;
+            double r=std::hypot(x-b.x,z+b.d)/b.r;
+            shade=std::min(shade,.39+.61*easeIn((r-.74)/.81));
+        }
+        float v=float(shade);rgba.insert(rgba.end(),{v,v,v,1.f});
         uv.push_back(CGPointMake(x/5,z/5));
         if(i&&j){unsigned k=j*145+i;tri.insert(tri.end(),{k-146,k-145,k,k-146,k,k-1});}
     }
     auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
-    auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:pts.data() count:pts.size()],[SCNGeometrySource geometrySourceWithNormals:normals.data() count:pts.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()]] elements:@[el]];
+    auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:pts.data() count:pts.size()],[SCNGeometrySource geometrySourceWithNormals:normals.data() count:pts.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()],groundTint(rgba)] elements:@[el]];
     repeatMap(geo.firstMaterial.diffuse,surface(@"dry_ground_rocksDiffuse"),1,1);
     repeatMap(geo.firstMaterial.normal,surface(@"dry_ground_rocksnor_gl"),1,1);
     return geo;

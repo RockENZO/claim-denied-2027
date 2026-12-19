@@ -50,6 +50,18 @@ static SCNCamera *showLens(){
 #include "Pad.h"
 #include "Scrape.h"
 #include "YardSound.h"
+// Project contacts onto the roof even when the basket tips at the stop.
+static SCNNode *wheelShade[2][4];
+static void casterContacts(const Game &g,int lane){
+    for(int i=0;i<4;i++){
+        V p=g.basketOrigin()+Game::rotate({i<2?-.267:.267,wheelRadius,i%2?.4:-.456},g.pitch);
+        double gap=std::max(0.,p.y-wheelRadius);
+        auto n=wheelShade[lane][i];
+        n.position=xyz({p.x,.016,p.z});
+        n.opacity=.93*std::max(0.,1.-gap/.32);
+        n.scale=xyz({.32+gap,.40+gap,1});
+    }
+}
 static void makeWorld(SCNView *view){
     SCNScene *scene=[SCNScene scene];root=scene.rootNode;roofScene=scene;
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
@@ -58,6 +70,17 @@ static void makeWorld(SCNView *view){
     makeModels();prepareCrew();
     rivalRoot=node(root,nil,{},0);
     rivalCart=[cart clone];[rivalRoot addChildNode:rivalCart];
+    auto contact=drawn(64,64,^{
+        auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.02 alpha:.98]
+                                             endingColor:[NSColor colorWithWhite:.02 alpha:0]];
+        [g drawFromCenter:NSMakePoint(32,32) radius:6 toCenter:NSMakePoint(32,32) radius:32 options:0];
+    });
+    for(int lane=0;lane<2;lane++)for(auto &mark:wheelShade[lane]){
+        mark=node(lane?rivalRoot:root,[SCNPlane planeWithWidth:1 height:1],{},0);
+        mark.eulerAngles=xyz({-M_PI_2,0,0});mark.castsShadow=NO;
+        auto m=mark.geometry.firstMaterial;m.lightingModelName=SCNLightingModelConstant;
+        m.diffuse.contents=contact;m.writesToDepthBuffer=NO;
+    }
     rivalActor=node(rivalRoot,nil,{},0);
     rivalFabric=[fabric copy];rivalFabric.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
         @"#pragma body\n"
@@ -78,9 +101,10 @@ static void syncScene(const Game &g){
     cart.eulerAngles=xyz({g.pitch,0,0});
     for(auto w:wheels)w.eulerAngles=xyz({g.wheelAngle,0,0});
     animateRunner(g);syncMarks(g,0);if(match.enabled)syncMarks(opponent(),1);
+    casterContacts(g,0);
     rivalRoot.hidden=!match.enabled;
     if(match.enabled){
-        const Game &other=opponent();
+        const Game &other=opponent();casterContacts(other,1);
         rivalCart.position=xyz(other.basketOrigin());rivalCart.eulerAngles=xyz({other.pitch,0,0});
         for(auto wheel:wheels)[rivalCart childNodeWithName:wheel.name recursively:NO].eulerAngles=xyz({other.wheelAngle,0,0});
         animateRunner(other,rivalActor,rivalFabric,nullptr,-1,(look+1)%4);
@@ -557,6 +581,7 @@ int main(int argc,char**argv){@autoreleasepool{
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
+    if(argc>1&&!strcmp(argv[1],"--present"))return checkLaunch(app,window,view);
     if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"));
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];

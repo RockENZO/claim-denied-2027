@@ -53,14 +53,23 @@ static SCNNode *slab(SCNNode *parent,V p,double w,double d,SCNMaterial *m){
 static SCNMaterial *tiled(NSImage *im,double x,double y,int tint=0xffffff){
     auto m=[SCNMaterial material];repeatMap(m.diffuse,im,x,y);m.multiply.contents=rgb(tint);m.doubleSided=YES;return m;
 }
+// Bake broad colour changes into the existing terrain grid, without a per-frame shader.
+static SCNGeometrySource *groundTint(const std::vector<float> &rgba){
+    return [SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:rgba.data() length:rgba.size()*sizeof(float)]
+        semantic:SCNGeometrySourceSemanticColor vectorCount:rgba.size()/4 floatComponents:YES
+        componentsPerVector:4 bytesPerComponent:sizeof(float) dataOffset:0 dataStride:4*sizeof(float)];
+}
 static SCNGeometry *lawn(double from,double to,bool dirt){
     std::vector<SCNVector3> pts,normals;std::vector<CGPoint> uv;std::vector<unsigned> tri;
+    std::vector<float> rgba;
     constexpr double cell=.25;unsigned across=136,rows=unsigned(std::lround((to-from)/cell));
     for(unsigned j=0;j<=rows;j++)for(unsigned i=0;i<=across;i++){
         double x=(double(i)-68)*cell,z=-from-j*cell,h=Yard::inPool(x,z)?0:Yard::ground(x,z);
         auto at=[&](double u,double v){return Yard::inPool(u,v)?0:Yard::ground(u,v);};
         pts.push_back(xyz({x,h,z}));normals.push_back(xyz(unit({(h-at(x+.05,z))*20,1,(h-at(x,z+.05))*20})));
-        uv.push_back(CGPointMake(x/5,z/5));
+        double wear=dirt?0:.5+.24*sin(.41*x+.21*z)+.16*cos(.63*z-.1*x)+.1*sin(.82*x-.46*z);
+        rgba.insert(rgba.end(),{float(1-.13*wear),float(1-.31*wear),float(1-.26*wear),1.f});
+        uv.push_back(CGPointMake(x/5+(dirt?0:.09*sin(z*.63)),z/5+(dirt?0:.12*sin(x*.37))));
         if(i&&j){
             unsigned w=across+1,k=j*w+i;bool hole=false;
             for(double u:{x-cell,x})for(double v:{z,z+cell})hole|=Yard::oval(u,v,Yard::pool,Yard::poolA,Yard::poolB)<1.02;
@@ -68,7 +77,7 @@ static SCNGeometry *lawn(double from,double to,bool dirt){
         }
     }
     auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
-    auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:pts.data() count:pts.size()],[SCNGeometrySource geometrySourceWithNormals:normals.data() count:pts.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()]] elements:@[el]];
+    auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:pts.data() count:pts.size()],[SCNGeometrySource geometrySourceWithNormals:normals.data() count:pts.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()],groundTint(rgba)] elements:@[el]];
     if(dirt){repeatMap(geo.firstMaterial.diffuse,surface(@"dry_ground_rocksDiffuse"),1,1);repeatMap(geo.firstMaterial.normal,surface(@"dry_ground_rocksnor_gl"),1,1);}
     else{repeatMap(geo.firstMaterial.diffuse,vergeTexture(),1.25,1.25);geo.firstMaterial.multiply.contents=rgb(0xa8e39a);}
     geo.firstMaterial.doubleSided=YES;return geo;
@@ -227,7 +236,7 @@ static void makeYard(SCNNode *stage){
     [stage addChildNode:[SCNNode nodeWithGeometry:lawn(-8,71.75,false)]];
     [stage addChildNode:[SCNNode nodeWithGeometry:lawn(71.75,94.25,true)]];
     auto still=node(stage,nil,{},0);
-    auto grass=tiled(vergeTexture(),18,24,0xa8e39a);
+    auto grass=tiled(vergeTexture(),15,19,0x9fc38c);
     for(double s:{-1.,1.}){slab(stage,{s*57,-.01,-26},80,68.5,grass);slab(stage,{s*57,-.01,-121},80,98,grass);}
     slab(stage,{0,-.02,-130},40,72,grass);slab(stage,{0,-.02,28},200,40,grass);
     auto planks=drawn(256,256,^{

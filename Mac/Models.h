@@ -14,10 +14,6 @@ static void makeModels(){
         auto assembly=prop(cart,@"Caster",finish,{s*.267,.056,z});
         wheels[wheel++]=assembly;
         assembly.name=[NSString stringWithFormat:@"wheel%d",wheel];
-        for(int i=0;i<3;i++){
-            auto patch=oval(cart,{s*.267,.01+.001*i,z},{.05+.04*i,.001,.045+.035*i},0x171311);
-            patch.opacity=.25-.06*i;patch.castsShadow=NO;
-        }
     }
     loadRunner();
 }

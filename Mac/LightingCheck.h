@@ -89,3 +89,98 @@ static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tou
     view.delegate=nil;
     return 0;
 }
+
+// A separate presentation probe for Air Mail. SCNView does not hand out its drawable.
+// Match the launch above, but own the Metal pass so that presentedTime is observable.
+#import <QuartzCore/CAMetalLayer.h>
+static void printSample(const char *name,std::vector<double> sample){
+    if(sample.empty())return;
+    std::sort(sample.begin(),sample.end());
+    printf("%s: n=%zu median %.2f ms p95 %.2f ms max %.2f ms\n",name,sample.size(),
+           sample[sample.size()/2],sample[(sample.size()*95-1)/100],sample.back());
+}
+static int checkLaunch(NSApplication *app,NSWindow *window,Play *view){
+    assert(!saveEnabled);
+    [app finishLaunching];[view selectEvent:21];hill.press();
+    auto layer=[CAMetalLayer layer];layer.device=view.device;
+    if(!layer.device){fprintf(stderr,"No device\n");return 1;}
+    NSView *screen=[[NSView alloc]initWithFrame:view.bounds];
+    screen.layer=layer;screen.wantsLayer=YES;window.contentView=screen;
+    [window center];[window makeKeyAndOrderFront:nil];[app activateIgnoringOtherApps:YES];[window display];
+    [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.25]];
+    CGSize size=[screen convertRectToBacking:screen.bounds].size;
+    layer.drawableSize=size;
+    auto renderer=[SCNRenderer rendererWithDevice:layer.device options:nil];
+    renderer.scene=valley;renderer.pointOfView=lens;
+    auto queue=[layer.device newCommandQueue];
+    auto target=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:layer.pixelFormat
+        width:size.width height:size.height mipmapped:NO];
+    target.textureType=MTLTextureType2DMultisample;target.sampleCount=4;
+    target.storageMode=MTLStorageModePrivate;target.usage=MTLTextureUsageRenderTarget;
+    auto color=[layer.device newTextureWithDescriptor:target];
+    target.pixelFormat=MTLPixelFormatDepth32Float;
+    auto depth=[layer.device newTextureWithDescriptor:target];
+    if(!color||!depth||!queue){fprintf(stderr,"No render target\n");return 1;}
+    auto pass=[MTLRenderPassDescriptor renderPassDescriptor];
+    auto output=pass.colorAttachments[0];output.texture=color;
+    output.loadAction=MTLLoadActionClear;output.storeAction=MTLStoreActionMultisampleResolve;
+    pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;
+    pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    auto probe=[FrameProbe new];renderer.delegate=probe;
+    NSMutableArray<NSNumber *> *times=[NSMutableArray array];
+    std::vector<double> update,encode,wait;
+    auto group=dispatch_group_create();
+    __block NSUInteger callbacks=0;
+    __block std::vector<double> gpu;
+    for(int frame=0;frame<=150;frame++)@autoreleasepool{
+        if(frame==30)[probe reset];
+        double start=CACurrentMediaTime();
+        if(frame==40)hill.launch();
+        hill.step(0,0);hill.step(0,0);syncHill();[SCNTransaction flush];
+        double ready=CACurrentMediaTime();
+        id<CAMetalDrawable> drawable=[layer nextDrawable];if(!drawable){fprintf(stderr,"No drawable at %d\n",frame);return 1;}
+        double acquired=CACurrentMediaTime();
+        output.resolveTexture=drawable.texture;
+        auto buffer=[queue commandBuffer];
+        [renderer renderAtTime:start viewport:CGRectMake(0,0,size.width,size.height)
+                 commandBuffer:buffer passDescriptor:pass];
+        if(frame>=30){
+            update.push_back((ready-start)*1000);wait.push_back((acquired-ready)*1000);
+            encode.push_back((CACurrentMediaTime()-acquired)*1000);
+            dispatch_group_enter(group);
+            [drawable addPresentedHandler:^(id<MTLDrawable> d){
+                @synchronized(times){callbacks++;if(d.presentedTime>0)[times addObject:@(d.presentedTime)];}
+                dispatch_group_leave(group);
+            }];
+        }
+        if(frame>=30){
+            dispatch_group_enter(group);
+            [buffer addCompletedHandler:^(id<MTLCommandBuffer> b){
+                if(b.error)NSLog(@"Presentation error %@",b.error);
+                else if(b.GPUEndTime>b.GPUStartTime){
+                    @synchronized(times){gpu.push_back((b.GPUEndTime-b.GPUStartTime)*1000);}
+                }
+                dispatch_group_leave(group);
+            }];
+        }
+        [buffer presentDrawable:drawable];[buffer commit];output.resolveTexture=nil;
+        double left=1./60-(CACurrentMediaTime()-start);
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:std::max(.001,left)]];
+    }
+    for(int i=0;i<100&&dispatch_group_wait(group,DISPATCH_TIME_NOW);i++)
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
+    if(dispatch_group_wait(group,DISPATCH_TIME_NOW)||gpu.size()!=121||callbacks!=121)return 1;
+    printSample("physics + sync",update);printSample("drawable wait",wait);
+    printSample("CPU encode",encode);printSample("GPU duration",gpu);
+    if(times.count<3){
+        fprintf(stderr,"Presentation unavailable: %lu timestamps, %lu callbacks, window visible=%d\n",
+                (unsigned long)times.count,(unsigned long)callbacks,int((window.occlusionState&NSWindowOcclusionStateVisible)!=0));
+        [probe report:21];return 2;
+    }
+    [times sortUsingSelector:@selector(compare:)];
+    std::vector<double> shown;
+    for(NSUInteger i=1;i<times.count;i++)shown.push_back((times[i].doubleValue-times[i-1].doubleValue)*1000);
+    printf("Air Mail %s %.0fx%.0f MSAA4, %lu/121 presented\n",layer.device.name.UTF8String,size.width,size.height,(unsigned long)times.count);
+    printSample("presentation intervals",shown);
+    return [probe report:21]?0:1;
+}

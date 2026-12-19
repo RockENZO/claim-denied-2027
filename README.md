@@ -155,6 +155,10 @@ ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix
 # Windowed, 30 warm-up updates and 121 sampled updates per mode.
 # SceneKit didRenderScene intervals include scheduling, not GPU duration or display refresh.
 "$app" --lighting
+# Air Mail only. Uses a dedicated SCNRenderer + Metal layer, without the HUD.
+# Keep the window visible. Exit 2 means Metal could not provide enough presentation
+# timestamps. GPU duration and renderer callbacks still print separately.
+"$app" --present
 # The whole 940 m tow in real time, one line per street.
 "$app" --lighting street
 "$app" --street mail
