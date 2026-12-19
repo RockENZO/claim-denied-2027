@@ -30,3 +30,6 @@ clang++ -O2 -std=c++17 Tests/stature.cpp -o .build/stature
 
 clang++ -O2 -std=c++17 Tests/ride.cpp -o .build/ride
 .build/ride
+
+clang++ -O2 -std=c++17 Tests/commentary.cpp -o .build/commentary
+.build/commentary

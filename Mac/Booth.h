@@ -1,23 +1,25 @@
 #pragma once
 #import <AVFoundation/AVFoundation.h>
+#include "../Unreal/Source/Claims/Commentary.h"
 // Play only at a committed event. Rendering, replay and save loading never enqueue a line.
 namespace Booth {
+using Script=Claims::Commentary;
+// The first lines of the script, cued directly. Settlements go through verdict().
 enum Cue { Action, DuelWin, Airbags, Parking, Villa, Care, Recast, Pause, Saved, LostBeat, SavedBeat, Count };
-static NSString *const file[]={@"action",@"duel",@"airbags",@"parking",@"villa",@"care",@"recast",@"pause",@"saved",@"heart-lost",@"heart-saved"};
-static NSString *const line[]={@"action!",@"Ed wants a rematch. The cart wants a lawyer.",
-    @"At least the airbags work.",@"Parking was free. The ambulance wasn’t.",
-    @"Congratulations. You now own a bigger problem.",@"We accept cash. And organs.",
-    @"The studio found a cheaper lead.",@"Reality can wait.",@"Your pulse is back. Your deductible isn’t."};
-static AVAudioPlayer *bank[Count],*host,*monitor;
+static NSString *text(int line){return @(Script::lines()[line].text);}
+static Script script;
+static std::array<AVAudioPlayer*,64> bank;
+static AVAudioPlayer *host,*monitor;
 static bool paused=false;
 static int level=2;
 static double next[Count],slate=4;
-static AVAudioPlayer *clip(Cue cue){
-    if(!bank[cue]){
-        NSURL *url=[NSBundle.mainBundle URLForResource:file[cue] withExtension:@"wav" subdirectory:@"Booth"];
-        if(url)bank[cue]=[[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
+// A line without a recording stays a caption.
+static AVAudioPlayer *clip(int line){
+    if(!bank[line]){
+        NSURL *url=[NSBundle.mainBundle URLForResource:@(Script::lines()[line].clip) withExtension:@"wav" subdirectory:@"Booth"];
+        if(url)bank[line]=[[AVAudioPlayer alloc] initWithContentsOfURL:url error:nil];
     }
-    return bank[cue];
+    return bank[line];
 }
 static void clear(){
     [host stop];[monitor stop];host=nil;monitor=nil;paused=false;slate=4;
@@ -29,6 +31,16 @@ static void say(Cue cue){
     [host stop];host=clip(cue);host.currentTime=0;host.volume=level*.42f;
     if([host play])next[cue]=now+(cue==Pause?45:cue==Action?8:20);
 }
+// Name the ending once, when the live take settles. The caption and the voice come from the same line.
+static void verdict(Script::Moment m){
+    auto v=script.settle(m,CACurrentMediaTime(),saveEnabled?arc4random():0);
+    if(!saveEnabled||!level||life.unconscious())return;
+    [host stop];host=nil;
+    if(!v.aloud)return;
+    host=clip(v.line);host.currentTime=0;host.volume=level*.42f;
+    [host playAtTime:host.deviceCurrentTime+.45];   // let the settlement sting land first
+}
+static NSString *caption(Script::Moment m){return @(script.caption(m));}
 static void volume(){
     level=(level+1)%3;
     if(!level)[host stop];else host.volume=level*.42f;
@@ -51,7 +63,7 @@ static void drawSlate(){
 static void drawPause(){
     overlay(0,0,1280,720,0x08090a,.76);
     type(@"CUT.",82,186,132,paper,0,@"Impact");
-    type(line[Pause],85,350,40);
+    type(text(Pause),85,350,40);
     type(padUI?@"MENU   resume":@"RETURN   resume",85,612,24);
     type([NSString stringWithFormat:@"%@   commentary   %@",padUI?@"X":@"M",@[@"off",@"low",@"full"][level]],1178,612,24,0xffce42,1);
 }

@@ -58,7 +58,7 @@ static void draw(){
     cut(-4,-3,textWidth(tag,38)+38,57,ink);
     type(tag,12,0,38,blackInk,0,@"HelveticaNeue-Bold",false);
     [NSGraphicsContext restoreGraphicsState];
-    if(t>=r+.62||!motion.enabled)type(Booth::line[lost?Booth::Recast:Booth::Saved],78,415,36);
+    if(t>=r+.62||!motion.enabled)type(Booth::text(lost?Booth::Recast:Booth::Saved),78,415,36);
     type([NSString stringWithFormat:@"%@   /   $%lld cash   /   hospital $%d",talent(),life.cash,life.cost()],80,533,23);
     NSString *status=lost?@"Cash, car and property reset. Records and 15% of fans stay.":
         [NSString stringWithFormat:@"%@   /   $%lld left",car&&villa?@"Car and villa sold at 70%":villa?@"Villa sold at 70%":car?@"Car sold at 70%":@"Paid in cash",after.cash];

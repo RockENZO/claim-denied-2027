@@ -123,10 +123,15 @@ static void drawNotes(const Canyon &h){
         shown++;
     }
 }
+static Booth::Script::Moment ending(const Canyon &h){
+    using S=Booth::Script;
+    if(h.sling)return h.yard.bystanders()?S::Public:h.win()?S::AirWon:S::AirLost;
+    return !h.win()?S::HillLost:h.gates==3?S::HillGold:S::HillWon;
+}
 static void drawHill(){
     const auto& h=runNow();
     if(h.state==Canyon::Done&&!replay){
-        settlement(h.peakPart,h.peak,h.win()?@"claim approved":@"claim denied",h.sling?[NSString stringWithFormat:@"%d of %d addresses reached. Three were required.",h.addresses(),int(Yard::GoalCount)]:@"Mountain rescue charged by the bounce.",
+        settlement(h.peakPart,h.peak,h.win()?@"claim approved":@"claim denied",Booth::caption(ending(h)),
             @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*Canyon::abrasionFee))],@[@"combo bonus",cash(h.bonus)],
               @[h.sling?@"delivery bonus":@"finish bonus",cash(h.style)],
               h.claims()?@[[NSString stringWithFormat:@"property $%d   third parties × %d",h.extra(),h.yard.bystanders()],[NSString stringWithFormat:@"%@$%d",h.extra()<h.claims()?@"-":@"",std::abs(h.extra()-h.claims())]]
@@ -139,6 +144,7 @@ static void drawHill(){
             type([NSString stringWithFormat:@"%@    %.1f m/s",partName(h.peakPart),h.peak],265,480,23,white,.5);
         }
         type([NSString stringWithFormat:@"peak combo    %d×",h.best],167,531,24);
+        if(h.sling)type([NSString stringWithFormat:@"addresses    %d / %d",h.addresses(),Canyon::quota],167,563,24,h.win()?lime:paper);
         [NSGraphicsContext restoreGraphicsState];
         return;
     }
@@ -166,7 +172,7 @@ static void drawHill(){
         prompt(@"aim",padUI?@"LS":@"↑ ↓",600);
         prompt(h.state==Canyon::Charging?@"release to fly":@"hold for power",padUI?@"A":@"SPACE",644);
     }else if(h.state==Canyon::Ready){
-        type(@"finish in 30s   /   gold gates pay $1800",640,520,31,paper,.5);
+        type(@"finish in 30s   /   gold gates pay $300 each",640,520,31,paper,.5);
         prompt(@"tilt",padUI?@"LS":@"A D",600);
         prompt(@"jump",padUI?@"A":@"SPACE",644);
     }else{
@@ -197,19 +203,26 @@ static void drawHill(){
         else prompt(@"tilt",padUI?@"LS":@"A D",640);
     }
 }
+static Booth::Script::Moment ending(const Game &g,const Roof::Duel &m){
+    using S=Booth::Script;
+    if(!m.enabled)return g.stopped?S::CartParked:!g.manual?S::CartPassenger:g.won()?S::CartWon:S::CartLost;
+    const bool last=m.round==3;
+    const int diff=last?m.playerWins-m.rivalWins:Roof::Duel::points(g)-Roof::Duel::points(m.rival);
+    return diff>0?(last?S::DuelWon:S::RoundWon):diff<0?(last?S::DuelLost:S::RoundLost):last?S::DuelTied:S::RoundTied;
+}
 static void drawRoof(const Game &g){
     if(!replay&&match.done(g)){
         if(match.enabled){
             int diff=match.playerWins-match.rivalWins;
             NSString *heading=match.round==3?(diff>0?[talent() stringByAppendingString:@" wins"]:diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round %d / 3",match.round];
-            settlement(g.worst,g.impact,heading,match.round==3&&diff>0?Booth::line[Booth::DuelWin]:@"Five boxes and a voluntary exit. Read the fine print.",
+            settlement(g.worst,g.impact,heading,Booth::caption(ending(g,match)),
                 @[@[[NSString stringWithFormat:@"%@   /   %d boxes",talent(),g.hits],cash(Duel::points(g))],
                   @[[NSString stringWithFormat:@"ed   /   %d boxes",match.rival.hits],cash(Duel::points(match.rival))]],
                 [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
                 padUI?@"A   continue     Y   replay     B   events":@"SPACE   continue     P   replay     ESC   events");
         }else{
             settlement(g.worst,g.impact,g.won()?@"claim approved":g.stopped?@"no claim filed":@"claim denied",
-                g.stopped?@"Nobody got hurt. Legal is furious.":!g.manual?@"The cart did the stunt. We paid the cart.":g.won()?@"The boxes have filed a joint complaint.":@"Cardboard wins this round.",
+                Booth::caption(ending(g,match)),
                 g.stopped?@[@[[NSString stringWithFormat:@"ride    %.1f m",g.rideDistance],cash(g.ridePay())],
                   @[[NSString stringWithFormat:@"parked    %.1f m from the barrier",g.barGap()],cash(g.parkPay())]]:
                 @[@[[NSString stringWithFormat:@"boxes    × %d",g.hits],cash(Game::boxFee*g.hits)],
@@ -230,7 +243,7 @@ static void drawRoof(const Game &g){
     if(!replay&&g.phase==Game::Drive&&g.time<.56){
         double scale=std::clamp(1.-g.time*6,0.,1.);
         rotatePrint(640,198,-4);
-        type(@"ROLL IT!",0,-39,72+scale*30,paper,.5,@"Impact");
+        type(@"action!",0,-68,105+scale*30,0xfff9ed,.5,@"Impact");
         [NSGraphicsContext restoreGraphicsState];
     }
     if(match.enabled){

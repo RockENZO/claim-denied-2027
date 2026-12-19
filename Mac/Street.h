@@ -428,11 +428,15 @@ static NSArray *receipt(const Tow &t){
     [rows addObject:@[@"finish bonus",cash(t.won()?Tow::finishFee:0)]];
     return rows;
 }
+static Booth::Script::Moment ending(const Tow &t){
+    using S=Booth::Script;
+    return t.strikes?S::TowCar:t.kerb.bystanders()?S::Public:t.won()?S::TowWon:t.released?S::TowReleased:S::TowLost;
+}
 static void drawTow(){
     const auto &t=currentTow();
     if(t.phase==Tow::Done&&!replay){
         settlement(t.man.worst,t.man.impact,t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
-            t.strikes?Booth::line[Booth::Airbags]:t.won()?@"Your commute is no longer reimbursable.":@"The bin lid made it. HR has questions.",
+            Booth::caption(ending(t)),
             receipt(t),
             cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
         if(Receipt::progress==0)type([NSString stringWithFormat:@"best    $%d",streetBest],1144,156,23,paper,1);

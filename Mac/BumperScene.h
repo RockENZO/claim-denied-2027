@@ -143,11 +143,15 @@ static void syncArena(){
     arenaSky.position=boom.position;arenaKey.position=xyz({-12,12,-7});
     [SCNTransaction commit];
 }
+static Booth::Script::Moment ending(const Bumper &b){
+    using S=Booth::Script;
+    return b.fell()?S::RiotFell:b.won()?S::RiotWon:b.bailed?S::RiotBailed:S::RiotTime;
+}
 static void drawArena(){
     auto &b=derby();
     if(b.phase==Bumper::Done&&!replay){
         settlement(b.rider.worst,b.rider.impact,b.won()?@"last car standing":b.fell()?@"wrong floor":b.bailed?@"early exit":@"time's up",
-             b.fell()?@"The elevator was included in the rental.":Booth::line[Booth::Parking],
+             Booth::caption(ending(b)),
              @[@[@"rivals out",cash((3-b.rivals())*Bumper::rivalFee)],@[@"vent damage",cash(b.smashed()*Bumper::ventFee)],@[@"survivor",cash(b.won()?Bumper::survivorFee:0)]],
              cash(b.score()),life.forcedRestart?(life.coma&&!life.rescueOk?@"resuscitation failed   /   recasting":@"hospital transfer   /   short on cash"):
              life.coma?@"emergency admission":life.grounded()?(padUI?@"LB    hospital":@"TAB    hospital"):padUI?@"A   retry    Y   replay    B   events":@"SPACE   retry    P   replay    ESC   events");

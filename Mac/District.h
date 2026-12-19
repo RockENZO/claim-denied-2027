@@ -201,7 +201,7 @@ static void townAction(int k){
     confirmBuy=false;district.speed=0;syncTown();
     if(life.buy(p)){
         saveLife();
-        notice=@[Booth::line[Booth::Care],@"Keys are yours. Try the brakes.",@"Six takes. No drums.",Booth::line[Booth::Villa]][near];
+        notice=@[Booth::text(Booth::Care),@"Keys are yours. Try the brakes.",@"Six takes. No drums.",Booth::text(Booth::Villa)][near];
         if(p==Career::Villa||p==Career::Hospital)Booth::say(p==Career::Villa?Booth::Villa:Booth::Care);
     }else notice=@"Not enough after reserving hospital costs.";
 }

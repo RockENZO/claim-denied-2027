@@ -190,7 +190,7 @@ static void panel(double x,double y,double w,double h,int c){
         panel(-17,-260,17,1250,paper);panel(-12,-260,12,1250,redInk);
         [NSGraphicsContext restoreGraphicsState];
     }
-    if(!menu&&outdoors&&hill.sling&&!replay)Booth::drawSlate();
+    if(!menu&&outdoors&&!replay)Booth::drawSlate();
     if(Booth::paused)Booth::drawPause();
 }
 @end
@@ -233,7 +233,7 @@ static bool resultVisible(){
     }else if(outdoors){
         bool flat=key==21;
         if(!valley||hill.sling!=flat)makeValley(flat);
-        hill=freshHill(flat);if(flat)Booth::slate=0;self.scene=valley;self.pointOfView=lens;
+        hill=freshHill(flat);Booth::slate=0;self.scene=valley;self.pointOfView=lens;
         hillHigh=(int)[NSUserDefaults.standardUserDefaults integerForKey:flat?@"airBest":@"hillBest"];
         syncHill();
     }else{
@@ -291,7 +291,7 @@ static bool resultVisible(){
     if(!menu&&bumper&&!replay&&matchCars.phase==Bumper::Exit)return;
     if(k==48){[self enterTown];return;}
 
-    if(k==35||k==15||k==53||(k==49&&match.enabled&&match.settled))[Booth::host stop];
+    if(k==35||k==15||k==53||(k==49&&resultVisible()))[Booth::host stop];
     if(k==53){if(!menu)motion.cross(true);menu=true;replay=false;return;}
     if(life.grounded()&&(k==49||k==36||k==15||(k>=18&&k<=22)||k==23)){[self enterTown];return;}
     if((k>=18&&k<=22)||k==23){[self selectEvent:k];return;}
@@ -342,7 +342,7 @@ static bool resultVisible(){
     if(k==49&&!replay){
         if(match.enabled&&match.settled){
             match.advance(game);tape.clear();rivalTape.clear();
-        }else if(game.phase==Game::Ready)game.phase=Game::Drive;
+        }else if(game.phase==Game::Ready){game.phase=Game::Drive;Booth::say(Booth::Action);}
         else game.eject(true);
     }
 }
@@ -392,7 +392,7 @@ static bool resultVisible(){
     if(FaceCam::live())self.hud.needsDisplay=YES;
     [self poll:profile];
     if(Booth::paused){acc=0;scrape(0);return;}
-    if(!menu&&!town&&outdoors&&hill.sling&&!replay&&Booth::slate<2.8){
+    if(!menu&&!town&&outdoors&&!replay&&Booth::slate<2.8){
         Booth::roll(frameTime);
         self.hud.needsDisplay=YES;
     }
@@ -442,8 +442,8 @@ static bool resultVisible(){
                         life.roofFall(matchCars.score(),arc4random_uniform(100),arc4random_uniform(100));saveLife();blackout=0;
                     }else{
                         payout(matchCars.score(),std::max(matchCars.peak,matchCars.rider.impact),0);
-                        if(!life.unconscious())Booth::say(Booth::Parking);
                     }
+                    Booth::verdict(ending(matchCars));
                     break;
                 }
             }
@@ -467,7 +467,7 @@ static bool resultVisible(){
                     if(tow.phase==Tow::Done){
                         // A clean finish still leaves road rash, so the tow is never a risk-free fee.
                         payout(tow.score(),tow.damage,tow.won()?11:0,tow.won()&&tow.cleared>=Tow::jumpGoal?Career::Commute:-1);
-                        if(tow.strikes&&!life.unconscious())Booth::say(Booth::Airbags);
+                        Booth::verdict(ending(tow));
                         streetBest=std::max(streetBest,tow.score());
                         if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
@@ -498,6 +498,7 @@ static bool resultVisible(){
                     if(hill.state==Canyon::Done){
                         bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
                         payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1);
+                        Booth::verdict(ending(hill));
                         hillHigh=std::max(hillHigh,hill.score());
                         if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
                         [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
@@ -522,7 +523,7 @@ static bool resultVisible(){
                 bool booked=game.won()&&(!match.enabled||Duel::points(game)>Duel::points(match.rival));
                 payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits,
                        booked?(match.enabled?Career::Versus:Career::Checkout):-1);
-                if(match.enabled&&match.round==3&&match.playerWins>match.rivalWins&&!life.unconscious())Booth::say(Booth::DuelWin);
+                Booth::verdict(ending(game,match));
                 best=std::max(best,game.score());if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:best forKey:@"roofBest"];
                 [[NSSound soundNamed:game.won()?@"Glass":@"Basso"] play];
             }
@@ -537,6 +538,7 @@ static bool resultVisible(){
 }
 @end
 #include "LightingCheck.h"
+#include "BoothCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -554,6 +556,7 @@ int main(int argc,char**argv){@autoreleasepool{
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
+    if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
     if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"));
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];
@@ -914,12 +917,13 @@ int main(int argc,char**argv){@autoreleasepool{
         for(int mode:{18,19,20,21,23}){
             life=Career{};life.cash=10000;
             [view selectEvent:mode];tap(profile.buttonA);
-            int frames=0;
+            int frames=0,turn=Booth::script.turn;
             while(!life.takes&&frames<(mode==21?11500:3700))@autoreleasepool {
                 if(mode<=19&&frames==516)tap(profile.buttonA);
                 [view simulate:dt*4];frames+=4;
             }
             int money=street?tow.score():outdoors?hill.score():match.enabled?Duel::points(game):game.score();
+            assert(Booth::script.turn==turn+1);   // one verdict per live take
             assert(life.takes==1&&life.last.fee==money&&life.last.total==life.last.paid+life.last.pain&&life.cash==10000+life.last.total);
             printf("Event %d: $%d fee + $%d pain at %d ticks, %d injury\n",mode,money,life.last.pain,frames,life.injury);
             if(mode==20&&argc>2&&!strcmp(argv[2],"video")){
@@ -940,7 +944,7 @@ int main(int argc,char**argv){@autoreleasepool{
             if(mode==18)shot(@"ready");
             auto settled=record();
             tap(profile.buttonY);assert(replay);
-            [view simulate:(frames+10)*dt*2];assert(!replay&&[record() isEqual:settled]);
+            [view simulate:(frames+10)*dt*2];assert(!replay&&[record() isEqual:settled]&&Booth::script.turn==turn+1);
             if(mode==18){
                 assert(life.ready()==Career::fees[0]);
                 tap(profile.leftShoulder);tap(profile.buttonY);assert(jobs);shot(@"jobs");
