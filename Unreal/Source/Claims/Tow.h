@@ -55,6 +55,7 @@ struct Tow {
     std::array<double,trafficCount> lost{},noticed{};
     std::array<V,trafficCount> spot{},nose{};  // this step's position and heading
     double mass=80./11;                 // of one body point
+    int startInjury=0; // replay snapshot, before the end-of-take payout
     int strikes=0,lastCar=-1;double lastStrike=-9;
     void driveTraffic(){
         for(int i=0;i<trafficCount;i++){

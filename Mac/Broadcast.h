@@ -33,8 +33,9 @@ static void disc(double x,double y,double r,int c){
     [rgb(c)setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)]fill];
 }
 static bool liveFaces=true;
-static void headshot(double x,double y,double w,double angle,double stress=0,double clock=-1){
-    if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion):nil){
+static double careerInjury();
+static void headshot(double x,double y,double w,double angle,double stress=0,double clock=-1,double injury=-1){
+    if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,injury<0?careerInjury():injury):nil){
         if(y+w<714){
             // A window that floats above the screen edge fades out at the chest instead of a hard crop.
             static NSImage *faded;

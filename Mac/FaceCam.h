@@ -134,7 +134,22 @@ static void dress(){
     costume(bindSpace,independent(look)?0:look);
     rig[17].simdOrientation=orientation;rig[17].simdPosition=position;
 }
-static void pose(){
+// The marks live in scan coordinates so the same vertices follow the eyelids,
+// jaw and neck. They are a visual cue for accumulated injury, not a diagnosis.
+static F3 tint(F3 p,const FaceMap &map,float hurt){
+    float y=p.y-map.eye,z=p.z-map.front;
+    float front=std::clamp(z/.038f,0.f,1.f);
+    auto patch=[&](float x,float dy,float w,float h){
+        float a=(p.x-x)/w,b=(y-dy)/h;
+        float k=std::max(0.f,1-a*a-b*b);
+        return k*k;
+    };
+    float cheek=patch(-.043f,-.022f,.035f,.018f)+.53f*patch(-.059f,-.038f,.017f,.024f);
+    float brow=patch(.042f,.022f,.041f,.021f)+.45f*patch(.051f,-.023f,.028f,.019f);
+    float amount=std::min(1.f,front*(hurt*cheek+std::max(0.f,hurt-.36f)*brow));
+    return {1-(.35f+.29f*hurt)*amount,1-.81f*amount,1-.40f*amount};
+}
+static void pose(float injury){
     auto f=face;
     auto head=simd_mul(simd_quaternion(float(f.yaw),F3{0,1,0}),
               simd_mul(simd_quaternion(float(f.pitch),F3{1,0,0}),simd_quaternion(float(f.roll),F3{0,0,1})));
@@ -151,9 +166,12 @@ static void pose(){
     auto src=(const float*)fittedMesh(look,true).bytes;
     NSMutableData *out=[NSMutableData dataWithLength:keptCount*32];
     auto dst=(simd_float4*)out.mutableBytes;
+    NSMutableData *colors=injury>0?[NSMutableData dataWithLength:keptCount*sizeof(simd_float4)]:nil;
+    auto color=(simd_float4*)colors.mutableBytes;
     for(int i=0;i<keptCount;i++){
         const float *v=src+13*c.kept[i];
-        F3 n={v[3],v[4],v[5]},p=perform(build(v,bulk),f,map);
+        F3 n={v[3],v[4],v[5]},rest=build(v,bulk),p=perform(rest,f,map);
+        if(color)color[i]=simd_make_float4(tint(rest,map,injury),1);
         // Chest and shoulders rise slightly with each breath.
         float chest=1-c.neck[i];
         p.y+=chest*.0032f*breath;p.z+=chest*std::max(0.f,v[2])*.012f*breath;
@@ -164,12 +182,15 @@ static void pose(){
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:keptCount floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
     };
-    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),c.uv] elements:@[c.triangles]];
+    auto sources=[NSMutableArray arrayWithObjects:input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),c.uv,nil];
+    if(colors)[sources addObject:[SCNGeometrySource geometrySourceWithData:colors semantic:SCNGeometrySourceSemanticColor
+        vectorCount:keptCount floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16]];
+    auto geo=[SCNGeometry geometryWithSources:sources elements:@[c.triangles]];
     geo.firstMaterial=skin;bust.geometry=geo;
 }
 // Advance the face on the given clock (simulation seconds), or on wall time when
 // the caller has none. A clock that runs backwards (replay restart) resets it.
-static NSImage *image(double stress,double clock,bool reduced){
+static NSImage *image(double stress,double clock,bool reduced,double injury=0){
     if(!prepare())return nil;
     double now=CACurrentMediaTime();
     double dt;
@@ -187,7 +208,7 @@ static NSImage *image(double stress,double clock,bool reduced){
     for(dt=std::min(dt,.25);dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));
     dress();
     double start=CACurrentMediaTime();
-    pose();
+    pose(std::clamp(injury/80.,0.,1.));
     frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(320,320) antialiasingMode:SCNAntialiasingModeMultisampling4X];
     renderMs+=(CACurrentMediaTime()-start)*1000;renders++;
     return frame;

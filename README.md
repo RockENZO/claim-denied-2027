@@ -82,7 +82,11 @@
 
 第一处右弯从 43 米开始，第二处左弯从约 110 米开始。拖车会先入弯。用 A / D 或左摇杆相对道路方向压弯，出弯后回正。绳子有松紧，跟车过晚会被甩向外侧车流。也可以提前走内线，从人行道和草地切回街面。草地阻力更大，直道两侧的树池会绊倒滑手。
 
-[查看路口与两种选线](Turns.jpg)。进度按滑板在赛道中心线上的投影累计，三个路障位于 29、87 和 151 米。滑板赛每米 10 分，每次越障加 600 分，擦身而过加 400 分，完赛再加 2,000 分。绳索松弛时不提供牵引力。主动松绳可提前结束，保留已得积分。
+[查看路口与两种选线](Turns.jpg)。进度按滑板在赛道中心线上的投影累计，三个路障位于 29、87 和 151 米。牵引基础片酬每米 $5，每次越障加 $320，擦身而过加 $200，完赛再加 $1,100。绳索松弛时不提供牵引力。主动松绳可提前结束，保留已得积分。
+
+[路边碰撞对照](MailRun.jpg) 左列为原先的瞬间倒杆，右列为改动后。三行依次为撞上铁皮邮箱后 0.10、0.50、0.80 秒。立柱按撞击方向弯折，箱体脱落后独立翻滚。草坪上的落地摩擦比路面大。
+
+[四位演员的伤势反馈](Bruises.jpg) 从左到右是 0、40、80 点伤势。反应窗的淤青随脸部网格变形，仅表示累计伤势。滑板回放沿用本次开拍前的伤势，再叠加当时的撞击。治疗后恢复。
 
 ![下山连击](Downhill.jpg)
 
@@ -141,6 +145,10 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --events
 "$app" --street
 "$app" --street cut
+"$app" --bruises
+"$app" --street mail
+"$app" --street mail video
+ffmpeg -framerate 24 -i .build/mail-frame-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart .build/MailRun.mp4
 mkdir -p .build/ride-reel
 "$app" --street ramp video
 ffmpeg -framerate 24 -i .build/ride-reel/%04d.jpg -vf scale=1152:648 -frames:v 385 -an -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart Ride-Cam.mp4

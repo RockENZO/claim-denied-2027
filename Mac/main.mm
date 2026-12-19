@@ -592,6 +592,24 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
+    if(argc>1&&strcmp(argv[1],"--bruises")==0){
+        assert(!saveEnabled);
+        for(int who=0;who<4;who++){
+            life.cast=who;wardrobe();
+            for(int hurt:{0,40,80,-1}){
+                if(hurt<0){
+                    life.cash=10000;assert(life.buy(Career::Hospital));
+                    assert(freshTow().startInjury==0);
+                }else life.injury=hurt;
+                auto img=FaceCam::image(.1,0,true,careerInjury());
+                if(!img)return 2;
+                auto rep=[NSBitmapImageRep imageRepWithData:img.TIFFRepresentation];
+                auto path=[NSString stringWithFormat:@".build/bruise-%d-%d.png",who,hurt];
+                if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:path atomically:YES])return 1;
+            }
+        }
+        return 0;
+    }
     if(argc>1&&strcmp(argv[1],"--face")==0){
         // Scripted stress take for the live reaction window: idle, rope strain, impact, recovery.
         int who=argc>2?atoi(argv[2]):0;life.cast=who;wardrobe();
@@ -1008,6 +1026,34 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
         [view selectEvent:23];streetBest=0;
+        if(argc>2&&!strcmp(argv[2],"mail")){
+            // A fixed curbside camera, independent of the chase cam and the replay cursor.
+            assert(!saveEnabled);
+            int j=0;while(j<Kerb::count&&Kerb::sites[j].kind!=Kerb::Tin)++j;
+            assert(j<Kerb::count);
+            auto q=Kerb::sites[j];Route road(q.s);
+            auto &box=tow.kerb.props[j];V start=box.p;
+            tow.jump();tow.station=q.s-3;tow.time=tow.station/11.5;
+            tow.board=Route(tow.station).p+road.right*q.x;
+            tow.board.y=Route::height(tow.board);tow.velocity=road.forward*11.5;
+            int hit=-1;
+            bool video=argc>3&&!strcmp(argv[3],"video");
+            for(int i=0;i<240;i++)@autoreleasepool{
+                tow.step(std::clamp(q.x-tow.lateral(),-1.,1.));
+                if(hit<0&&box.hit)hit=i;
+                int age=i-hit;
+                if(video?i%5!=0:hit<0||(age!=0&&age!=12&&age!=30&&age!=60&&age!=96))continue;
+                syncTow();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                chase.position=xyz(start+road.world({-5,1.25,1.9}));
+                [chase lookAt:xyz(start+road.forward*1.4)];
+                [SCNTransaction commit];[SCNTransaction flush];
+                if(!video||!i)(void)view.snapshot;
+                auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+                NSString *path=[NSString stringWithFormat:video?@".build/mail-frame-%03d.jpg":@".build/mail-%03d.jpg",video?i/5:age];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:path atomically:YES])return 1;
+            }
+            return hit<0;
+        }
         bool kicker=argc>2&&!strcmp(argv[2],"ramp");helmet=kicker;
         bool cut=argc>2&&!strcmp(argv[2],"cut");
         bool crash=argc>2&&!strcmp(argv[2],"crash"),folkTake=argc>2&&!strcmp(argv[2],"folk"),kerb=folkTake||(argc>2&&!strcmp(argv[2],"kerb"));int struck=0;

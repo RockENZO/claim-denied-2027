@@ -1,4 +1,5 @@
 // The pavement of the 2007 street: wheelie bins, mailboxes, people, campers, chain link and the metal lid.
+static SCNNode *kerbShade[Kerb::count];
 static SCNNode *kerbProps[Kerb::count],*kerbPosts[Kerb::count],*binLids[Kerb::count],*folk[Kerb::crowd],*folkGear[Kerb::crowd],*folkHair[Kerb::crowd],*folkSkirt[Kerb::crowd],*glints[14];
 static SCNMaterial *folkCloth[Kerb::crowd];
 static SCNNode *wheelieBin(SCNNode *parent,SCNNode *__strong &lid){
@@ -112,9 +113,19 @@ static void steelLid(SCNNode *parent){
     for(double r:{.12,.23}){auto ring=node(parent,[SCNTorus torusWithRingRadius:r pipeRadius:.004],{0,.101,0},0x8d9194);ring.castsShadow=NO;}
 }
 static void makeKerb(SCNNode *stage){
+    static NSImage *shadow=drawn(64,64,^{
+        auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.025 alpha:.76]
+                                             endingColor:[NSColor colorWithWhite:.025 alpha:0]];
+        [g drawFromCenter:NSMakePoint(32,32) radius:0 toCenter:NSMakePoint(32,32) radius:32 options:0];
+    });
     static constexpr int numbers[]={1207,1211,14,1219,902,906,27,914};
     for(int i=0;i<Kerb::count;i++){
         auto &q=Kerb::sites[i];Route r(q.s);V at=r.p+r.right*q.x;at.y=Route::height(at);kerbPosts[i]=nil;binLids[i]=nil;
+        auto shade=kerbShade[i]=node(stage,[SCNPlane planeWithWidth:1 height:1],at,0);
+        shade.castsShadow=NO;
+        auto material=shade.geometry.firstMaterial;
+        material.diffuse.contents=shadow;material.writesToDepthBuffer=NO;
+        material.lightingModelName=SCNLightingModelConstant;
         if(q.kind==Kerb::Bin){kerbProps[i]=wheelieBin(stage,binLids[i]);continue;}
         kerbProps[i]=letterbox(stage,q.kind==Kerb::Tin,numbers[i%8]);
         auto post=kerbPosts[i]=node(stage,nil,at,0);post.eulerAngles=xyz({0,-r.angle,0});
@@ -148,9 +159,20 @@ static void syncKerb(const Tow &t){
     for(int i=0;i<Kerb::count;i++){
         auto &o=t.kerb.props[i];auto n=kerbProps[i];n.position=xyz(o.p);
         n.simdOrientation=simd_mul(simd_quaternion(float(o.spin),F3{0,1,0}),simd_quaternion(float(o.tip),F3{float(cos(o.toward)),0,float(-sin(o.toward))}));
+        auto shade=kerbShade[i];int kind=Kerb::sites[i].kind;
+        shade.hidden=!o.loose&&kind!=Kerb::Bin;
+        if(!shade.hidden){
+            double floorY=Route::height(o.p);
+            V h=Kerb::corner(o,kind);
+            double gap=std::clamp(o.p.y-h.y-floorY,0.,1.6);
+            shade.position=xyz({o.p.x,floorY+.024,o.p.z});
+            shade.eulerAngles=xyz({-M_PI_2,o.spin,0});
+            shade.scale=xyz({h.x*3+.18+gap*.27,h.z*3+.18+gap*.27,1});
+            shade.opacity=.84/(1+gap*3.2);
+        }
         if(binLids[i])binLids[i].eulerAngles=xyz({o.loose?std::min(2.2,o.tip*1.5+.12*std::abs(sin(o.spin*9))):0,0,0});
-        if(kerbPosts[i]){double lean=o.loose?1.08:0;auto yaw=simd_quaternion(float(-Route(Kerb::sites[i].s).angle),F3{0,1,0});
-            kerbPosts[i].simdOrientation=simd_mul(yaw,simd_quaternion(float(lean),F3{float(cos(o.toward)),0,float(-sin(o.toward))}));}
+        if(kerbPosts[i]){auto yaw=simd_quaternion(float(-Route(Kerb::sites[i].s).angle),F3{0,1,0});
+            kerbPosts[i].simdOrientation=simd_mul(yaw,simd_quaternion(o.postLean,F3{float(cos(o.postYaw)),0,float(-sin(o.postYaw))}));}
     }
     static Game shown;folkDrawn=0;
     for(int i=0;i<Kerb::crowd;i++){

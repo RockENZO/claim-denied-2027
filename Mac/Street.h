@@ -413,7 +413,7 @@ static void drawTow(){
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
     disc(1210,marker,14,blackInk);disc(1210,marker,10,redInk);
-    if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.),t.fall>0?1.:std::min(.83,t.tension/35.+t.compression),t.time);
+    if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.),t.fall>0?1.:std::min(.83,t.tension/35.+t.compression),t.time,t.startInjury+Career::damage(t.damage,0,life.performer().damageScale()));
     if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
     if(!replay)prompt(helmet?@"chase cam":@"ride cam",padUI?@"LT":@"C",515);
     if(t.station>61&&t.station<76)type(@"ramp on right",640,156,27,paper,.5);

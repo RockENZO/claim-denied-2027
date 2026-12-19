@@ -178,6 +178,31 @@ int main(){
             q.kind==Kerb::Bin?"bin":q.kind==Kerb::Tin?"tin mailbox":"wooden mailbox",before,lost,quick,flew,o.tip*57.3);
         assert(o.hit&&riding&&lost>.1&&lost<2.5&&quick<before*1.6);
         assert(flew>1&&flew<30&&o.v.len()<.2&&o.p.y>Route::height(o.p));
+        if(q.kind!=Kerb::Bin){
+            assert(flew>4&&flew<11&&quick<before);
+            assert(o.postLean>.5&&o.postLean==o.postRest&&o.postRate==0);
+        }
+    }
+    // The post is a separate pivot. A car can kick the detached box without
+    // swinging the original post around or crediting another mailbox.
+    for(int j:{19,20}){
+        Kerb k;auto &o=k.props[j];
+        k.knock(j,{0,2,-10},.05,true);
+        assert(o.postLean==0&&o.postRate>0&&o.v.len()<8);
+        auto yaw=o.postYaw;
+        for(int tick=0;tick<18;tick++){
+            double old=o.postLean;k.roll(j);
+            assert(o.postLean>old&&o.postLean-old<.09);
+        }
+        Kerb replay=k;
+        V old=o.v;k.knock(j,{3,0,0},-.2,false);
+        assert(std::abs(o.v.x-old.x-3)<1e-8&&o.postYaw==yaw&&k.mail()==1);
+        for(int i=0;i<480;i++){
+            k.roll(j);replay.roll(j);
+            assert(o.postLean==replay.props[j].postLean&&o.postLean<1.55);
+        }
+        Kerb light;light.knock(j,{0,0,-1},0,true);
+        assert(light.props[j].postRest<o.postRest);
     }
     // Somebody too slow to get out of the way goes over, keeps their shape, stays above ground and costs money.
     {

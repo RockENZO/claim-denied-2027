@@ -19,6 +19,8 @@ struct Kerb:People {
     static constexpr double post=1.07;   // height of a mailbox's middle
     struct Prop {
         V p,v;double tip=0,tipRate=0,toward=0,spin=0,omega=0,still=0,grace=0;
+        // Fixed to the ground, independent of the detached box's subsequent spin.
+        float postYaw=0,postLean=0,postRate=0,postRest=0;
         bool loose=false,hit=false;
     };
     std::array<Prop,count> props{};
@@ -94,6 +96,16 @@ struct Kerb:People {
         double flat=std::hypot(dv.x,dv.z);
         if(!o.loose){
             o.loose=true;
+            if(kind!=Bin){
+                // The mounting bracket and post absorb part of the initial blow.
+                // Later car or body hits act on the free box, never on its old post.
+                double impulse=mass(kind)*flat;
+                o.postYaw=std::atan2(dv.x,dv.z)-o.spin;
+                o.postRate=std::min(8.,impulse*.13);
+                o.postRest=std::clamp((impulse-6)*.021,0.,1.31);
+                dv=dv*(kind==Tin?.65:.59);
+                flat=std::hypot(dv.x,dv.z);
+            }
             double angle=std::atan2(dv.x,dv.z)-o.spin;
             o.toward=arm<0?angle+3.14159265358979:angle;
         }
@@ -103,7 +115,15 @@ struct Kerb:People {
         if(performer)o.hit=true;
     }
     void roll(int i){
-        auto &o=props[i];o.grace=std::max(0.,o.grace-dt);if(!o.loose||o.still>.6)return;
+        auto &o=props[i];o.grace=std::max(0.,o.grace-dt);if(!o.loose)return;
+        if(o.postRate!=0||o.postLean!=o.postRest){
+            o.postRate+=(90*(o.postRest-o.postLean)-13*o.postRate)*dt;
+            o.postLean+=o.postRate*dt;
+            if(std::abs(o.postRate)<.002&&std::abs(o.postLean-o.postRest)<.001){
+                o.postRate=0;o.postLean=o.postRest;
+            }
+        }
+        if(o.still>.6)return;
         int kind=sites[i].kind;constexpr double flat=1.5707963267948966;
         o.v.y-=gravity*dt;o.p=o.p+o.v*dt;
         // Past the balance point its own weight takes it down.
@@ -112,8 +132,13 @@ struct Kerb:People {
         if(o.tip<0){o.tip=0;o.tipRate*=-.3;}
         double rest=Route::height(o.p)+corner(o,kind).y;
         if(o.p.y<=rest){
-            o.p.y=rest;if(o.v.y<0)o.v.y=o.v.y<-1?-.28*o.v.y:0;
-            double pace=std::hypot(o.v.x,o.v.z),keep=pace>1e-6?std::max(0.,1-6.2*dt/pace):0;
+            o.p.y=rest;
+            double down=std::max(0.,-o.v.y);
+            if(down>0)o.v.y=down>1?.28*down:0;
+            // The first ground strike costs horizontal speed as well as height.
+            double loss=6.2*dt;
+            if(kind!=Bin&&down>1)loss+=(down+o.v.y)*(Route::roadOffset(o.p)>7.5?.39:.24);
+            double pace=std::hypot(o.v.x,o.v.z),keep=pace>1e-6?std::max(0.,1-loss/pace):0;
             o.v.x*=keep;o.v.z*=keep;o.omega*=.965;
             o.still=pace<.05&&std::abs(o.tipRate)<.1?o.still+dt:0;
         }
