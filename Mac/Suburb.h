@@ -21,6 +21,12 @@ static NSImage *vergeTexture(){
 }
 // Street frontage faces local +Z. Shared by the tow route and the launch lawns.
 static void bungalow(SCNNode *parent,V site,double yaw,int variant){
+    // Four paint jobs, each merged once and shared by every house that wears it.
+    static SCNNode *finished[4];
+    if(auto same=finished[variant%4]){
+        auto built=[same clone];built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
+        [parent addChildNode:built];return;
+    }
     auto lot=[SCNNode node];
     constexpr int siding[]={0xe7d3b6,0x9cacaa,0xbd8971,0xb5b5a2};
     int color=siding[variant%4];
@@ -60,7 +66,8 @@ static void bungalow(SCNNode *parent,V site,double yaw,int variant){
     auto chimney=box(lot,{3.6,4.33,-.8},{.83,2.1,.81},white);
     repeatMap(chimney.geometry.firstMaterial.diffuse,surface(@"Brick"),.6,1.5);
     box(lot,{3.6,5.39,-.8},{.98,.13,.95},0x625b55);
-    auto built=lot.flattenedClone;
+    finished[variant%4]=lot.flattenedClone;
+    auto built=[finished[variant%4] clone];
     built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];
 }

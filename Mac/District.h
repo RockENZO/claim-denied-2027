@@ -134,7 +134,7 @@ static void syncTown(){
 static void jobBoard(){
     static NSArray *shows=@[@"Rooftop checkout",@"Rooftop duel",@"Downhill deductible",@"Air mail",@"Rush hour"];
     static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Finish through at least 1 gold gate",
-                            @"Reach 3 addresses, one by trampoline",@"Finish with all 3 jumps"];
+                            @"Reach 3 addresses, one by trampoline",@"Finish with 10 of 13 jumps"];
     overlay(0,0,1280,720,blackInk,.78);
     cut(83,68,602,90,paper);type(@"SPONSOR BOARD",114,72,68,blackInk,0,@"Impact",false);
     type(wallet(),1175,105,24,paper,1);

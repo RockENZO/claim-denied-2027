@@ -108,7 +108,7 @@ static void crumple(SCNNode *car,const Chassis::Dent *dents,int count){
         auto skinned=[SCNGeometry geometryWithSources:@[src(p,SCNGeometrySourceSemanticVertex),src(q,SCNGeometrySourceSemanticNormal),[whole geometrySourcesForSemantic:SCNGeometrySourceSemanticTexcoord].firstObject] elements:whole.geometryElements];
         skinned.firstMaterial=body.geometry.firstMaterial;
         // Safety glass goes milky where it has been leaned on.
-        if(pane){skinned.firstMaterial.diffuse.contents=rgb(hit?0xc4cfcb:0x4d5f5a);skinned.firstMaterial.roughness.contents=hit?@.5:@.04;}
+        if(pane){skinned.firstMaterial=[skinned.firstMaterial copy];skinned.firstMaterial.diffuse.contents=rgb(hit?0xc4cfcb:0x4d5f5a);skinned.firstMaterial.roughness.contents=hit?@.5:@.04;}
         body.geometry=skinned;
     }
 }

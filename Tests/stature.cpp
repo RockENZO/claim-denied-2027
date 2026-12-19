@@ -61,9 +61,9 @@ int main(){
         assert(drift[0]<drift[1]&&drift[1]<drift[2]);
         // Tow: soles stay on the deck, the course is rideable, a spill settles intact.
         Tow t;t.man.stature=size;t.balance=.9;t.poseRider();t.jump();
-        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
             for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance())t.jump();
-            double curve=sin(2*Route(t.station).angle)*(t.station<78?.50:-.50);
+            double curve=Route(t.station).bend*.5;
             t.step(std::clamp(curve-.37*t.lateral(),-1.,1.));
             if(t.phase==Tow::Ride)assert((t.man.body[8]-t.deckPoint({-.09*size,.115+.145*size,-.29*size})).len()<1e-8);
         }

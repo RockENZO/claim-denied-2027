@@ -71,12 +71,14 @@
 | Rooftop checkout | 推购物车，主动弃车撞箱，或跳上车滑行后停在挡杆前。单人或三回合电脑对决 | 1 或 2 |
 | Downhill deductible | 左右倾斜，30 秒内滚过 124 米终点旗。路线决定撞击和连击 | 3 |
 | Air mail | 上下调角度，按住蓄力再松手，空中左右修正，穿过至少两个环 | 4 |
-| Rush hour | 汽车牵引滑板。穿过两个十字路口，先右转再左转，在黄线处起跳，滑完 180 米 | 5 |
+| Rush hour | 汽车牵引滑行。穿过九段街道、八个路口，在黄线处起跳，约 82 秒滑完 940 米。沿人行道可撞 30 个邮箱 | 5 |
 | Roof riot | 楼顶碰碰车，90 秒内将三辆对手车撞出场地并留在楼顶 | 6 |
 
 [五种玩法实机对照，左为改动前，右为改动后](Realism.jpg)。上下依次为单人推车、电脑对决、下山、弹弓和滑板。各行使用相同的模拟步数，接触与蓄力变化会改变人物落点。
 
 ![牵引滑板](RushHour.jpg)
+
+[街区加长对照](LongHaul.jpg)。前两行左为改动前、右为改动后，各自同一模拟步，后两行为新街道和终点。
 
 ### Rush hour · 街口选线
 
@@ -148,10 +150,13 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --bruises
 # Reproduce Dodge.jpg (right column). The approach is scripted and off camera.
 "$app" --street dodge
+"$app" --street dodge 2   # the old lady with the cane, or any other passer-by by number
 ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Sidestep.mp4
 # Windowed, 30 warm-up updates and 121 sampled updates per mode.
 # SceneKit didRenderScene intervals include scheduling, not GPU duration or display refresh.
 "$app" --lighting
+# The whole 940 m tow in real time, one line per street.
+"$app" --lighting street
 "$app" --street mail
 "$app" --street mail video
 ffmpeg -framerate 24 -i .build/mail-frame-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart .build/MailRun.mp4

@@ -1,13 +1,13 @@
-#include "../Unreal/Source/Claims/Tow.h"
+#include "../Unreal/Source/Claims/TowTape.h"
 #include "KerbScene.h"
 static bool street=false,helmet=false;
 static Tow tow;
-static std::vector<Tow> streetTape;
+static TowTape streetTape;
 static Tow freshTow();
 static int streetBest;
 static SCNScene *avenue;
-static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[3],*roadLight,*skyline;
-static const Tow& currentTow(){return replay?streetTape[cursor]:tow;}
+static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[hurdleCount],*roadLight,*skyline;
+static const Tow& currentTow(){return replay?streetTape.shown:tow;}
 static SCNNode *deckShadow;
 static int streetDents[trafficCount];
 static void makeStreet(){
@@ -24,51 +24,62 @@ static void makeStreet(){
     roadLight.light.shadowColor=[NSColor colorWithWhite:0 alpha:.76];
     [stage addChildNode:roadLight];
     auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=530;fill.light.color=rgb(0xcddcf0);
-    auto sidewalks=node(stage,nil,{},0);
+    // Fixed scenery is merged block by block, so only the streets in view are drawn.
+    std::map<std::pair<int,int>,SCNNode*> plots;
+    auto plot=[&](V at){
+        auto &n=plots[{int(std::floor((at.x+12)/48)),int(std::floor((at.z+12)/50))}];
+        if(!n)n=node(stage,nil,{},0);
+        return n;
+    };
+    auto merge=[&](SCNNode *n){[stage addChildNode:n.flattenedClone];[n removeFromParentNode];};
     auto asphalt=skin(@"asphalt_02_diff_1k",@"asphalt_02_nor_gl_1k");
-    repeatMap(asphalt.diffuse,surface(@"asphalt_02_diff_1k"),34,36);
-    repeatMap(asphalt.normal,surface(@"asphalt_02_nor_gl_1k"),34,36);
-    auto road=node(stage,[SCNPlane planeWithWidth:200 height:212],{36,0,-58},white);
+    repeatMap(asphalt.diffuse,surface(@"asphalt_02_diff_1k"),88,56);
+    repeatMap(asphalt.normal,surface(@"asphalt_02_nor_gl_1k"),88,56);
+    auto road=node(stage,[SCNPlane planeWithWidth:520 height:330],{180,0,-115},white);
     road.eulerAngles=xyz({-M_PI_2,0,0});road.geometry.firstMaterial=asphalt;
-    auto markings=[&](V origin,double yaw,double length){
-        auto stripe=node(sidewalks,nil,origin,0);stripe.eulerAngles=xyz({0,yaw,0});
+    // Lane paint between two points on a road's centre line.
+    auto markings=[&](V from,V to){
+        double length=(to-from).len();V way=(to-from)*(1/length);
+        auto paint=node(stage,nil,{},0);
+        auto stripe=node(paint,nil,from,0);stripe.eulerAngles=xyz({0,atan2(-way.x,-way.z),0});
         for(double sign:{-1.,1.}){
             box(stripe,{4.85*sign,.008,-length*.5},{.1,.01,length},white);
             for(double u=2;u<length-1;u+=4)
                 box(stripe,{1.62*sign,.008,-u},{.09,.01,2.25},0xffdf90);
         }
+        merge(paint);
     };
-    for(double x:{0.,Route::east}){
-        markings({x,0,43},0,90);
-        markings({x,0,-61},0,100);
-        for(double sign:{-1.,1.})for(int k=-5;k<=5;k++){
-            box(sidewalks,{x+k*.85,.01,-54+sign*6.4},{.46,.01,2.18},0xe2dfd3);
-            box(sidewalks,{x+sign*6.4,.01,-54+k*.85},{2.18,.01,.46},0xe2dfd3);
+    for(double x:avenues){
+        markings({x,0,43},{x,0,-47});markings({x,0,-61},{x,0,-197});markings({x,0,-211},{x,0,-267});
+        for(double z:crossings)for(double sign:{-1.,1.})for(int k=-5;k<=5;k++){
+            box(plot({x,0,z}),{x+k*.85,.01,z+sign*6.4},{.46,.01,2.18},0xe2dfd3);
+            box(plot({x,0,z}),{x+sign*6.4,.01,z+k*.85},{2.18,.01,.46},0xe2dfd3);
         }
     }
-    markings({-63,0,-54},-M_PI_2,56);
-    markings({7,0,-54},-M_PI_2,58);
-    markings({79,0,-54},-M_PI_2,56);
+    for(double z:crossings){
+        markings({-63,0,z},{-7,0,z});markings({367,0,z},{423,0,z});
+        for(int i=0;i<4;i++)markings({avenues[i]+7,0,z},{avenues[i+1]-7,0,z});
+    }
     auto turf=vergeTexture();
     // Four-way junctions. Pavement and turf use the same offsets as the wheel model.
-    for(auto span:{V{-64,0,-5},V{5,0,67},V{77,0,136}})for(int side:{-1,1}){
-        double w=span.z-span.x,x=span.x+w/2,z=-54+side*48.;
-        auto lot=box(sidewalks,{x,.054,z},{w,.108,86},white,.05);
-        lot.geometry.firstMaterial=cement(w/3,28,0xd5d2c8);
-        auto walk=node(sidewalks,[SCNPlane planeWithWidth:w height:86],{x,.109,z},white);
+    const double west[]={-64,5,77,173,269,365},easternEdge[]={-5,67,163,259,355,424};
+    const double north[]={-49,-199,-262},south[]={42,-59,-209};
+    for(int i=0;i<6;i++)for(int k=0;k<3;k++){
+        auto block=node(stage,nil,{},0);
+        double w=easternEdge[i]-west[i],h=south[k]-north[k],x=west[i]+w/2,z=north[k]+h/2;
+        auto lot=box(block,{x,.054,z},{w,.108,h},white,.05);
+        lot.geometry.firstMaterial=cement(w/3,h/3,0xd5d2c8);
+        auto walk=node(block,[SCNPlane planeWithWidth:w height:h],{x,.109,z},white);
         walk.eulerAngles=xyz({-M_PI_2,0,0});
-        walk.geometry.firstMaterial=pavement(w/2.8,31);
-        for(int j=1;j<w/2;j++)
-            box(sidewalks,{span.x+2*j,.111,-54+side*6.25},{.018,.004,2.47},0x716e66);
-        auto lawn=box(sidewalks,{x,.06,z+side*1.25},{w-5,.12,83.5},white);
-        repeatMap(lawn.geometry.firstMaterial.diffuse,turf,(w-5)/4,21);
-        auto grass=node(sidewalks,[SCNPlane planeWithWidth:w-5 height:83.5],{x,.122,z+side*1.25},white);
+        walk.geometry.firstMaterial=pavement(w/2.8,h/2.8);
+        auto lawn=box(block,{x,.06,z},{w-5,.12,h-5},white);
+        repeatMap(lawn.geometry.firstMaterial.diffuse,turf,(w-5)/4,(h-5)/4);
+        auto grass=node(block,[SCNPlane planeWithWidth:w-5 height:h-5],{x,.122,z},white);
         grass.eulerAngles=xyz({-M_PI_2,0,0});
-        repeatMap(grass.geometry.firstMaterial.diffuse,turf,(w-5)/4,21);
-        for(int k=1;k<43;k++){
-            for(double edge:{span.x+1.25,span.z-1.25})
-                box(sidewalks,{edge,.111,-54+side*(5.+2*k)},{2.47,.004,.018},0x716e66);
-        }
+        repeatMap(grass.geometry.firstMaterial.diffuse,turf,(w-5)/4,(h-5)/4);
+        for(double edge:{south[k]-1.25,north[k]+1.25})for(int j=1;j<w/2;j++)box(block,{west[i]+2*j,.111,edge},{.018,.004,2.47},0x716e66);
+        for(double edge:{west[i]+1.25,easternEdge[i]-1.25})for(int j=1;j<h/2;j++)box(block,{edge,.111,north[k]+2*j},{2.47,.004,.018},0x716e66);
+        merge(block);
     }
     auto tree=[SCNNode node];
     prop(tree,@"Tree0",skin(@"tree_small_02_branch_diff_1k"));
@@ -176,15 +187,21 @@ static void makeStreet(){
         }
         [stage addChildNode:batch.flattenedClone];[batch removeFromParentNode];
     };
-    for(double x:{0.,72.}){
-        block({x,0,27},0,4);block({x,0,-81},0,4);
+    // Houses wherever the tow can see them.
+    for(int i=0;i<5;i++){
+        double x=avenues[i];bool ahead=i%2==0;   // ridden southward, or the start
+        if(ahead)block({x,0,27},0,4);else block({x,0,i==1?27.:-9.},0,i==1?4:2);
+        block({x,0,-81},0,i?6:4);
+        if(i)block({x,0,-231},0,2);
     }
-    block({27,0,-54},-M_PI_2,2);
-    block({-27,0,-54},M_PI_2,2);
-    block({99,0,-54},-M_PI_2,2);
+    block({27,0,-54},-M_PI_2,2);block({-27,0,-54},M_PI_2,2);block({27,0,-204},-M_PI_2,2);
+    for(double z:crossings){
+        for(double x:{99.,195.,291.})block({x,0,z},-M_PI_2,3);
+        block({387,0,z},-M_PI_2,2);
+    }
     // Suspended junction lights leave the rideable pavement unobstructed.
-    for(double x:{0.,72.}){
-        auto junction=node(sidewalks,nil,{x,0,-54},0);
+    for(double z:crossings)for(double x:avenues){
+        auto junction=node(plot({x,0,z}),nil,{x,0,z},0);
         for(double side:{-1.,1.}){
             V pole={side*11,0,side*11};
             pipe3(junction,pole,pole+V{0,7.5,0},.105,0x606260);
@@ -207,7 +224,7 @@ static void makeStreet(){
         }
     }
     for(double d:planters)for(double side:{-1.,1.}){
-        V p=planterCenter(d,side);
+        V p=planterCenter(d,side);auto sidewalks=plot(p);
         box(sidewalks,p,{4,1.04,4},0xc7beb0,.07);
         box(sidewalks,p+V{0,.46,0},{4.06,.14,4.06},0xe3d4bd);
         box(sidewalks,p+V{0,.54,0},{3.72,.03,3.72},0x433124);
@@ -215,9 +232,11 @@ static void makeStreet(){
         sapling.scale=xyz({.86,.86,.86});
     }
     // A plywood kicker beside the flat route, with visible bracing and a painted lip.
-    auto ramp=node(stage,nil,Route(Route::rampStart).p,0);
-    ramp.eulerAngles=xyz({0,-M_PI_2,0});
-    double run=Route::rampEnd-Route::rampStart,rise=run*Route::rampSlope;
+    for(double start:Route::ramps){
+    auto kicker=node(stage,nil,{},0);
+    auto ramp=node(kicker,nil,Route(start).p,0);
+    ramp.eulerAngles=xyz({0,-Route(start).angle,0});
+    double run=Route::rampRun,rise=run*Route::rampSlope;
     auto surfaceNode=node(ramp,nil,{1.65,rise*.5,-run*.5},0);
     surfaceNode.eulerAngles=xyz({atan(Route::rampSlope),0,0});
     double length=hypot(run,rise);
@@ -232,6 +251,8 @@ static void makeStreet(){
             box(surfaceNode,{sign*.32,.013,z},{.12,.018,.86},paper).eulerAngles=xyz({0,-sign*.83,0});
     }
     for(int i=0;i<12;i++)box(surfaceNode,{0,.006,(i-5.5)*length/12},{2,.008,.013},0x553f31);
+    merge(kicker);
+    }
     // Trackside fabric banners on railings, outside the playable verge.
     auto banner=[NSImage imageWithSize:NSMakeSize(640,144) flipped:YES drawingHandler:^BOOL(NSRect rect){
         panel(0,0,640,144,paper);cut(0,0,139,144,redInk);
@@ -239,13 +260,13 @@ static void makeStreet(){
         type(@"CLAIM DENIED",160,12,88,blackInk,0,@"Impact",false,460);
         return YES;
     }];
-    for(double station:{7.,68.,132.})for(double side:{-1.,1.})for(int i=0;i<6;i++){
-        Route r(station+i*4.6);
+    for(double station:{7.,68.,132.,188.,284.,376.,438.,522.,612.,672.,758.,850.,906.})for(double side:{-1.,1.})for(int i=0;i<6;i++){
+        Route r(station+i*4.6);auto sidewalks=plot(r.p);
         if(i!=1&&i!=4){
             auto fence=node(sidewalks,nil,r.p+r.right*(side*10.74),0);
             fence.eulerAngles=xyz({0,-r.angle-side*M_PI_2,0});
             // Chain link, as in the original. One garden keeps its pickets.
-            if(station!=68||side>0){wireFence(fence);continue;}
+            if((station!=68&&station!=522)||side>0){wireFence(fence);continue;}
             for(int j=-8;j<=8;j++)box(fence,{j*.26,.58,0},{.20,.94,.065},0xe3dbc4);
             for(double y:{.4,.85})box(fence,{0,y,0},{4.6,.09,.13},0xb5ae9b);
             continue;
@@ -258,13 +279,16 @@ static void makeStreet(){
         ad.geometry.firstMaterial.diffuse.contents=banner;
     }
     // A motorhome and a trailer between the houses, shrubs on the lawns.
-    camper(sidewalks,{-15.2,.12,.4},-M_PI_2,false);camper(sidewalks,{36,.12,-54+15.4},0,true);
-    camper(sidewalks,{Route::east+15.6,.12,-108},M_PI_2,false);camper(sidewalks,{36.6,.12,-54-16.2},M_PI,false);
-    for(int i=0;i<34;i++){double s=2+5.4*i,side=i%2?-1:1;Route r(s);V at=r.p+r.right*(side*(11.7+.35*sin(i*2.)));at.y=.1;
-        bool clear=std::min({std::abs(at.x),std::abs(at.x-Route::east),std::abs(at.z+Route::north)})>11;if(clear)shrub(sidewalks,at,.72+.22*sin(i*3.1),i);}
+    struct Van2 {V at;double yaw;bool towed;};
+    for(auto &v:{Van2{{-15.2,.12,.4},-M_PI_2,false},Van2{{36,.12,-54+15.4},0,true},Van2{{72+15.6,.12,-108},M_PI_2,false},Van2{{36.6,.12,-54-16.2},M_PI,false},
+        Van2{{72-15.4,.12,-144},-M_PI_2,true},Van2{{108,.12,-204+15.4},0,false},Van2{{168-15.6,.12,-126},-M_PI_2,false},Van2{{168+15.4,.12,-90},M_PI_2,true},
+        Van2{{204,.12,-54-16},M_PI,false},Van2{{264+15.6,.12,-144},M_PI_2,false},Van2{{264-15.4,.12,-108},-M_PI_2,true},Van2{{300,.12,-204+15.6},0,false},Van2{{360+15.6,.12,-162},M_PI_2,false}})
+        camper(plot(v.at),v.at,v.yaw,v.towed);
+    for(int i=0;i<110;i++){double s=i<34?2+5.4*i:184+(i-34)*10.,side=i%2?-1:1;Route r(s);V at=r.p+r.right*(side*(11.7+.35*sin(i*2.)));at.y=.1;
+        if(Route::roadOffset(at)>11)shrub(plot(at),at,.72+.22*sin(i*3.1),i);}
     // Flush iron storm drains on the straight sections, clear of the crosswalks.
-    for(double s:{9.,29.,71.,96.,140.,160.})for(double side:{-1.,1.}){
-        Route r(s);
+    for(double s:{9.,29.,71.,96.,140.,160.,192.,228.,280.,322.,372.,418.,466.,520.,562.,610.,648.,702.,756.,798.,846.,882.,930.})for(double side:{-1.,1.}){
+        Route r(s);auto sidewalks=plot(r.p);
         auto grate=node(sidewalks,nil,r.p+r.right*(side*4.58),0);
         grate.eulerAngles=xyz({0,-r.angle,0});
         box(grate,{0,.006,0},{.66,.012,1.03},0x514d48);
@@ -274,15 +298,22 @@ static void makeStreet(){
     }
     Route end(Tow::finish);
     for(int i=0;i<20;i++)for(int j=0;j<2;j++)
-        box(sidewalks,end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
-    [stage addChildNode:sidewalks.flattenedClone];[sidewalks removeFromParentNode];
+        box(plot(end.p),end.p+end.world({-4.75+.5*i,.012,j*.5}),{.50,.02,.5},(i+j)%2?white:dark);
+    for(auto &q:plots)merge(q.second);
     makeKerb(stage);
     // The original's red and white pickup does the towing.
     tug=motor(stage,Pickup,0xa3201a,true,0xeeebe0);
     constexpr int coats[]={0xd9d0b4,0xeeece4,0x8fb0c4,0xe0a81c,0xd8d6cc,0x24362c,0x17181b,0xb8c6cc,0x6d2a26};
     std::fill(std::begin(streetDents),std::end(streetDents),0);
     for(int i=0;i<trafficCount;i++){
-        cars[i]=motor(stage,traffic[i].model,coats[i%9],traffic[i].speed>0);
+        // The first street has its own cars. Later ones repeat a model, its paint and its driver.
+        cars[i]=nil;
+        if(i>=24){
+            int same=0;for(int j=0;j<24;j++)same+=traffic[j].model==traffic[i].model&&(traffic[j].speed>0)==(traffic[i].speed>0);
+            int pick=same?i%same:-1;
+            for(int j=0;j<24&&pick>=0;j++)if(traffic[j].model==traffic[i].model&&(traffic[j].speed>0)==(traffic[i].speed>0)&&!pick--){cars[i]=[cars[j] clone];[stage addChildNode:cars[i]];}
+        }
+        if(!cars[i])cars[i]=motor(stage,traffic[i].model,coats[i%9],traffic[i].speed>0);
         cars[i].eulerAngles=xyz({0,(traffic[i].speed?M_PI:0)-Route(traffic[i].start).angle,0});
     }
     deckShadow=node(stage,nil,{},0);
@@ -299,7 +330,7 @@ static void makeStreet(){
         for(double a:{.067,.236})pipe3(handle,{0,s*a,0},{0,s*(a+.016),0},.032,0xf6b92c);
     }
     for(auto& n:cable)n=pipe3(stage,{0,0,0},{0,1,0},.017,0xe8e3d4);
-    for(int i=0;i<3;i++){
+    for(int i=0;i<hurdleCount;i++){
         gates[i]=node(stage,nil,{},0);
         box(gates[i],{0,.26,0},{3.6,.52,.38},0xb92a1e,.045);
         for(int j=-5;j<=5;j++)box(gates[i],{j*.31,.26,.2},{.14,.48,.02},white).eulerAngles=xyz({0,0,-.32});
@@ -339,17 +370,20 @@ static void syncTow(){
     if(t.phase==Tow::Ride)boardNode.simdOrientation=simd_mul(simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),
         simd_quaternion(float(-t.carve*.4),F3{0,0,1})),simd_mul(simd_quaternion(float(t.deckPitch()),F3{1,0,0}),simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
     for(int i=0;i<trafficCount;i++){
-        auto &c=t.cars[i];V f=Tow::heading(i);
-        cars[i].position=xyz(t.vehicle(i)+V{0,c.heave,0});
+        auto &c=t.cars[i];V f=Tow::heading(i),spot=t.vehicle(i);
+        // Nothing beyond the haze, and nobody waiting for their cue.
+        cars[i].hidden=(spot-t.board).len()>130||t.time<traffic[i].wake;
+        if(cars[i].hidden&&!c.dents)continue;
+        cars[i].position=xyz(spot+V{0,c.heave,0});
         // Nose toward the heading, then rock on the springs: pitch about the axle line, roll about the length.
         cars[i].simdOrientation=simd_mul(simd_quaternion(float(atan2(-f.x,-f.z)),F3{0,1,0}),
             simd_mul(simd_quaternion(float(c.pitch),F3{1,0,0}),simd_quaternion(float(-c.roll),F3{0,0,1})));
-        spinWheels(cars[i],(t.time*traffic[i].speed+(traffic[i].speed?-1:1)*t.lost[i])/trim(traffic[i].model).radius);
+        spinWheels(cars[i],(t.road(i)*traffic[i].speed+(traffic[i].speed?-1:1)*t.lost[i])/trim(traffic[i].model).radius);
         int mark=c.dents*1000;for(int k=0;k<c.dents;k++)mark+=int(c.dent[k].deep*400);
         if(mark!=streetDents[i]){streetDents[i]=mark;crumple(cars[i],c.dent.data(),c.dents);}
     }
     spinWheels(tug,t.time*11.5/trim(Pickup).radius);
-    for(int i=0;i<3;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
+    for(int i=0;i<hurdleCount;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
     V wrist=(t.man.body[4]+t.man.body[6])*.5,prev=wrist;
     // The bar follows the hands, which turn with the shoulders toward the hitch.
     V across=unit(t.man.body[6]-t.man.body[4]),ahead=unit({across.z,0,-across.x});
@@ -408,7 +442,7 @@ static void drawTow(){
     NSArray *counts=@[@"",[NSString stringWithFormat:@"%d yd",t.yards()],[NSString stringWithFormat:@"%d/1",std::min(1,t.strikes)],
         [NSString stringWithFormat:@"%d/%d",t.kerb.bins(),Tow::binGoal],[NSString stringWithFormat:@"%d/%d",t.kerb.mail(),Tow::mailGoal]];
     for(int k=0;k<5;k++)streetIcon(k,372+k*132,t.goal(k),counts[k]);
-    type([NSString stringWithFormat:@"%d/3 jumps    %d close calls",t.cleared,t.nearMiss],42,107,19);
+    type([NSString stringWithFormat:@"%d/%d jumps    %d close calls",t.cleared,hurdleCount,t.nearMiss],42,107,19);
     objective(1105,Money,cash(t.score()));
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
@@ -416,13 +450,13 @@ static void drawTow(){
     if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.),t.fall>0?1.:std::min(.83,t.tension/35.+t.compression),t.time,t.startInjury+Career::damage(t.damage,0,life.performer().damageScale()));
     if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
     if(!replay)prompt(helmet?@"chase cam":@"ride cam",padUI?@"LT":@"C",515);
-    if(t.station>61&&t.station<76)type(@"ramp on right",640,156,27,paper,.5);
+    for(double start:Route::ramps)if(t.station>start-16&&t.station<start-1)type(@"ramp on right",640,156,27,paper,.5);
     if(t.phase==Tow::Ready)type(@"jump at the gold lines",640,161,28,paper,.5);
-    for(double start:{Route::first,Route::second})if(t.station>start-13&&t.station<start+Route::arc){
+    for(auto &leg:Route::plan.leg)if(leg.turn&&t.station>leg.to-13&&t.station<leg.to+Route::arc){
         cut(496,146,288,48,blackInk);
-        type(start==Route::first?@"RIGHT   →":@"←   LEFT",640,150,31,0xffdc48,.5);
+        type(leg.turn>0?@"RIGHT   →":@"←   LEFT",640,150,31,0xffdc48,.5);
     }
-    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&std::abs(t.lateral())<2.9&&!(d==hurdles[1]&&t.station<76)&&!((t.launched||Route::ramp(t.board)>0)&&d==hurdles[1])){
+    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&std::abs(t.lateral())<2.9&&(Route::rampBefore(d)<0||(t.station>d-11&&Route::ramp(t.board)==0&&t.board.y<.9))){
         cut(535,161,210,56,redInk);
         type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;
     }

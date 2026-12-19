@@ -26,13 +26,34 @@
     }
 }
 @end
-static int lightingCheck(NSApplication *app,NSWindow *window,Play *view){
+static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tour=false){
     assert(!saveEnabled);
     [app finishLaunching];[window center];[window orderFront:nil];
     FrameProbe *probe=[FrameProbe new];view.delegate=probe;
     view.rendersContinuously=YES;view.preferredFramesPerSecond=60;
     printf("SceneKit %s %.0f x %.0f pt @%.1fx\n",view.device.name.UTF8String,
            view.bounds.size.width,view.bounds.size.height,window.backingScaleFactor);
+    if(tour){
+        // The whole tow in real time, one line per straight and the bend after it.
+        [view selectEvent:23];tow.jump();syncTow();(void)view.snapshot;[probe reset];
+        for(int leg=0;leg<Route::legCount;leg++){
+            int near=0,frames=0;double busy=0;
+            for(;tow.phase==Tow::Ride&&(leg+1==Route::legCount||tow.station<Route::plan.leg[leg+1].from);frames++)@autoreleasepool{
+                double begin=CACurrentMediaTime();
+                for(int k=0;k<2;k++){
+                    for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+                    tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));
+                }
+                syncTow();near=std::max(near,folkDrawn);view.hud.needsDisplay=YES;[SCNTransaction flush];
+                double used=CACurrentMediaTime()-begin;busy+=used;
+                [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:std::max(.001,1./60-used)]];
+            }
+            printf("to %.0f m, up to %d people, update with waits %.2f ms: ",tow.station,near,busy/std::max(1,frames)*1000);
+            if(![probe report:23])return 1;
+            [probe reset];
+        }
+        view.delegate=nil;return tow.won()?0:1;
+    }
     for(int mode:{18,19,20,21,23,22})@autoreleasepool{
         [view selectEvent:mode];
         if(mode<=19)game.phase=Game::Drive;

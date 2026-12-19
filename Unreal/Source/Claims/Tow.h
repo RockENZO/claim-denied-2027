@@ -1,15 +1,17 @@
 #pragma once
 #include "Kerb.h"
+#include <bitset>
 
 namespace Roof {
 struct Tow {
     enum Phase {Ready,Ride,Spill,Done} phase=Ready;
-    static constexpr double finish=180;
+    static constexpr double finish=940;
     static constexpr double slack=7.4;
     Game man;
     V board{},deck{},velocity{},hitch{0,.78,-8};
     double time=0,fall=0,tension=0,damage=0;
-    int cleared=0,nearMiss=0,passed=0;
+    int cleared=0,nearMiss=0;
+    std::bitset<trafficCount> passed;
     bool released=false;
     double station=0,cameraAngle=0,compression=0,springSpeed=0,bank=0;
     bool launched=false;
@@ -25,10 +27,12 @@ struct Tow {
     Tow(){for(int i=0;i<trafficCount;i++){cars[i].v=traffic[i].speed;cars[i].mass=shape(traffic[i].model).mass;}poseRider();}
     double distance()const{return std::clamp(station,0.,finish);}
     bool won()const{return phase==Done&&distance()>=finish&&fall==0;}
-    static constexpr int mileFee=5,jumpFee=320,closeFee=200,finishFee=1100;
+    static constexpr double mileFee=1.5;
+    static constexpr int jumpFee=70,closeFee=100,finishFee=700;
+    static constexpr int jumpGoal=10;   // of the thirteen barriers, for the sponsor
     // Standing objectives from the original's row of icons: yards slid on the body, one car, bins, mailboxes.
-    static constexpr int binFee=60,mailFee=40,slideFee=12,carFee=150,bystanderFee=120,sweepFee=500;
-    static constexpr int slideGoal=12,binGoal=5,mailGoal=3;
+    static constexpr int binFee=40,mailFee=25,slideFee=12,carFee=150,bystanderFee=120,sweepFee=500;
+    static constexpr int slideGoal=12,binGoal=5,mailGoal=30;
     static constexpr double clockLimit=90;
     Kerb kerb;
     double slid=0,jolt=0;               // metres on the body after touchdown; recent knocks to the rider, m/s
@@ -44,10 +48,11 @@ struct Tow {
     double joltLimit()const{return 5.2+2.4*(balance-.5);}
     int mileage()const{return int(distance()*mileFee);}
     int score()const{return std::max(0,mileage()+cleared*jumpFee+nearMiss*closeFee+(won()?finishFee:0)+extras()-claims());}
+    double road(int i)const{return std::max(0.,time-traffic[i].wake);}   // seconds since this car set off
     V vehicle(int i)const{
         auto car=traffic[i];
         Route lane(car.start);
-        return lane.p+lane.right*(car.x+shift[i])-lane.forward*(time*car.speed-lost[i])+V{0,std::abs(car.x)>5?.12:0,0};
+        return lane.p+lane.right*(car.x+shift[i])-lane.forward*(road(i)*car.speed-car.lead-lost[i])+V{0,std::abs(car.x)>5?.12:0,0};
     }
     // Moving cars come toward the skater, parked ones face along the route.
     static V heading(int i){return Route(traffic[i].start).forward*(traffic[i].speed?-1.:1.);}
@@ -60,6 +65,7 @@ struct Tow {
     void driveTraffic(){
         for(int i=0;i<trafficCount;i++){
             auto &c=cars[i];V at=spot[i]=vehicle(i),f=nose[i]=heading(i),side={-f.z,0,f.x};const Shape &s=shape(traffic[i].model);
+            if(time<traffic[i].wake)continue;
             bool seen=false;
             auto look=[&](V p){V d=p-at;double ahead=dot(d,f)-s.half;seen|=ahead>-.2&&ahead<24&&std::abs(dot(d,side))<s.wide+.45&&p.y<s.roof;};
             for(auto &w:kerb.people)if(w.state==Kerb::Walker::Down){look(w.body[0]);look(w.body[2]);}
@@ -300,7 +306,7 @@ struct Tow {
             double drag=rolling?.988:.9998;
             velocity.x*=drag;velocity.z*=drag;
             deck=deck+velocity*dt;
-            if(deck.y<Route::height(deck)){deck.y=Route::height(deck);V normal=Route::ramp(deck)>0?unit({-Route::rampSlope,1,0}):V{0,1,0};
+            if(deck.y<Route::height(deck)){deck.y=Route::height(deck);V normal=Route::rampNormal(deck);
                 velocity=groundImpact(velocity,normal,.30,.12);}
             for(int i=0;i<11;i++){
                 V p=man.body[i],v=(p-man.prev[i])*.998;
@@ -312,7 +318,7 @@ struct Tow {
                 man.jointLimits();man.torsoContacts();
                 for(int i=0;i<11;i++){
                     auto q0=man.body[i];man.solid(i,{q0.x,Route::height(q0)-.5,q0.z},{12,.5,5},0,{});
-                    for(double d:hurdles)if(towStation()>d-.5)man.solid(i,Route(d).p+V{0,.26,0},d==hurdles[1]?V{.19,.26,1.8}:V{1.8,.26,.19},0,{});
+                    for(double d:hurdles)if(towStation()>d-.5)man.solid(i,Route(d).p+V{0,.26,0},std::abs(Route(d).forward.x)>.5?V{.19,.26,1.8}:V{1.8,.26,.19},0,{});
                     strikeTraffic(man,i,mass,true);strikeProps(man,i,mass,true);
                     for(double d:planters)for(double side:{-1.,1.})
                         man.solid(i,planterCenter(d,side),{2,.52,2},0,{});
@@ -374,17 +380,17 @@ struct Tow {
         double ground=Route::height(board);
         double ramp=Route::ramp(board);
         // Vertical take-off speed comes from the incline and speed along the ramp.
-        if(supported&&station>=Route::rampEnd)launched=true;
+        if(supported&&ramp==0&&previousRamp>Route::rampSlope*(Route::rampRun-.5))launched=true;
         if(ramp>0&&board.y<ramp-.12){spill(false);return;}
         if(supported&&ramp>0){
-            velocity.x-=gravity*Route::rampSlope/(1+Route::rampSlope*Route::rampSlope)*dt;
+            velocity=velocity-r.forward*(gravity*Route::rampSlope/(1+Route::rampSlope*Route::rampSlope)*dt);
         }
         if(board.y<=ground+.00001){
             if(velocity.y< -1.5)springSpeed=std::min(4.4,-velocity.y*.72);
             double touchdown=-velocity.y;
             landing=std::max(landing,touchdown);
             board.y=ground;
-            velocity.y=ramp>0?velocity.x*Route::rampSlope:0;
+            velocity.y=ramp>0?dot(velocity,r.forward)*Route::rampSlope:0;
             if(touchdown>landingLimit()){deck=board;poseRider();spill(false);return;}
         }
         springSpeed+=(-105*compression-13.5*springSpeed)*dt;
@@ -409,8 +415,8 @@ struct Tow {
             const Shape &s=shape(traffic[i].model);
             // Outstretched hands get there first.
             if(delta.z>-s.half-.27&&delta.z<s.half+.74&&std::abs(delta.x)<s.wide+.32){spill(false);return;}
-            if(delta.z< -s.half-.27&&delta.z> -s.half-.95&&!(passed&(1<<i))){
-                passed|=1<<i;if(std::abs(traffic[i].x)<5&&std::abs(delta.x)<s.wide+.95)nearMiss++;
+            if(delta.z< -s.half-.27&&delta.z> -s.half-.95&&!passed[i]){
+                passed[i]=true;if(std::abs(traffic[i].x)<5&&std::abs(delta.x)<s.wide+.95)nearMiss++;
             }
         }
         if(station>=finish)phase=Done;

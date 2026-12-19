@@ -114,12 +114,16 @@ static void steelLid(SCNNode *parent){
     for(double r:{.12,.23}){auto ring=node(parent,[SCNTorus torusWithRingRadius:r pipeRadius:.004],{0,.101,0},0x8d9194);ring.castsShadow=NO;}
 }
 static void makeKerb(SCNNode *stage){
+    // One merged tub, one lid and sixteen numbered boxes, shared by a couple of hundred props.
+    SCNNode *lid=nil,*tub=wheelieBin(nil,lid),*boxes[2][8];
+    [lid removeFromParentNode];lid.position=xyz({});lid=lid.flattenedClone;tub=tub.flattenedClone;
     static NSImage *shadow=drawn(64,64,^{
         auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.025 alpha:.76]
                                              endingColor:[NSColor colorWithWhite:.025 alpha:0]];
         [g drawFromCenter:NSMakePoint(32,32) radius:0 toCenter:NSMakePoint(32,32) radius:32 options:0];
     });
     static constexpr int numbers[]={1207,1211,14,1219,902,906,27,914};
+    for(int tin=0;tin<2;tin++)for(int k=0;k<8;k++)boxes[tin][k]=letterbox(nil,tin,numbers[k]).flattenedClone;
     for(int i=0;i<Kerb::count;i++){
         auto &q=Kerb::sites[i];Route r(q.s);V at=r.p+r.right*q.x;at.y=Route::height(at);kerbPosts[i]=nil;binLids[i]=nil;
         auto shade=kerbShade[i]=node(stage,[SCNPlane planeWithWidth:1 height:1],at,0);
@@ -127,8 +131,11 @@ static void makeKerb(SCNNode *stage){
         auto material=shade.geometry.firstMaterial;
         material.diffuse.contents=shadow;material.writesToDepthBuffer=NO;
         material.lightingModelName=SCNLightingModelConstant;
-        if(q.kind==Kerb::Bin){kerbProps[i]=wheelieBin(stage,binLids[i]);continue;}
-        kerbProps[i]=letterbox(stage,q.kind==Kerb::Tin,numbers[i%8]);
+        if(q.kind==Kerb::Bin){
+            kerbProps[i]=[tub clone];binLids[i]=[lid clone];binLids[i].position=xyz({0,.46,.30});
+            [kerbProps[i] addChildNode:binLids[i]];[stage addChildNode:kerbProps[i]];continue;
+        }
+        kerbProps[i]=[boxes[q.kind==Kerb::Tin][i%8] clone];[stage addChildNode:kerbProps[i]];
         auto post=kerbPosts[i]=node(stage,nil,at,0);post.eulerAngles=xyz({0,-r.angle,0});
         box(post,{0,.45,0},{q.kind==Kerb::Tin?.09:.05,.94,q.kind==Kerb::Tin?.09:.05},q.kind==Kerb::Tin?0x7d6247:0xdcd8cc,.008);
     }
@@ -136,18 +143,29 @@ static void makeKerb(SCNNode *stage){
     static const float tees[4][3]={{.16f,.24f,.36f},{.82f,.74f,.42f},{.50f,.05f,.30f},{.66f,.06f,.05f}};
     static constexpr int denim[]={0,2,1,2};static NSImage *cloth[4];
     for(int i=0;i<Kerb::crowd;i++){
-        int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role]);
+        int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role],role==Kerb::Cane);
         auto m=folkCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=cloth[role];
         streetShade[i].build(stage);
         auto n=folk[i]=node(stage,nil,{},0);folkHair[i]=folkGear[i]=folkSkirt[i]=nil;
-        if(role==Kerb::Cane||role==Kerb::Cap){
+        if(role==Kerb::Cane){
+            // Headscarf tied under the chin, white hair at the brow.
+            auto wrap=folkHair[i]=node(n,nil,{},0);constexpr int scarf=0x7c5560;auto throat=node(wrap,[SCNCone coneWithTopRadius:.078 bottomRadius:.125 height:.13],{.004,.535,.0},scarf);throat.scale=xyz({1,1,1.05});
+            std::vector<CGPoint> shell;for(int k=0;k<=14;k++){double a=.86+(M_PI-.862)*k/14.;shell.push_back({sin(a),cos(a)});}
+            auto hood=node(wrap,lathe(shell,30),{.004,.690,.014},scarf);hood.scale=xyz({.113,.150,.140});hood.eulerAngles=xyz({M_PI_2-.16,0,0});hood.geometry.firstMaterial.doubleSided=YES;
+            auto rim=node(wrap,[SCNTorus torusWithRingRadius:.758 pipeRadius:.055],{.004,.690,.014},0xd9c9a0);rim.scale=xyz({.113,.150,.140});rim.eulerAngles=hood.eulerAngles;rim.pivot=SCNMatrix4MakeTranslation(0,-.652,0);
+            for(int k=-4;k<=4;k++)oval(wrap,{.004+k*.013,.776-.0011*k*k,.102},{.012,.010,.012},0xe6e3dc);
+            oval(wrap,{.004,.553,.082},{.022,.017,.018},scarf);
+            for(double s:{-1.,1.}){
+                auto tail=box(wrap,{.004+s*.022,.515,.085},{.030,.075,.012},scarf,.004);tail.eulerAngles=xyz({0,0,s*.32});
+            }
+        }else if(role==Kerb::Cap){
             auto hair=folkHair[i]=node(n,nil,{},0);int tone=role==Kerb::Cap?0x2fb4c4:0xc9c6bf;
             auto crown=node(hair,[SCNSphere sphereWithRadius:role==Kerb::Cap?.110:.103],{.004,role==Kerb::Cap?.700:.694,role==Kerb::Cap?.034:.012},tone);crown.scale=xyz({1,1.02,1.16});((SCNSphere*)crown.geometry).geodesic=NO;
             crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:role==Kerb::Cap?@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);":@"#pragma body\n_geometry.position.y=max(_geometry.position.y,-.02-.07*smoothstep(.03,-.03,_geometry.position.z));"};
             if(role==Kerb::Cap)node(hair,[SCNCylinder cylinderWithRadius:.10 height:.011],{.004,.706,.136},tone).scale=xyz({.94,1,1.1});
         }
         if(role==Kerb::Cane){
-            auto skirt=folkSkirt[i]=node(n,[SCNCone coneWithTopRadius:.185 bottomRadius:.27 height:.56],{},0x3a1d1b);((SCNCone*)skirt.geometry).radialSegmentCount=20;
+            auto skirt=folkSkirt[i]=node(n,[SCNCone coneWithTopRadius:.215 bottomRadius:.34 height:.68],{},0x3a1d1b);((SCNCone*)skirt.geometry).radialSegmentCount=20;
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.43,0},{0,.43,0},.014,0x5d3a20);pipe3(gear,{0,.43,.05},{0,.43,-.07},.017,0x5d3a20);oval(gear,{0,-.43,0},{.018,.018,.018},0x1b1b1d);
         }else if(role==Kerb::Sweeper){
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.62,0},{0,.72,0},.015,0xc79a58);box(gear,{0,-.64,0},{.34,.07,.07},0x9b2d22,.01);
@@ -159,7 +177,11 @@ static void makeKerb(SCNNode *stage){
 static int folkDrawn=0;
 static void syncKerb(const Tow &t){
     for(int i=0;i<Kerb::count;i++){
-        auto &o=t.kerb.props[i];auto n=kerbProps[i];n.position=xyz(o.p);
+        auto &o=t.kerb.props[i];auto n=kerbProps[i];
+        // Out in the haze there is nothing to see or to update.
+        bool away=(o.p-t.board).len()>118;n.hidden=away;if(kerbPosts[i])kerbPosts[i].hidden=away;
+        if(away){kerbShade[i].hidden=YES;continue;}
+        n.position=xyz(o.p);
         n.simdOrientation=simd_mul(simd_quaternion(float(o.spin),F3{0,1,0}),simd_quaternion(float(o.tip),F3{float(cos(o.toward)),0,float(-sin(o.toward))}));
         auto shade=kerbShade[i];int kind=Kerb::sites[i].kind;
         shade.hidden=!o.loose&&kind!=Kerb::Bin;
@@ -178,7 +200,10 @@ static void syncKerb(const Tow &t){
     }
     static Game shown;folkDrawn=0;
     for(int i=0;i<Kerb::crowd;i++){
-        auto &w=t.kerb.people[i];auto n=folk[i];V hip=w.body[0];n.position=xyz(w.p);
+        auto &w=t.kerb.people[i];auto n=folk[i];V hip=w.body[0];
+        bool away=(hip-t.board).len()>118;n.hidden=away;if(folkGear[i])folkGear[i].hidden=away;
+        if(away&&n.geometry){streetShade[i].sync(w,1e3,[](V){return 0.;});continue;}
+        n.position=xyz(w.p);
         int role=Kerb::beats[i].role;bool down=w.state==Kerb::Walker::Down;
         streetShade[i].sync(w,(hip-t.board).len(),[](V p){return Route::height(p);});
         // Far figures slide along in their last pose; only near ones pay for skinning.
@@ -187,7 +212,7 @@ static void syncKerb(const Tow &t){
             for(int k=0;k<11;k++)shown.body[k]=w.body[k]-w.p;
             animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:w.alarm*.8));folkDrawn++;
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
-            if(auto skirt=folkSkirt[i]){V a=shown.body[0]+V{0,.06,0},b=(shown.body[7]+shown.body[9])*.5;if((b-a).len()<.05)b=a-V{0,.4,0};V along=unit(b-a);aim(skirt,b+along*.06,a);}
+            if(auto skirt=folkSkirt[i]){V a=shown.body[0]+V{0,.06,0},b=(shown.body[7]+shown.body[9])*.5;if((b-a).len()<.05)b=a-V{0,.4,0};V along=unit(unit(b-a)+V{0,-1.1,0});b=a+along*.45;V behind=unit(V{-w.side.z,0,w.side.x});aim(skirt,b+along*.20+behind*.03,a+behind*.03);}
         }
         if(auto gear=folkGear[i]){
             if(down){V at=w.p;double turn=i*1.9;gear.position=xyz({Kerb::beats[i].x>0?at.x:at.x,at.y+.03,at.z});gear.simdOrientation=simd_mul(simd_quaternion(float(turn),F3{0,1,0}),simd_quaternion(float(M_PI_2),F3{1,0,0}));

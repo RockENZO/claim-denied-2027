@@ -3,7 +3,7 @@ static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
 static void showMenu(){
     static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour"),surface(@"Riot")];
     NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot"];
-    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Ride the tow for 180 m. Mind the traffic.",@"Four cars. One roof. No guardrails."];
+    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Thirty mailboxes.",@"Four cars. One roof. No guardrails."];
     panel(0,0,1280,720,blackInk);
     auto photo=[](NSImage *im,NSRect dst,double opacity=1){
         NSSize sz=im.size;

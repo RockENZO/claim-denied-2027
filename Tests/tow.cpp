@@ -1,20 +1,22 @@
-#include "../Unreal/Source/Claims/Tow.h"
+#include "../Unreal/Source/Claims/TowTape.h"
 #include <cstdio>
 #include <cassert>
 using namespace Roof;
+// Seventeen metres of lean toward a ramp, released over its barrier.
+static double towardRamp(double s){for(double r:Route::ramps)if(s>r-17&&s<r+10)return .51;return 0;}
 int main(){
     // Round trips on the straights, both arcs and the edge of the grass.
-    for(double d=0;d<=180;d+=.125){
+    for(double d=0;d<=Tow::finish+20;d+=.125){
         Route r(d);
         assert(std::abs(dot(r.forward,r.right))<1e-9);
         assert(std::abs((Route(d+.01).p-r.p).len()-.01)<1e-7);
         for(double side:{-9.,0.,9.})
             assert(std::abs(Route::project(r.p+r.right*side)-d)<1e-7);
     }
-    for(double speed:{5.,12.}){
-        Tow t;t.jump();t.station=Route::rampEnd-.02;t.time=t.station/11.5;
-        t.board=Route(t.station).p+V{0,0,1.65};t.board.y=Route::height(t.board);
-        t.velocity={speed,speed*Route::rampSlope,0};t.step(0);
+    for(double from:Route::ramps)for(double speed:{5.,12.}){
+        Tow t;t.jump();t.station=from+Route::rampRun-.02;t.time=t.station/11.5;Route r(t.station);
+        t.board=r.p+r.right*Route::rampLane;t.board.y=Route::height(t.board);
+        t.velocity=r.forward*speed+V{0,speed*Route::rampSlope,0};t.step(0);
         assert(t.launched&&std::abs(t.velocity.y-(speed*Route::rampSlope-gravity*dt))<1e-7);
     }
     Tow side;side.jump();side.station=81;side.time=81/11.5;
@@ -23,14 +25,14 @@ int main(){
     enum Strategy {Center,NoJump,LetGo,HardRight,HardLeft,NoSteer,Cut,Ramp,Last};
     for(int route=0;route<Last;route++){
         Tow t;t.jump();bool pulled=false,grass=false,eastbound=false;
-        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
             if(route==Center||route==NoSteer||route==Cut||route==Ramp)
-                for(double d:hurdles)if(!(route==Ramp&&d==hurdles[1])&&d-t.distance()<=5.2&&d>t.distance())t.jump();
+                for(double d:hurdles)if(!(route==Ramp&&Route::rampBefore(d)>=0)&&d-t.distance()<=5.2&&d>t.distance())t.jump();
             if(route==LetGo&&i==140)t.spill(true);
             double steer=route==HardRight?1:route==HardLeft?-1:0;
             if(route==Center||route==Cut||route==Ramp){
-                double curve=sin(2*Route(t.station).angle)*(t.station<78?.50:-.50);
-                if(route==Ramp&&t.station>60&&t.station<87)curve+=.51;
+                double curve=Route(t.station).bend*.5;
+                if(route==Ramp)curve+=towardRamp(t.station);
                 steer=std::clamp(curve-.37*t.lateral(),-1.,1.);
                 if(route==Cut&&t.station>30&&t.station<60)steer=1;
             }
@@ -49,7 +51,7 @@ int main(){
         printf("%d %.1fm %.2fs %d cleared %d pts\n",route,t.distance(),t.time,t.cleared,t.score());
         assert(t.phase==Tow::Done&&pulled&&t.won()==(route==Center||route==Cut||route==Ramp));
         if(t.won()){
-            assert(t.cleared==3&&eastbound&&t.board.x>70&&t.board.z< -116);
+            assert(t.cleared==hurdleCount&&eastbound&&(t.board-Route(Tow::finish).p).len()<3&&t.time<Tow::clockLimit);
             assert(t.launched==(route==Ramp));
             assert(grass==(route==Cut));
         }
@@ -60,10 +62,10 @@ int main(){
     // Balance: the kicker lands at about 5.7 m/s. A steady performer sticks it, a shaky one spills.
     for(double balance:{.1,.9}){
         Tow t;t.balance=balance;t.jump();
-        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
-            for(double d:hurdles)if(d!=hurdles[1]&&d-t.distance()<=5.2&&d>t.distance())t.jump();
-            double curve=sin(2*Route(t.station).angle)*(t.station<78?.50:-.50);
-            if(t.station>60&&t.station<87)curve+=.51;
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
+            for(double d:hurdles)if(Route::rampBefore(d)<0&&d-t.distance()<=5.2&&d>t.distance())t.jump();
+            double curve=Route(t.station).bend*.5;
+            curve+=towardRamp(t.station);
             t.step(std::clamp(curve-.37*t.lateral(),-1.,1.));
         }
         assert(t.launched&&t.won()==(balance>.5));
@@ -72,12 +74,12 @@ int main(){
     // Rope, skid and landing: the load builds instead of snapping, a late turn throws the rider wide.
     auto drive=[](Tow &t){
         for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance())t.jump();
-        return std::clamp(sin(2*Route(t.station).angle)*(t.station<78?.50:-.50)-.37*t.lateral(),-1.,1.);
+        return std::clamp(Route(t.station).bend*.5-.37*t.lateral(),-1.,1.);
     };
     double swing[2]{},skid[2]{};
     for(int late=0;late<2;late++){
         Tow t;t.jump();double last=0,rate=0,top=0,squat=0,limp=0;
-        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
             double steer=drive(t);
             if(late&&t.station>40&&t.station<62)steer=-.15;
             t.step(steer);
@@ -97,7 +99,7 @@ int main(){
     // Letting go at speed: the body slides to rest under clothing friction instead of sticking.
     for(int at:{140,300,500,700}){
         Tow t;t.jump();V start;double pace=0,worst=0,last=0;
-        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
             if(i==at){t.spill(true);start=t.man.body[0];pace=t.velocity.len();}
             t.step(t.phase==Tow::Ride?drive(t):0);
             if(i>at&&(i-at)%30==0){
@@ -122,10 +124,10 @@ int main(){
     for(auto c:{Crash{-3,0,0},Crash{-3,60,2},Crash{-3,120,4},Crash{3,0,1},Crash{3,60,3},Crash{3,120,5},Crash{5.8,60,16},Crash{5.8,120,17}}){
         Tow t;t.jump();double before=0,drop=0,deepest=0,tilt=0,given=0;int since=0;V f=Tow::heading(c.car);
         auto pace=[&]{V v;for(int k=0;k<11;k++)v=v+(t.man.body[k]-t.man.prev[k])*(1/dt/11);return dot(v,f);};
-        for(int i=0;i<3200&&t.phase!=Tow::Done;i++){
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
             auto &car=t.cars[c.car];
             if(!t.strikes){before=car.v;given=pace();}
-            t.step(std::clamp(sin(2*Route(t.station).angle)*(t.station<78?.50:-.50)-.37*(t.lateral()-(t.station>c.from?c.lane:0)),-1.,1.));
+            t.step(std::clamp(Route(t.station).bend*.5-.37*(t.lateral()-(t.station>c.from?c.lane:0)),-1.,1.));
             for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance())t.jump();
             if(t.strikes&&since++<12){drop=before-car.v-(before>0?8.2*dt*since:0);if(since==12)given=pace()-given;}
             tilt=std::max({tilt,std::abs(car.roll),std::abs(car.pitch)});
@@ -146,7 +148,7 @@ int main(){
     for(int i=0;i<700&&lying.phase!=Tow::Done;i++)lying.step(0);
     double gap=(lying.vehicle(0)-lying.man.body[0]).len();
     printf("body in the lane: honked at %.1f s, car at %.2f m/s, %.1f m away\n",lying.cars[0].horn,lying.cars[0].v,gap);
-    Tow calm;calm.jump();for(int i=0;i<3200&&calm.phase!=Tow::Done;i++)calm.step(drive(calm));
+    Tow calm;calm.jump();for(int i=0;i<12000&&calm.phase!=Tow::Done;i++)calm.step(drive(calm));
     for(int j=0;j<trafficCount;j++)assert(calm.lost[j]==0&&calm.cars[j].v==traffic[j].speed&&!calm.cars[j].dents);
     // Along the kerb. Put the rider on the pavement just before a target and hold that line.
     auto place=[](double s,double x,double pace=11.5){
@@ -277,5 +279,77 @@ int main(){
         assert(t.goal(4)&&!t.goal(0));t.strikes=1;assert(t.goal(2)&&t.goal(0));
         assert(t.extras()==Tow::binGoal*Tow::binFee+Tow::mailGoal*Tow::mailFee+Tow::carFee+Tow::sweepFee);
         Tow sued;for(auto &w:sued.kerb.people)w.struck=true;assert(sued.score()==0);
+    }
+    // The street itself: everything fixed stands on a straight, clear of the bends and of its neighbours.
+    {
+        auto straight=[](double s,double room){
+            for(auto &l:Street::Plan{}.leg)if(s-room>=l.from&&s+room<=l.to)return true;
+            return false;
+        };
+        for(double d:hurdles){assert(straight(d,d<50?3:6));for(double q:planters)assert(std::abs(d-q)>4);}
+        for(double d:planters)assert(straight(d,2.1));
+        for(int k=0;k<Route::rampCount;k++){
+            double up=Route::ramps[k];assert(straight(up+3,16));
+            int over=0;for(double d:hurdles)over+=Route::rampBefore(d)==k;
+            assert(over==1);
+            // The run-up, the plywood and the landing are free of parked cars.
+            for(auto &c:traffic)if(!c.speed)assert(std::abs(c.x-Route::rampLane)>2.1||c.start<up-6||c.start>up+8);
+        }
+        int parked=0,moving=0,mail=0;
+        for(int i=0;i<trafficCount;i++){
+            auto &c=traffic[i];double half=shape(c.model).half;
+            if(c.speed){moving++;continue;}
+            parked++;assert(straight(c.start,0));
+            for(int j=0;j<i;j++)if(!traffic[j].speed&&std::abs(traffic[j].x-c.x)<1.9)assert(std::abs(traffic[j].start-c.start)>half+shape(traffic[j].model).half);
+            for(auto &q:Kerb::sites)if(std::abs(q.s-c.start)<half+.3)assert(std::abs(q.x-c.x)>shape(c.model).wide+.2);
+            for(double d:planters)assert(std::abs(c.x)<5||std::abs(d-c.start)>2+half);
+        }
+        for(auto &q:Kerb::sites){
+            mail+=q.kind!=Kerb::Bin;assert(straight(q.s,1));
+            for(double d:planters)assert(std::abs(d-q.s)>2.2);
+            for(auto &o:Kerb::sites)assert(&o==&q||std::abs(o.s-q.s)>.6||std::abs(o.x-q.x)>.6);
+        }
+        for(auto &b:Kerb::beats){
+            assert(straight(b.s,b.range));
+            for(double d:planters)assert(std::abs(d-b.s)>2.2+b.range);
+            for(auto &q:Kerb::sites)assert(std::abs(q.s-b.s)>b.range+.5||std::abs(q.x-b.x)>.6);
+        }
+        printf("street: %.0f m, %d parked, %d moving, %d mailboxes, %d bins, %d people\n",Tow::finish,parked,moving,mail,Kerb::count-mail,Kerb::crowd);
+        assert(mail>=Tow::mailGoal*4);
+    }
+    // Oncoming cars are where they should be when the tow truck gets there, and never run into each other.
+    {
+        Tow t;double worst=0;
+        for(int i=0;i<int(82/dt);i++){
+            t.time+=dt;t.phase=Tow::Ride;t.board=Route(t.towStation()-8).p;t.driveTraffic();
+            for(int j=0;j<trafficCount;j++)if(traffic[j].wake>0){
+                double due=(traffic[j].start-8)/11.5;
+                if(std::abs(t.time-due)<dt/2)worst=std::max(worst,(t.vehicle(j)-Route(traffic[j].start).p).len()-3);
+                if(t.time>traffic[j].wake&&std::abs(t.time-due)<8)for(int k=0;k<trafficCount;k++)if(k!=j)
+                    assert((t.vehicle(j)-t.vehicle(k)).len()>1.8);
+            }
+        }
+        printf("oncoming cars meet the tow within %.2f m of their mark\n",worst);assert(worst<.2);
+    }
+    // Replay: the same inputs from any stored copy end in exactly the same place.
+    for(int ending=0;ending<2;ending++){
+        Tow t;TowTape tape;t.poseRider();tape.jump(t);
+        for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
+            for(double d:hurdles)if(d-t.distance()<=5.2&&d>t.distance()&&std::abs(t.lateral())<2)tape.jump(t);
+            // Wander onto the pavement now and then, through bins, mailboxes and people.
+            double lane=t.station>62&&t.station<79?6.9:t.station>346&&t.station<372?7.6:0;
+            if(ending&&i==1900)tape.bail(t);
+            tape.step(t,std::clamp(Route(t.station).bend*.5-(lane?.9:.37)*(t.lateral()-lane)-(lane?.25:0)*t.sideways(),-1.,1.));
+        }
+        auto same=[&](const Tow &a){
+            for(int k=0;k<11;k++)if((a.man.body[k]-t.man.body[k]).len()||(a.man.prev[k]-t.man.prev[k]).len())return false;
+            for(int k=0;k<Kerb::count;k++)if((a.kerb.props[k].p-t.kerb.props[k].p).len())return false;
+            for(int k=0;k<Kerb::crowd;k++)for(int j=0;j<11;j++)if((a.kerb.people[k].body[j]-t.kerb.people[k].body[j]).len())return false;
+            for(int k=0;k<trafficCount;k++)if(a.cars[k].v!=t.cars[k].v||a.lost[k]!=t.lost[k])return false;
+            return a.score()==t.score()&&a.phase==t.phase&&a.time==t.time;
+        };
+        for(double back:{4.,16.,90.}){tape.rewind(back);int n=1;while(tape.advance())n++;assert(same(tape.shown)&&n>=std::min(size_t(back/dt),tape.beats.size()));}
+        printf("replay: %.1f s, %d bins, %d mail, %d people, tape %.1f MB, every copy ends identically\n",t.time,t.kerb.bins(),t.kerb.mail(),t.kerb.bystanders(),(tape.marks.size()*sizeof(Tow)+tape.beats.size()*sizeof(TowTape::Beat))/1e6);
+        assert(ending?t.released:t.phase==Tow::Done);
     }
 }

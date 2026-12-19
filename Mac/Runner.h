@@ -71,13 +71,13 @@ static NSData *runnerDiffuse,*runnerFaces;
 // UV-space region map of one scan: each texel gets the code of the bind-space
 // triangle covering it, grown 4 texels into the gutter so filtering never
 // samples an undyed border. Head-weighted triangles are skipped.
-static std::vector<uint8_t> regions(NSData *mesh,NSData *faces,int W,int H,uint8_t (*kind)(float y)){
+static std::vector<uint8_t> regions(NSData *mesh,NSData *faces,int W,int H,uint8_t (*kind)(float y),bool skull=false){
     std::vector<uint8_t> region(size_t(W)*H,0);
     auto v=(const float*)mesh.bytes;auto idx=(const uint32_t*)faces.bytes;
     auto head=[](const float *v){auto ids=(const unsigned char*)(v+8);float w=0;for(int j=0;j<4;j++)if(ids[j]>=17&&ids[j]<=19)w+=v[9+j];return w;};
     for(size_t t=0;t<faces.length/12;t++){
         const float *a=v+13*idx[3*t],*b=v+13*idx[3*t+1],*c=v+13*idx[3*t+2];
-        if(head(a)+head(b)+head(c)>.9f)continue;
+        if((head(a)+head(b)+head(c)>.9f)!=skull)continue;
         uint8_t k=kind((a[1]+b[1]+c[1])/3);
         if(!k)continue;
         float ax=a[6]*W,ay=a[7]*H,bx=b[6]*W,by=b[7]*H,cx=c[6]*W,cy=c[7]*H;
@@ -116,7 +116,8 @@ static NSImage *picture(NSBitmapImageRep *rep){
     return image;
 }
 // Re-dye the shared scan's tee and jeans for a generated hire. Colour tests keep skin, hair and seams.
-static NSImage *dyed(const float tee[3],int pants){
+// shaven: paint skin over the scan's beard, for passers-by who should not have one.
+static NSImage *dyed(const float tee[3],int pants,bool shaven=false){
     static NSBitmapImageRep *base=rgba(runnerDiffuse);
     int W=int(base.pixelsWide),H=int(base.pixelsHigh);
     // 1 tee, 2 jeans, 3 the hem where either can show: decided by colour.
@@ -142,6 +143,16 @@ static NSImage *dyed(const float tee[3],int pants){
             for(int k=0;k<3;k++)rgb[k]=(1-blue)*q[k]/255.f+blue*std::min(1.f,lum*jean[k]/.19f);
         }
         for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(rgb[k]*255.f+.5f,0.f,255.f));
+    }
+    if(shaven){
+        auto jaw=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.44f&&y<1.602f?1:0;},true);
+        for(size_t i=0;i<size_t(W)*H;i++)if(jaw[i]){
+            uint8_t *q=p+4*i;float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*g+.11f*b;
+            // Stubble and beard are darker and greyer than the cheeks around them.
+            float hair=std::clamp((.50f-lum)/.14f,0.f,1.f);
+            constexpr float cheek[]={.74f,.55f,.46f};
+            for(int k=0;k<3;k++)q[k]=uint8_t(255*((1-hair)*q[k]/255.f+hair*cheek[k]*(.90f+.30f*lum)));
+        }
     }
     return picture(out);
 }
@@ -262,8 +273,11 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     int count=int(mesh.length/52);
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
-    auto src=(const float*)fittedMesh(style,cast).bytes;
-    for(int i=0;i<count;i++,src+=13){
+    auto mesh0=(const float*)fittedMesh(style,cast).bytes;
+    // Vertices are independent, so a crowd of skinned people spreads over the idle cores.
+    auto skinRange=[&](int from,int to){
+    auto src=mesh0+13*size_t(from);
+    for(int i=from;i<to;i++,src+=13){
         auto ids=(const unsigned char*)(src+8);
         simd_float4 r={},d={};
         for(int j=0;j<4;j++)if(src[9+j]>0){
@@ -285,6 +299,9 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         F3 n=simd_normalize(simd_act(rotation,F3{src[3],src[4],src[5]}));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
+    };
+    constexpr int pieces=8;auto *work=&skinRange;
+    dispatch_apply(pieces,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^(size_t k){(*work)(int(count*k/pieces),int(count*(k+1)/pieces));});
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
     };
