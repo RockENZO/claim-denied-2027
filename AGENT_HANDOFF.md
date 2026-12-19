@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `88ef103`（Claude，VO-02）。看 [Lines.jpg](Lines.jpg)。台词、主持人和结局分类在 Unreal/Source/Claims/Commentary.h，前 11 行的顺序与 Mac/Booth.h 的 Cue 对应，不能改。各模式的 ending() 判断结局，只有实时结算时调用一次 Booth::verdict()，绘制只用 Booth::caption()，不会重新选句。没有 WAV 的台词只显示字幕，目前有 35 句。加台词后跑 Tests/commentary.cpp 和 `--booth`（24 种结局与开拍截图，存到 .build/booth-*.jpg）。scripts/booth.py 负责生成、统一响度和转写核对，权重不在本机，下载需 Rock 同意，见 VO-03。
+- 最新实现 `6751fd2`（Codex，LIGHT-02）。[同镜头左旧右新](Grounding.jpg)。车轮接触影按篮筐俯仰投到屋面，勿再挂到车上。峡谷和庭院在场景初始化时写入顶点色。Mac/Suburb.h 屋顶同时用于牵引街区。弹弓 --present 单独用 SCNRenderer 和 CAMetalLayer，无 HUD。窗口不可见时不能测实际呈现，详见 LIGHT-03。
+- 较早实现 `88ef103`（Claude，VO-02）。看 [Lines.jpg](Lines.jpg)。台词、主持人和结局分类在 Unreal/Source/Claims/Commentary.h，前 11 行的顺序与 Mac/Booth.h 的 Cue 对应，不能改。各模式的 ending() 判断结局，只有实时结算时调用一次 Booth::verdict()，绘制只用 Booth::caption()，不会重新选句。没有 WAV 的台词只显示字幕，目前有 35 句。加台词后跑 Tests/commentary.cpp 和 `--booth`（24 种结局与开拍截图，存到 .build/booth-*.jpg）。scripts/booth.py 负责生成、统一响度和转写核对，权重不在本机，下载需 Rock 同意，见 VO-03。
 - 较早实现 `689998a`（Claude，TOW-04）。看 [LongHaul.jpg](LongHaul.jpg)。滑板路线为 940 米、九段直路、八个弯，平面图在 Unreal/Source/Claims/TowRoute.h 的 namespace Street，前 163 米布局未变。坡道用 ramps[]，加坡道只改这里。traffic[] 的对向车按 Route 的 start 计时，固定路线会在指定里程与它相遇；改车、花坛、sites[]、beats[] 后先跑 Tests/tow.cpp，人行道必须留出通路。回放改为 TowTape.h：只存输入，每 480 拍存一份完整 Tow，其余重新计算，所以 Tow 的步进必须保持确定性，状态不能放到渲染端。Mac/Street.h 按街块合并网格，超出雾距的隐藏。Mac/Runner.h 的蒙皮分 8 块并行。`--lighting street` 实时跑全程并逐段报时，`--street dodge 2` 看老太太。
 - 较早实现 `e194327`（Codex，LIGHT-01 + 用户要求的路人动作）。[左旧右新](Dodge.jpg) 用 --street dodge 复现右列。People::balance 管转身、支撑脚、迈步、躯干与手臂跟随。Kerb 和 Yard 共用 People::release，保留上一拍各关节位置供布娃娃接管，别再统一清成根节点速度。WalkerShade 按脚踝和髋部高度落影。--lighting 在临时窗口跑六关，读数是 SceneKit 回调间隔，见 [固定镜头](Lighting.jpg) 和日志。
 - 较早实现 `816ffcc`（Codex，TOW-03）。[邮箱碰撞对照](MailRun.jpg) 见 Kerb::knock、roll 与 Mac/KerbScene.h。支柱的方向、角度和角速度保存在 Prop 中，不能再跟着箱体转。[反应窗伤势](Bruises.jpg) 根据 FaceMap 标定计算顶点颜色。牵引回放走 Tow::startInjury，避免再次累加结算后的伤势。治疗只改原有 injury 字段。--street mail video 和 --bruises 可复现。
@@ -26,7 +27,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 LIGHT-02。VO-03 等 Rock 同意下载语音模型，试听和真实 Xbox 需要真人。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 UX-03。VO-03 等 Rock 同意下载语音模型，试听和真实 Xbox 需要真人。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
