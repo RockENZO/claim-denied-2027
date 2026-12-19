@@ -35,6 +35,7 @@
 4. **实现和验收。** 遵循下方参考顺序，修改代码或资产。先检查 diff，按具体路径暂存，提交本轮实现。可用 `git -c user.name=RockENZO -c user.email=RockENZO@users.noreply.github.com commit -m "…"` 沿用仓库身份。不要提交本地参考视频、存档、导出帧或凭据。
 5. **写交接。** 更新本文件“接手位置”，写明实现提交、剩余风险和下一步。将当前任务标为 DONE 或 BLOCKED，在日志顶部记录证据。未完成的大任务拆出有明确剩余范围的新 READY 编号，保留至少一条 READY。将三份文档一起提交。交接提交本身的哈希用 Git 查询。
 6. **发布并交棒。** 运行 `python3 scripts/handoff.py finish 本轮run`。脚本检查记录、工作区与远端基线，正常推送 main，回读远端提交后释放本轮锁。用 status 复查。用中文汇报结果、证据、未验证项和下一任务。仅无修改且无新提交时可用 `python3 scripts/handoff.py cancel 本轮run`。
+   常规授权（Rock，2026-12-19 原话）：“做完了就推送pr然后释放锁，不然codex不能接受继续下一轮推进”。Claude 和 Codex 每轮测试、构建通过后直接推送并 finish，不再逐轮等批准。测试或发布失败时仍保留锁并报告。
 
 ## 验收和设计约束
 
