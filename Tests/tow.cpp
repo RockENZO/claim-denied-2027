@@ -228,6 +228,39 @@ int main(){
         printf("quick pedestrian: %s, struck %d\n",dodged?"sidesteps":"stands",t.kerb.people[3].struck);
         assert(dodged&&!t.kerb.people[3].struck);
     }
+    // Cross-step, brake and recover. Use the same near miss as --street dodge.
+    {
+        Kerb street;
+        constexpr int j=1;
+        auto &w=street.people[j];V start=w.p;Route road(w.s);
+        int plants=0,feet=0;double turn=0;Kerb replay;
+        for(int tick=0;tick<450;tick++){
+            auto before=w;
+            auto advance=[&](Kerb &k){k.stroll(j,true,start+road.forward*(12*tick*dt-10)+road.right*.4,road.forward*12);};
+            advance(street);
+            if(tick==60)replay=street;
+            if(tick>60){
+                advance(replay);
+                for(int k=0;k<11;k++)assert((w.body[k]-replay.people[j].body[k]).len()==0);
+            }
+            turn=std::max(turn,(w.side-before.side).len());
+            if(w.drift.len()>1.5){
+                feet|=1<<w.foot;
+                int support=w.foot?8:10;
+                if((w.body[support]-before.body[support]).len()<1e-7&&std::abs(w.body[support].y-w.p.y-.15)<.002)plants++;
+            }
+            if(tick==60){
+                auto copy=street;
+                auto &hit=copy.people[j];
+                copy.topple(j,true);
+                assert(hit.struck&&hit.state==Kerb::Walker::Down);
+                assert((hit.prev[8]-before.body[8]).len()<1e-8);
+                assert(((hit.body[8]-hit.prev[8])-(hit.body[10]-hit.prev[10])).len()>dt);
+            }
+        }
+        printf("Dodge: %d planted ticks, max turn %.3f rad/tick\n",plants,turn);
+        assert(feet==3&&plants>20&&turn<.051&&w.state==Kerb::Walker::Stroll&&w.drift.len()<1e-8);
+    }
     // A shoved car skids sideways against its tyres and stops.
     {
         Tow t;t.shove[16]=1.4;double was=t.shift[16];

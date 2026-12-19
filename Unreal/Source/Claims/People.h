@@ -11,12 +11,17 @@ struct People {
         bool struck=false;          // by the performer, not by a car
         V p,v,side{1,0,0};
         std::array<V,11> body{},prev{};
+        // Fixed-step balance state travels with the replay, including a half-finished step.
+        V escape,drift,lean,leanRate,launch,landing;
+        double progress=1,gait=0;
+        int foot=0;
+        bool posed=false;
     };
     static double reaction(Role r){return r==Cane?.62:.28;}
     static double legs(Role r){return r==Cane?.75:2.5;}
     // Facing local -z, like every other pose in the game.
-    static void stance(Role role,double phase,double alarm,bool walking,V *out){
-        double swing=walking?1:0,c=std::cos(phase),n=std::sin(phase);
+    static void stance(Role role,double phase,double alarm,double swing,double urgency,V *out){
+        double c=std::cos(phase),n=std::sin(phase);
         out[0]={0,.95-.05*alarm,0};out[1]={0,1.35-.06*alarm,-.02+.05*alarm};out[2]={0,1.61-.06*alarm,-.03+.06*alarm};
         if(role==Cane){out[1].z-=.09;out[2].z-=.15;out[2].y-=.03;}
         for(int k=0;k<2;k++){
@@ -32,13 +37,86 @@ struct People {
                 double brush=.16*std::sin(phase);
                 elbow={sign*.27,1.06,-.14};wrist={brush*(k?1:.6)+.04*sign,k?.92:1.14,-.33};
             }else if(role==Cane&&k){elbow={.25,1.07,-.08};wrist={.26,.86,-.26+.05*step*swing};}
-            // Startled: arms out, weight low.
-            double flail=.07*std::sin(phase*3+k*2);
-            V wideElbow={sign*.40,1.20+flail,-.06},wideWrist={sign*.60,1.38+2*flail,-.16};
-            elbow=elbow*(1-alarm)+wideElbow*alarm;wrist=wrist*(1-alarm)+wideWrist*alarm;
+            // One hand shields the face, the other reaches out for balance.
+            double flail=.04*std::sin(phase*2+k*2);
+            V wideElbow={sign*.36,1.19+flail,-.12};
+            V wideWrist=k?V{.24,1.52+flail,-.31}:V{-.63,1.29+flail,-.20};
+            double reachOut=alarm*(.56+.44*urgency);
+            if(role==Cane&&k)reachOut*=.35;
+            elbow=elbow*(1-reachOut)+wideElbow*reachOut;wrist=wrist*(1-reachOut)+wideWrist*reachOut;
             // Keep the solver's limb lengths, so nothing snaps when the body is let go.
             out[3+2*k]=out[1]+unit(elbow-out[1])*(pose[3]-pose[1]).len();
             out[4+2*k]=out[3+2*k]+unit(wrist-out[3+2*k])*(pose[4]-pose[3]).len();
+        }
+    }
+    // Commit to a direction, then brake even if the threat disappears in one tick.
+    static V evade(Walker &w,double speed){
+        V delta=w.escape*speed-w.drift;
+        w.drift=w.drift+delta*std::min(1.,(speed>0?19.:15.)*dt/std::max(1e-8,delta.len()));
+        return w.drift*dt;
+    }
+    static void balance(Walker &w,Role role,V face,bool walking){
+        V right={-face.z,0,face.x},up={0,1,0};
+        if(w.posed){
+            double angle=std::atan2(w.side.x*right.z-w.side.z*right.x,dot(w.side,right));
+            double turn=std::clamp(angle,-6*dt,6*dt);
+            right=w.side*std::cos(turn)+V{-w.side.z,0,w.side.x}*std::sin(turn);
+            face={right.z,0,-right.x};
+        }else w.gait=walking?1:0;
+        w.gait+=((walking?1.:0.)-w.gait)*dt*12;
+        w.side=right;
+        V local[11];stance(role,w.phase,w.alarm,w.gait,std::min(1.,w.drift.len()/legs(role)),local);
+        w.prev=w.body;
+        for(int k=0;k<11;k++)w.body[k]=w.p+right*local[k].x+up*local[k].y-face*local[k].z;
+        if(!w.posed){w.prev=w.body;w.posed=true;return;}
+        // A damped torso follows the push-off and overshoots as the feet brake.
+        V target=w.drift*.049+face*(.075*w.alarm);
+        w.leanRate=w.leanRate+((target-w.lean)*155-w.leanRate*16)*dt;
+        w.lean=w.lean+w.leanRate*dt;
+        if(w.state!=Walker::Dodge&&w.alarm<.001)return;
+        V feet[2]={w.prev[8],w.prev[10]};
+        if(w.progress>=1&&w.state==Walker::Dodge&&w.alarm>.08){
+            double worst=.105;
+            for(int k=0;k<2;k++){
+                V goal=w.p+right*(k?.17:-.17)+w.drift*.135+up*.15;
+                double gap=(goal-feet[k]).len();
+                if(gap>worst){worst=gap;w.foot=k;w.launch=feet[k];w.landing=goal+w.drift*.043;w.progress=0;}
+            }
+        }
+        if(w.progress<1){
+            double t=w.progress=std::min(1.,w.progress+dt/(role==Cane?.235:.148));
+            feet[w.foot]=w.launch+(w.landing-w.launch)*(t*t*(3-2*t))+up*(.105*std::sin(M_PI*t));
+        }
+        // The support shoe may still be above the ground when startled mid-stride.
+        int planted=1-w.foot;
+        feet[planted].y=std::max(w.p.y+.15,feet[planted].y-1.8*dt);
+        double brace=std::min(1.,w.alarm*3);
+        w.body[0]=w.body[0]-up*(.067*w.alarm+.035*std::sin(M_PI*w.progress)*brace);
+        w.body[1]=w.body[1]+w.lean-up*(.09*w.alarm);
+        w.body[2]=w.body[2]+w.lean*1.4-up*(.12*w.alarm);
+        for(int k=0;k<2;k++){
+            int ankle=8+k*2;
+            V foot=w.body[ankle]*(1-brace)+feet[k]*brace;
+            V hip=w.body[0]+right*(k?.1:-.1)-up*.09;
+            V leg=foot-hip;
+            if(leg.len()>.785){leg=unit(leg)*.785;foot=hip+leg;}
+            V along=unit(leg),bend=unit(face-along*dot(face,along));
+            w.body[ankle]=foot;
+            w.body[ankle-1]=(foot+hip)*.5+bend*std::sqrt(std::max(.0004,.395*.395-dot(leg,leg)*.25));
+            for(int j=3+2*k;j<=4+2*k;j++){
+                int parent=j%2?1:j-1;
+                V goal=w.body[j]+w.lean-up*(.09*w.alarm);
+                V follow=w.prev[j]+(goal-w.prev[j])*(1-brace+brace*dt*(j%2?24:16));
+                w.body[j]=w.body[parent]+unit(follow-w.body[parent])*(pose[j]-pose[parent]).len();
+            }
+        }
+    }
+    static void release(Walker &w,bool performer){
+        w.state=Walker::Down;w.struck=performer;w.still=0;
+        // Keep the actual velocity at each joint. Limit outliers from pose corrections.
+        for(int k=0;k<11;k++){
+            V relative=w.body[k]-w.prev[k]-w.v*dt;
+            if(relative.len()>6*dt)w.prev[k]=w.body[k]-w.v*dt-unit(relative)*(6*dt);
         }
     }
     struct Bone {int a,b;double r;};

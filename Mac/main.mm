@@ -535,6 +535,7 @@ static bool resultVisible(){
     return acc;
 }
 @end
+#include "LightingCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -552,6 +553,7 @@ int main(int argc,char**argv){@autoreleasepool{
     best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
+    if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view);
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];
         bool video=argc>2&&!strcmp(argv[2],"video");
@@ -1026,6 +1028,26 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
         [view selectEvent:23];streetBest=0;
+        if(argc>2&&!strcmp(argv[2],"dodge")){
+            // Rehearse one near miss with a repeatable off-camera approach.
+            assert(!saveEnabled);
+            constexpr int j=1;
+            auto &w=tow.kerb.people[j];V start=w.p;Route r(w.s);
+            tow.board=start-r.forward*10;tow.station=w.s-10;
+            for(int i=0;i<240;i++)@autoreleasepool{
+                tow.kerb.stroll(j,true,start+r.forward*(12*i*dt-10)+r.right*.4,r.forward*12);
+                if(i%5)continue;
+                syncTow();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                chase.position=xyz(start+r.world({3.7,1.35,-2.7}));
+                [chase lookAt:xyz(start+r.world({-.55,.91,-.35}))];
+                [SCNTransaction commit];[SCNTransaction flush];
+                if(!i)(void)view.snapshot;
+                auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+                NSString *path=[NSString stringWithFormat:@".build/dodge-%03d.jpg",i/5];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:path atomically:YES])return 1;
+            }
+            return 0;
+        }
         if(argc>2&&!strcmp(argv[2],"mail")){
             // A fixed curbside camera, independent of the chase cam and the replay cursor.
             assert(!saveEnabled);

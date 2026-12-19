@@ -146,6 +146,12 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --street
 "$app" --street cut
 "$app" --bruises
+# Reproduce Dodge.jpg (right column). The approach is scripted and off camera.
+"$app" --street dodge
+ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Sidestep.mp4
+# Windowed, 30 warm-up updates and 121 sampled updates per mode.
+# SceneKit didRenderScene intervals include scheduling, not GPU duration or display refresh.
+"$app" --lighting
 "$app" --street mail
 "$app" --street mail video
 ffmpeg -framerate 24 -i .build/mail-frame-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart .build/MailRun.mp4

@@ -227,11 +227,9 @@ struct Yard {
     }
     static V facing(double yaw){return {std::sin(yaw),0,-std::cos(yaw)};}
     void place(int i){
-        auto &w=people[i];V face=facing(w.yaw),right={-face.z,0,face.x},local[11];
+        auto &w=people[i];
         w.p.y=std::max(0.,ground(w.p.x,w.p.z));
-        People::stance(posts[i].role,w.phase,w.alarm,w.walk>.5,local);
-        for(int k=0;k<11;k++)w.body[k]=w.p+right*local[k].x+V{0,local[k].y,0}-face*local[k].z;
-        w.side=right;
+        People::balance(w,posts[i].role,facing(w.yaw),w.walk>.5);
     }
     // Room for somebody to stand: off the water, clear of walls and furniture.
     bool clear(double x,double z)const{
@@ -265,10 +263,14 @@ struct Yard {
                 V line=unit(V{t->v.x,0,t->v.z}+V{0,0,-1e-6}),across={-line.z,0,line.x};
                 w.sense=dot(w.p-t->at,across)<0?-1:1;
                 V go=w.p+across*(w.sense*.8);if(!clear(go.x,go.z))w.sense*=-1;
+                w.escape=across*w.sense;
                 w.state=Person::Dodge;
             }
-            V line=unit(V{t->v.x,0,t->v.z}+V{0,0,-1e-6}),step=V{-line.z,0,line.x}*(w.sense*post.legs*dt);
-            if(miss<1.3&&clear(w.p.x+step.x,w.p.z+step.z))w.p=w.p+step;
+        }
+        if(w.state==Person::Dodge){
+            V step=People::evade(w,danger&&miss<1.3?post.legs:0.);
+            if(clear(w.p.x+step.x,w.p.z+step.z))w.p=w.p+step;
+            else w.drift={};
         }
         bool near=t&&std::hypot(t->at.x-w.p.x,t->at.z-w.p.z)<5&&t->in<post.notice;
         bool alarmed=(danger&&w.noticed>post.reaction)||(w.state==Person::Dodge&&near);
@@ -294,8 +296,7 @@ struct Yard {
     }
     void topple(Person &w,bool performer){
         if(w.state==Person::Down)return;
-        w.state=Person::Down;w.struck=performer;w.still=0;
-        for(int k=0;k<11;k++)w.prev[k]=w.body[k]-w.v*dt;
+        People::release(w,performer);
     }
     // A bystander who has been hit falls by the same rules as the performer: walls, water, glass, cars.
     void tumble(Person &w){

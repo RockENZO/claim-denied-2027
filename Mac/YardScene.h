@@ -9,6 +9,36 @@ static int dentsShown[Yard::vehicleCount+1];
 static NSImage *drawn(double w,double h,void(^ink)(void)){
     return [NSImage imageWithSize:NSMakeSize(w,h) flipped:YES drawingHandler:^BOOL(NSRect){ink();return YES;}];
 }
+// Small, height-dependent contact shadows stay under the planted foot during a dodge.
+struct WalkerShade {
+    SCNNode *marks[3];
+    void build(SCNNode *stage){
+        static NSImage *soft=drawn(64,64,^{
+            auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.02 alpha:.78]
+                                                endingColor:[NSColor colorWithWhite:.02 alpha:0]];
+            [g drawFromCenter:NSMakePoint(32,32) radius:0 toCenter:NSMakePoint(32,32) radius:32 options:0];
+        });
+        for(auto &n:marks){
+            n=node(stage,[SCNPlane planeWithWidth:1 height:1],{},0);
+            n.castsShadow=NO;n.eulerAngles=xyz({-M_PI_2,0,0});
+            auto m=n.geometry.firstMaterial;m.diffuse.contents=soft;
+            m.writesToDepthBuffer=NO;m.lightingModelName=SCNLightingModelConstant;
+        }
+    }
+    template<class Surface> void sync(const People::Walker &w,double distance,Surface floor){
+        for(int k=0;k<3;k++){
+            auto n=marks[k];V p=w.body[k?6+2*k:0];double h=floor(p);
+            double gap=std::max(0.,p.y-h-(k?.15:.22));
+            n.hidden=distance>26||gap>1.3||h<-.01;
+            if(n.hidden)continue;
+            n.position=xyz({p.x,h+.022,p.z});
+            double size=k?.44+gap:.96+gap*.36;
+            n.scale=xyz({size,size,1});
+            n.opacity=(k?.86:.68)/(1+gap*(k?13.:1.5))*std::clamp((26-distance)/5,0.,1.);
+        }
+    }
+};
+static WalkerShade yardShade[Yard::crowd];
 static void wash(double x,double y,double w,double h,int col,double alpha=1){
     [[rgb(col) colorWithAlphaComponent:alpha] setFill];NSRectFillUsingOperation(NSMakeRect(x,y,w,h),NSCompositingOperationSourceOver);
 }
@@ -348,6 +378,7 @@ static void makeYard(SCNNode *stage){
     for(int i=0;i<Yard::crowd;i++){
         if(!worn[i])worn[i]=dyed(shirts[i],trousers[i]);
         auto m=localCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=worn[i];
+        yardShade[i].build(stage);
         locals[i]=node(stage,nil,{},0);localHats[i]=nil;if(i!=Yard::Worker&&i!=Yard::Courier)continue;
         auto hat=localHats[i]=node(locals[i],nil,{},0);int tone=i==Yard::Worker?0xf2c21a:0x7a1714;
         auto crown=node(hat,[SCNSphere sphereWithRadius:.114],{.004,.700,.030},tone);crown.scale=xyz({1,1.05,1.18});((SCNSphere*)crown.geometry).geodesic=NO;
@@ -499,6 +530,7 @@ static void syncYard(const Canyon &c){
     static Game cameo;static unsigned beat=0;beat++;
     for(int i=0;i<Yard::crowd;i++){
         auto &w=y.people[i];auto n=locals[i];double away=(w.body[0]-hip).len();bool down=w.state==Yard::Person::Down;
+        yardShade[i].sync(w,away,[](V p){return Yard::ground(p.x,p.z);});
         // Skinning is the cost here: every frame up close, every third one further off, none once out of sight or lying still.
         static double posed[Yard::crowd];bool jumped=std::abs(now-posed[i])>.2;
         if(!n.geometry||jumped||(away<(down?40:24)&&(away<9||(beat+i)%3==0)&&!(down&&w.still>.7)))posed[i]=now;

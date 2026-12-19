@@ -44,11 +44,8 @@ struct Kerb:People {
         auto &w=people[i];if(w.state==Walker::Down)return;
         Route r(w.s);V at=r.p+r.right*w.x;at.y=Route::height(at);w.p=at;
         // Walk along the pavement. Standing people and startled ones turn toward the road.
-        bool walking=beats[i].range>0&&w.alarm<.5;
-        V face=walking?r.forward*w.sense:r.right*(w.x>0?-1.:1.),right={-face.z,0,face.x};
-        V local[11];stance(beats[i].role,w.phase,w.alarm,walking,local);
-        for(int k=0;k<11;k++)w.body[k]=at+right*local[k].x+V{0,local[k].y,0}-face*local[k].z;
-        w.side=right;
+        bool walking=beats[i].range>0&&w.state==Walker::Stroll;
+        balance(w,beats[i].role,walking?r.forward*w.sense:r.right*(w.x>0?-1.:1.),walking);
     }
     // board: where the performer is. They only react to somebody riding toward them.
     void stroll(int i,bool coming,V board,V velocity){
@@ -59,11 +56,17 @@ struct Kerb:People {
         double ahead=dot(d,dir),lead=ahead/std::max(1.,pace);V wide=d-dir*ahead;
         bool danger=coming&&pace>2&&ahead>-.5&&lead<1.35&&wide.len()<1.5;
         w.noticed=danger?w.noticed+dt:std::max(0.,w.noticed-dt*.3);
-        if(w.noticed>reaction(beat.role)&&danger){
+        Route r(w.s);
+        if(w.noticed>reaction(beat.role)&&danger&&w.state==Walker::Stroll){
+            double away=dot(wide,r.right);
+            w.escape=r.right*std::copysign(1.,std::abs(away)<.12?w.x:away);
             w.state=Walker::Dodge;
-            // Away from the rider, which is usually toward the lawns.
-            Route r(w.s);double away=dot(wide,r.right);if(std::abs(away)<.12)away=w.x;
-            if(std::abs(away)<1.35)w.x=std::clamp(w.x+std::copysign(legs(beat.role)*dt,away),w.x>0?5.35:-9.6,w.x>0?9.6:-5.35);
+        }
+        if(w.state==Walker::Dodge){
+            V shift=evade(w,danger&&dot(wide,w.escape)<1.18?legs(beat.role):0.);
+            double x=w.x+dot(shift,r.right);
+            w.x=std::clamp(x,w.x>0?5.35:-9.6,w.x>0?9.6:-5.35);
+            if(x!=w.x)w.drift={};
         }
         bool alarmed=w.state==Walker::Dodge&&(danger||d.len()<9);
         w.alarm+=((alarmed?1.:0.)-w.alarm)*std::min(1.,dt*(alarmed?11:2.2));
@@ -78,8 +81,7 @@ struct Kerb:People {
     }
     void topple(int i,bool performer){
         auto &w=people[i];if(w.state==Walker::Down)return;
-        w.state=Walker::Down;w.struck=performer;w.still=0;
-        for(int k=0;k<11;k++)w.prev[k]=w.body[k]-w.v*dt;
+        People::release(w,performer);
     }
     static V corner(const Prop &o,int kind){
         // Footprint in the prop's own axes, upright or lying along its fall line.

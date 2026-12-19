@@ -1,4 +1,5 @@
 // The pavement of the 2007 street: wheelie bins, mailboxes, people, campers, chain link and the metal lid.
+static WalkerShade streetShade[Kerb::crowd];
 static SCNNode *kerbShade[Kerb::count];
 static SCNNode *kerbProps[Kerb::count],*kerbPosts[Kerb::count],*binLids[Kerb::count],*folk[Kerb::crowd],*folkGear[Kerb::crowd],*folkHair[Kerb::crowd],*folkSkirt[Kerb::crowd],*glints[14];
 static SCNMaterial *folkCloth[Kerb::crowd];
@@ -137,6 +138,7 @@ static void makeKerb(SCNNode *stage){
     for(int i=0;i<Kerb::crowd;i++){
         int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role]);
         auto m=folkCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=cloth[role];
+        streetShade[i].build(stage);
         auto n=folk[i]=node(stage,nil,{},0);folkHair[i]=folkGear[i]=folkSkirt[i]=nil;
         if(role==Kerb::Cane||role==Kerb::Cap){
             auto hair=folkHair[i]=node(n,nil,{},0);int tone=role==Kerb::Cap?0x2fb4c4:0xc9c6bf;
@@ -178,6 +180,7 @@ static void syncKerb(const Tow &t){
     for(int i=0;i<Kerb::crowd;i++){
         auto &w=t.kerb.people[i];auto n=folk[i];V hip=w.body[0];n.position=xyz(w.p);
         int role=Kerb::beats[i].role;bool down=w.state==Kerb::Walker::Down;
+        streetShade[i].sync(w,(hip-t.board).len(),[](V p){return Route::height(p);});
         // Far figures slide along in their last pose; only near ones pay for skinning.
         if((hip-t.board).len()<26||!n.geometry){
             shown.phase=Game::Fall;shown.released=false;shown.stature=1;shown.side=w.side;shown.time=t.time+i*.7;shown.fall=0;shown.impact=0;
@@ -192,7 +195,10 @@ static void syncKerb(const Tow &t){
             else{
                 V top=role==Kerb::Cane?w.body[6]:w.body[4]*.5+w.body[6]*.5;V ahead=unit({w.side.z,0,-w.side.x});
                 V foot=top+ahead*(role==Kerb::Cane?.12:.42);foot.y=w.p.y+(role==Kerb::Cane?.0:.08);
-                if(w.alarm>.4&&role==Kerb::Cane)foot=top+ahead*.7+V{0,.35,0};
+                if(role==Kerb::Cane){
+                    double lift=w.alarm*w.alarm*(3-2*w.alarm);
+                    foot=foot*(1-lift)+(top+ahead*.68-V{0,.47,0})*lift;
+                }
                 V d=unit(top-foot);double middle=role==Kerb::Cane?.43:.80;aim(gear,foot+d*middle-d*.1,foot+d*middle+d*.1);
             }
         }
