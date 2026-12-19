@@ -153,24 +153,23 @@ static void drawArena(){
         settlement(b.rider.worst,b.rider.impact,b.won()?@"last car standing":b.fell()?@"wrong floor":b.bailed?@"early exit":@"time's up",
              Booth::caption(ending(b)),
              @[@[@"rivals out",cash((3-b.rivals())*Bumper::rivalFee)],@[@"vent damage",cash(b.smashed()*Bumper::ventFee)],@[@"survivor",cash(b.won()?Bumper::survivorFee:0)]],
-             cash(b.score()),life.forcedRestart?(life.coma&&!life.rescueOk?@"resuscitation failed   /   recasting":@"hospital transfer   /   short on cash"):
-             life.coma?@"emergency admission":life.grounded()?(padUI?@"LB    hospital":@"TAB    hospital"):padUI?@"A   retry    Y   replay    B   events":@"SPACE   retry    P   replay    ESC   events");
+             cash(b.score()));
         resultPortrait(b.won()?0:1);return;
     }
     clockBug(90-b.time,@"roof riot");
-    objective(466,Finish,[NSString stringWithFormat:@"%d / 3 out",3-b.rivals()],!b.rivals());
-    objective(672,Chain,[NSString stringWithFormat:@"%d / 24 vents",b.smashed()],b.smashed()==24);
-    objective(880,Jump,b.cars[0].cooldown>0?@"charging":@"boost",b.cars[0].cooldown<=0);
-    objective(1105,Money,cash(b.score()));
-    meter(820,129,181,1-b.cars[0].cooldown/2.8);
-    if(b.phase==Bumper::Ready)type(@"Last car on the roof wins.",640,162,36,paper,.5);
-    if(b.phase==Bumper::Exit)type(b.won()?@"last car standing":b.fell()?@"going down":b.bailed?@"bail out":@"time's up",640,200,44,paper,.5);
-    if(b.phase==Bumper::Driving&&b.cars[0].teeter())type(@"back away from the edge!",640,200,40,paper,.5);
+    objective(tileX(0,3),Finish,[NSString stringWithFormat:@"%d/3 out",3-b.rivals()],!b.rivals(),true);
+    objective(tileX(1,3),Chain,[NSString stringWithFormat:@"%d/24 vents",b.smashed()],b.smashed()==24);
+    bool charged=b.cars[0].cooldown<=0;
+    objective(tileX(2,3),Jump,charged?@"boost":@"");
+    if(!charged)meter(tileX(2,3)-12,96,80,1-b.cars[0].cooldown/2.8);
+    earnings(b.score());
+    if(b.phase==Bumper::Ready)banner(@"last car on the roof wins");
+    if(b.phase==Bumper::Exit)banner(b.won()?@"last car standing":b.fell()?@"going down":b.bailed?@"bail out":@"time's up");
+    if(b.phase==Bumper::Driving&&b.cars[0].teeter())banner(@"back away from the edge!",nil,redInk);
     if(b.phase==Bumper::Driving&&b.time-b.last<.6)headshot(12,485,210,-5,std::max(0.,1.-(b.time-b.last)*1.7),b.time);
     if(!replay&&b.phase<=Bumper::Driving){
-        prompt(@"bail out",padUI?@"RB":@"E",475);prompt(@"boost",padUI?@"X":@"F",519);
-        prompt(@"reverse",padUI?@"LT":@"S",563);
-        prompt(@"steer",padUI?@"LS":@"A D",607);
-        prompt(b.phase==Bumper::Ready?@"start":@"accelerate",padUI?@"A":b.phase==Bumper::Ready?@"SPACE":@"W",651);
+        bool ready=b.phase==Bumper::Ready;
+        controls({{@"bail out",padUI?@"RB":@"E"},{@"boost",padUI?@"X":@"F",charged?paper:0x9a978f},{@"reverse",padUI?@"LT":@"S"},{@"steer",padUI?@"LS":@"A D"},
+                  {ready?@"start":@"accelerate",padUI?@"A":ready?@"SPACE":@"W"}});
     }
 }

@@ -182,6 +182,7 @@ static void panel(double x,double y,double w,double h,int c){
 #include "Receipt.h"
 #include "Booth.h"
 #include "FinalTake.h"
+#include "Sheet.h"
 #include "Show.h"
 #include "Street.h"
 #include "District.h"
@@ -193,7 +194,7 @@ static void panel(double x,double y,double w,double h,int c){
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
     if(life.unconscious()){FinalTake::draw();return;}
     if(town){drawTown();return;}
-    if(!menu){
+    if(!menu&&!Booth::paused){
         if(bumper)drawArena();
         else if(street)drawTow();
         else if(outdoors)drawHill();
@@ -215,7 +216,7 @@ static void panel(double x,double y,double w,double h,int c){
         [NSGraphicsContext restoreGraphicsState];
     }
     if(!menu&&outdoors&&!replay)Booth::drawSlate();
-    if(Booth::paused)Booth::drawPause();
+    if(Booth::paused)Sheet::drawPause(match.enabled&&!outdoors&&!street&&!bumper?int(Sheet::VersusEd):selection);
 }
 @end
 @interface Play:SCNView
@@ -234,7 +235,7 @@ static bool resultVisible(){
     [self action:e.keyCode];
 }
 -(void)selectEvent:(int)key{
-    Receipt::reset();Booth::clear();
+    Receipt::reset();Booth::clear();Sheet::close();
     int nextCover=key==22?4:key==23?3:key>=20?key-19:0;
     if(menu){
         motion.cross(false);
@@ -267,7 +268,7 @@ static bool resultVisible(){
     self.hud.needsDisplay=YES;
 }
 -(void)enterTown{
-    Receipt::reset();Booth::clear();
+    Receipt::reset();Booth::clear();Sheet::close();
     resumeDuel=!menu&&!bumper&&!street&&!outdoors&&match.enabled&&match.settled&&match.round<3;
     menu=false;town=true;replay=false;bumper=street=outdoors=false;
     confirmBuy=false;jobs=false;notice=nil;
@@ -287,6 +288,8 @@ static bool resultVisible(){
         return;
     }
     if(k==46||(Booth::paused&&k==15)){Booth::volume();return;}
+    if(Booth::paused&&(k==45||k==35)){Sheet::toggleMotion();return;}
+    if(menu&&(k==31||(Booth::paused&&(k==53||k==36)))){Booth::paused=!Booth::paused;Sheet::close();return;}
     if(!menu&&!town&&(k==36||(Booth::paused&&k==53))){
         Booth::paused=!Booth::paused;
         if(Booth::paused){[Booth::host stop];Booth::say(Booth::Pause);}
@@ -297,6 +300,7 @@ static bool resultVisible(){
         return;
     }
     if(Booth::paused)return;
+    if(menu&&(k==34||(k==53&&Sheet::open))){Sheet::toggle();return;}
     if(resultVisible()&&(k==34||(k==53&&Receipt::open))){
         Receipt::open=!Receipt::open;
         if(!motion.enabled)Receipt::advance(0);
@@ -366,7 +370,8 @@ static bool resultVisible(){
     if(k==49&&!replay){
         if(match.enabled&&match.settled){
             match.advance(game);tape.clear();rivalTape.clear();
-        }else if(game.phase==Game::Ready){game.phase=Game::Drive;Booth::say(Booth::Action);}
+        }else if(match.done(game))[self action:15];
+        else if(game.phase==Game::Ready){game.phase=Game::Drive;Booth::say(Booth::Action);}
         else game.eject(true);
     }
 }
@@ -393,17 +398,17 @@ static bool resultVisible(){
     else if(next.y>.6&&old.y<=.6&&menu){[self action:126];keys[126]=false;}
     else if(next.y<-.6&&old.y>=-.6&&menu){[self action:125];keys[125]=false;}
     if(next.brake&&!old.brake&&street&&!menu&&!town)[self action:8];
-    if(next.details&&!old.details&&resultVisible())[self action:34];
+    if(next.details&&!old.details&&(menu||town||resultVisible()))[self action:34];
     else if(next.districtButton&&!old.districtButton&&!(outdoors&&hill.sling&&hill.state==Canyon::Flying))[self action:48];
-    else if(next.menuButton&&!old.menuButton&&!menu&&!town&&!life.unconscious())[self action:36];
+    else if(next.menuButton&&!old.menuButton&&!town&&!life.unconscious())[self action:menu?31:36];
     else if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
     else if(next.a&&!old.a)[self action:49];
-    else if(next.xButton&&!old.xButton)[self action:menu?19:15];
+    else if(next.xButton&&!old.xButton)[self action:menu&&!Booth::paused?19:15];
     else if(next.yButton&&!old.yButton){
-        bool rolling=!menu&&!town&&!bumper&&!street&&!outdoors&&!replay&&game.phase==Game::Drive;
+        bool rolling=!Booth::paused&&!menu&&!town&&!bumper&&!street&&!outdoors&&!replay&&game.phase==Game::Drive;
         [self action:rolling?13:35];if(rolling)keys[13]=false;
     }
-    else if(next.release&&!old.release&&!menu&&(street||bumper))[self action:14];
+    else if(next.release&&!old.release&&!menu&&(street||bumper)){[self action:14];keys[14]=false;}
     if(!next.a&&old.a)[self releaseKey:49];
 }
 -(void)tick:(NSTimer*)timer{
@@ -414,6 +419,7 @@ static bool resultVisible(){
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     if(FaceCam::live())self.hud.needsDisplay=YES;
+    if(Sheet::advance(frameTime))self.hud.needsDisplay=YES;
     [self poll:profile];
     if(Booth::paused){acc=0;scrape(0);return;}
     if(!menu&&!town&&outdoors&&!replay&&Booth::slate<2.8){
@@ -563,6 +569,7 @@ static bool resultVisible(){
 @end
 #include "LightingCheck.h"
 #include "BoothCheck.h"
+#include "ScreenCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -581,6 +588,7 @@ int main(int argc,char**argv){@autoreleasepool{
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
+    if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
     if(argc>1&&!strcmp(argv[1],"--present"))return checkLaunch(app,window,view);
     if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"));
     if(argc>1&&strcmp(argv[1],"--arena")==0){
@@ -1316,7 +1324,7 @@ int main(int argc,char**argv){@autoreleasepool{
     loadLife([NSUserDefaults.standardUserDefaults dictionaryForKey:@"district.v1"]);
     if(life.unconscious())blackout=0;
     [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:view];[app activateIgnoringOtherApps:YES];
-    motion.enabled=!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    calm=[NSUserDefaults.standardUserDefaults boolForKey:@"motion.reduced"];Sheet::settleMotion();
     [NSTimer scheduledTimerWithTimeInterval:1./60 target:view selector:@selector(tick:) userInfo:nil repeats:YES];
     [app run];(void)delegate;return 0;
 }}

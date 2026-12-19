@@ -54,16 +54,16 @@ static void draw(){
     type(result,78,81,22,ink);
     type(lost?@"RECAST.":villa?@"VILLA SOLD.":car?@"CAR SOLD.":@"STILL HERE.",75,169,112,paper,0,@"Impact");
     rotatePrint(78,321,-2);
-    NSString *tag=lost?talent(after.cast):[NSString stringWithFormat:@"−$%d",life.cost()];
+    NSString *tag=lost?talent(after.cast):[@"−" stringByAppendingString:cash(life.cost())];
     cut(-4,-3,textWidth(tag,38)+38,57,ink);
     type(tag,12,0,38,blackInk,0,@"HelveticaNeue-Bold",false);
     [NSGraphicsContext restoreGraphicsState];
     if(t>=r+.62||!motion.enabled)type(Booth::text(lost?Booth::Recast:Booth::Saved),78,415,36);
-    type([NSString stringWithFormat:@"%@   /   $%lld cash   /   hospital $%d",talent(),life.cash,life.cost()],80,533,23);
+    type([NSString stringWithFormat:@"%@   /   %@ cash   /   hospital %@",talent(),cash(life.cash),cash(life.cost())],80,533,23);
     NSString *status=lost?@"Cash, car and property reset. Records and 15% of fans stay.":
-        [NSString stringWithFormat:@"%@   /   $%lld left",car&&villa?@"Car and villa sold at 70%":villa?@"Villa sold at 70%":car?@"Car sold at 70%":@"Paid in cash",after.cash];
+        [NSString stringWithFormat:@"%@   /   %@ left",car&&villa?@"Car and villa sold at 70%":villa?@"Villa sold at 70%":car?@"Car sold at 70%":@"Paid in cash",cash(after.cash)];
     type(status,80,570,23,paper,0,@"HelveticaNeue-Bold",true,1100);
     if(lost)type(profile(after.cast),80,620,20,ink);
-    prompt(lost?@"next hire":@"wake up",padUI?@"A":@"SPACE",628,1190);
+    footer({{lost?@"next hire":@"wake up",padUI?@"A":@"SPACE"}});
 }
 }

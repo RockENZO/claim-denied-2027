@@ -424,7 +424,7 @@ static NSArray *receipt(const Tow &t){
     NSMutableArray *rows=[NSMutableArray arrayWithObject:@[@"mileage",cash(t.mileage())]];
     [rows addObject:@[[NSString stringWithFormat:@"jumps   × %d     close calls   × %d",t.cleared,t.nearMiss],cash(t.cleared*Tow::jumpFee+t.nearMiss*Tow::closeFee)]];
     [rows addObject:@[[NSString stringWithFormat:@"bins × %d   mail × %d   slid %d yd%@",t.kerb.bins(),t.kerb.mail(),t.yards(),t.strikes?@"   car":@""],cash(t.extras())]];
-    if(t.claims())[rows addObject:@[[NSString stringWithFormat:@"third-party claims   × %d",t.kerb.bystanders()],[NSString stringWithFormat:@"-$%d",t.claims()]]];
+    if(t.claims())[rows addObject:@[[NSString stringWithFormat:@"third-party claims   × %d",t.kerb.bystanders()],cash(-t.claims())]];
     [rows addObject:@[@"finish bonus",cash(t.won()?Tow::finishFee:0)]];
     return rows;
 }
@@ -438,34 +438,30 @@ static void drawTow(){
         settlement(t.man.worst,t.man.impact,t.won()?@"clocked in":t.released?@"early checkout":@"sick leave",
             Booth::caption(ending(t)),
             receipt(t),
-            cash(t.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
-        if(Receipt::progress==0)type([NSString stringWithFormat:@"best    $%d",streetBest],1144,156,23,paper,1);
+            cash(t.score()));
+        if(Receipt::progress==0)type([NSString stringWithFormat:@"best    %@",cash(streetBest)],1144,156,23,paper,1);
         resultPortrait(t.won()?0:1);return;
     }
     clockBug(std::max(0.,Tow::clockLimit-t.time),@"rush hour");
     NSArray *counts=@[@"",[NSString stringWithFormat:@"%d yd",t.yards()],[NSString stringWithFormat:@"%d/1",std::min(1,t.strikes)],
         [NSString stringWithFormat:@"%d/%d",t.kerb.bins(),Tow::binGoal],[NSString stringWithFormat:@"%d/%d",t.kerb.mail(),Tow::mailGoal]];
-    for(int k=0;k<5;k++)streetIcon(k,372+k*132,t.goal(k),counts[k]);
-    type([NSString stringWithFormat:@"%d/%d jumps    %d close calls",t.cleared,hurdleCount,t.nearMiss],42,107,19);
-    objective(1105,Money,cash(t.score()));
+    for(int k=0;k<5;k++)streetIcon(k,tileX(k,5),t.goal(k),counts[k]);
+    earnings(t.score(),[NSString stringWithFormat:@"%d/%d jumps   %d close calls",t.cleared,hurdleCount,t.nearMiss]);
     panel(1206,193,9,317,blackInk);panel(1208,193,5,315,paper);checkers(1193,165);
     double marker=502-304*t.distance()/Tow::finish;
     disc(1210,marker,14,blackInk);disc(1210,marker,10,redInk);
     if(!helmet||replay)headshot(-15,494,243,t.fall>0?-11:std::clamp(t.sideways()*2.,-7.,7.),t.fall>0?1.:std::min(.83,t.tension/35.+t.compression),t.time,t.startInjury+Career::damage(t.damage,0,life.performer().damageScale()));
-    if(t.phase==Tow::Spill){type(t.released?@"rope released":@"wipeout",640,540,38,paper,.5);return;}
-    if(!replay)prompt(helmet?@"chase cam":@"ride cam",padUI?@"LT":@"C",515);
-    for(double start:Route::ramps)if(t.station>start-16&&t.station<start-1)type(@"ramp on right",640,156,27,paper,.5);
-    if(t.phase==Tow::Ready)type(@"jump at the gold lines",640,161,28,paper,.5);
-    for(auto &leg:Route::plan.leg)if(leg.turn&&t.station>leg.to-13&&t.station<leg.to+Route::arc){
-        cut(496,146,288,48,blackInk);
-        type(leg.turn>0?@"RIGHT   →":@"←   LEFT",640,150,31,0xffdc48,.5);
-    }
-    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&std::abs(t.lateral())<2.9&&(Route::rampBefore(d)<0||(t.station>d-11&&Route::ramp(t.board)==0&&t.board.y<.9))){
-        cut(535,161,210,56,redInk);
-        type(d-t.distance()<8.6?@"JUMP!":@"get ready",640,166,34,paper,.5);break;
-    }
+    if(t.phase==Tow::Spill){banner(t.released?@"rope released":@"wipeout");return;}
+    // The nearest thing that can hurt wins the one message slot.
+    double jump=0;int turn=0;bool up=false;
+    for(double d:hurdles)if(d>t.distance()&&d-t.distance()<16&&std::abs(t.lateral())<2.9&&(Route::rampBefore(d)<0||(t.station>d-11&&Route::ramp(t.board)==0&&t.board.y<.9))){jump=d-t.distance();break;}
+    for(auto &leg:Route::plan.leg)if(leg.turn&&t.station>leg.to-13&&t.station<leg.to+Route::arc)turn=leg.turn;
+    for(double start:Route::ramps)up|=t.station>start-16&&t.station<start-1;
+    if(jump)banner(jump<8.6?@"JUMP!":@"get ready",nil,redInk);
+    else if(turn)banner(turn>0?@"RIGHT   →":@"←   LEFT",nil,blackInk,0xffdc48);
+    else if(up)banner(@"ramp on the right");
+    else if(t.phase==Tow::Ready)banner(@"hold on for 940 m",@"jump at the gold lines");
     type(@"rope tension",226,617,20);meter(226,652,178,t.tension/26);
-    prompt(@"steer",padUI?@"LS":@"A D",559);
-    prompt(@"bail out",padUI?@"RB":@"E",601);
-    prompt(t.phase==Tow::Ready?@"start":@"jump",padUI?@"A":@"SPACE",643);
+    if(!replay)controls({{helmet?@"chase cam":@"ride cam",padUI?@"LT":@"C"},{@"steer",padUI?@"LS":@"A D"},{@"bail out",padUI?@"RB":@"E"},
+                         {t.phase==Tow::Ready?@"start":@"jump",padUI?@"A":@"SPACE"}});
 }

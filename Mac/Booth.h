@@ -60,11 +60,4 @@ static void drawSlate(){
     type(@[@"3",@"2",@"1",@"action!"][i],0,-size*.65,size,0xfff9ed,.5,@"Impact");
     [NSGraphicsContext restoreGraphicsState];
 }
-static void drawPause(){
-    overlay(0,0,1280,720,0x08090a,.76);
-    type(@"CUT.",82,186,132,paper,0,@"Impact");
-    type(text(Pause),85,350,40);
-    type(padUI?@"MENU   resume":@"RETURN   resume",85,612,24);
-    type([NSString stringWithFormat:@"%@   commentary   %@",padUI?@"X":@"M",@[@"off",@"low",@"full"][level]],1178,612,24,0xffce42,1);
-}
 }

@@ -1,9 +1,8 @@
-static NSString *cash(int n){return [NSString stringWithFormat:@"$%d",n];}
 
 static void showMenu(){
     static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour"),surface(@"Riot")];
     NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot"];
-    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Thirty mailboxes.",@"Four cars. One roof. No guardrails."];
+    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Mind the mail.",@"Four cars. One roof. No guardrails."];
     panel(0,0,1280,720,blackInk);
     auto photo=[](NSImage *im,NSRect dst,double opacity=1){
         NSSize sz=im.size;
@@ -30,7 +29,6 @@ static void showMenu(){
     cut(17,90,321,36,redInk);
     type(@"STUNT SHOW   /   VOL. 01",36,94,21,paper,0,@"HelveticaNeue-Bold",false);
     [NSGraphicsContext restoreGraphicsState];
-    disc(1034,62,9,redInk);type([NSString stringWithFormat:@"REC    CAM  0%d",selection+1],1055,45,26,paper,0,@"Menlo-Bold");
     // Keep a single outgoing label even when three covers are blending.
     int previous=(selection+1)%MenuMotion::count;
     for(int i=0;i<MenuMotion::count;i++)if(i!=selection&&motion.from[i]>motion.from[previous])previous=i;
@@ -68,37 +66,42 @@ static void showMenu(){
         type(names[i],12,68+34*lift,22,paper,0,@"HelveticaNeue-Bold",true,209);
         [NSGraphicsContext restoreGraphicsState];
     }
-    type(padUI?@"D-PAD    select":@"←  →    select",46,667,22);
-    cut(750,95,485,89,blackInk);
-    type(wallet(),1213,106,24,paper,1,@"HelveticaNeue-Bold",false,425);
-    type([NSString stringWithFormat:@"hospital   $%d    /    take %d",life.cost(),life.takes],1213,144,20,paper,1);
-    prompt(@"district",padUI?@"LB":@"TAB",663,545);
-    prompt(@"rooftop duel",padUI?@"X":@"2",663,967);
-    prompt(@"start event",padUI?@"A":@"SPACE",663);
+    // Who is on the payroll, what they hold, and whether they can still work. Steps aside for the call sheet.
+    auto strip=NSGraphicsContext.currentContext;[strip saveGraphicsState];
+    CGContextSetAlpha(strip.CGContext,1-MenuMotion::ease(Sheet::progress*2));CGContextBeginTransparencyLayer(strip.CGContext,nullptr);
+    type([NSString stringWithFormat:@"REC  CAM 0%d",selection+1],1238,45,24,paper,1,@"Menlo-Bold");
+    disc(1238-12*14.45-20,61,8,redInk);
+    cut(850,86,396,98,blackInk);
+    type(cash(life.cash),1222,92,42,paper,1,@"HelveticaNeue-Bold",false,210);
+    type(talent(),874,104,23,paper,0,@"HelveticaNeue-Bold",false,150);
+    type(life.grounded()?[NSString stringWithFormat:@"unfit for work   /   care %@",cash(life.cost())]:
+         life.injury?[NSString stringWithFormat:@"injury %d%%   /   care %@",life.injury,cash(life.cost())]:@"in one piece, so far",
+         1222,147,20,life.grounded()?0xff725b:life.injury?0xffce42:paper,1,@"HelveticaNeue-Bold",false,346);
+    CGContextEndTransparencyLayer(strip.CGContext);[strip restoreGraphicsState];
+    Sheet::draw(selection,Sheet::progress);
+    std::vector<Hint> keys={{@"select",padUI?@"LS":@"← →"},{Sheet::open?@"close":@"call sheet",padUI?@"RT":@"I"},{@"settings",padUI?@"MENU":@"O"},
+        {life.ready()?[@"district +" stringByAppendingString:cash(life.ready())]:@"district",padUI?@"LB":@"TAB",life.ready()?0xffce42:paper}};
+    if(life.grounded())keys.push_back({@"see a doctor",padUI?@"A":@"SPACE",0xff725b});
+    else{
+        if(selection==0)keys.push_back({@"race ed",padUI?@"X":@"2"});
+        keys.push_back({@"start",padUI?@"A":@"SPACE"});
+    }
+    footer(keys);
 }
 // The level's standing objectives, drawn small enough to sit in one row. The first five are the original's.
 static void goalIcon(int goal,double x,bool done,NSString *count){
-    double y=32,w=56;
-    overlay(x-2,y-2,w+6,w+6,blackInk,.6);panel(x,y,w,w,done?lime:paper);panel(x+2,y+2,w-4,w-4,0x2b2e33);
-    [NSGraphicsContext saveGraphicsState];
-    auto shift=[NSAffineTransform transform];[shift translateXBy:x yBy:y];[shift concat];
-    auto line=[](std::initializer_list<NSPoint> pts,int col,double width,bool fill=false){
-        auto p=[NSBezierPath bezierPath];bool first=true;for(auto q:pts){if(first)[p moveToPoint:q];else [p lineToPoint:q];first=false;}
-        if(fill){[rgb(col) setFill];[p fill];}else{[rgb(col) setStroke];p.lineWidth=width;[p stroke];}};
+    tile(x,done,done?@"":count,86,[&]{
     switch(goal){
-        case Yard::Glasshouse:line({{8,46},{8,24},{28,12},{48,24},{48,46}},0x5f8d88,0,true);for(double u:{8.,18.,28.,38.,48.})line({{u,46},{u,24.-(u==28?12:u==18||u==38?6:0)}},0xe8f5f2,2);line({{8,24},{28,12},{48,24},{8,24}},0xe8f5f2,2);line({{6,47},{50,47}},0xcabba0,5);break;
-        case Yard::Parked:line({{7,42},{7,31},{20,27},{36,27},{50,33},{50,42}},0xeeeeea,0,true);line({{20,27},{9,10}},0xeeeeea,5);line({{24,27},{28,19},{40,19},{45,30}},0xa9b4ba,3);disc(16,43,6,0x111214);disc(41,43,6,0x111214);panel(46,34,4,4,redInk);break;
-        case Yard::Smash:line({{10,20},{28,12},{46,20},{28,28}},0xd9d9d6,0,true);line({{10,20},{28,28},{28,48},{10,39}},0x8b8e90,0,true);line({{46,20},{28,28},{28,48},{46,39}},0x63676a,0,true);line({{16,30},{24,36},{19,40}},0x1d1f22,2.5);line({{34,44},{38,33},{42,36}},0x1d1f22,2.5);break;
-        case Yard::Slide:line({{8,12},{24,28}},0x365d9c,9);line({{22,26},{36,36}},0xb8b2a6,11);disc(42,40,6,0xd9a47c);line({{34,32},{46,22}},0xd9a47c,5);line({{6,50},{50,50}},0x6b8f4d,4);break;
-        case Yard::Pool:line({{4,38},{20,18},{52,18},{52,50},{12,50}},0x3f93ad,0,true);line({{4,38},{20,18},{52,18}},0xf1f1ec,5);disc(37,30,7,0xe03a2d);line({{32,36},{42,25}},0x2b58b5,4);break;
-        case Yard::Bay:line({{7,47},{7,16},{49,16},{49,47}},0xd8c9a8,0,true);panel(13,23,30,24,0x17191b);for(int i=0;i<3;i++)panel(13,23+4*i,30,2,0xb9bfc2);line({{19,40},{37,40}},0xd6a51b,4);panel(7,10,42,6,redInk);break;
-        case Yard::Traffic:panel(5,25,28,14,0xd9b880);panel(34,16,16,23,0x6fa7ad);panel(42,20,7,8,0x20303a);disc(14,42,6,0x0f1012);disc(41,42,6,0x0f1012);line({{4,50},{52,50}},0xf3e9c9,2);break;
-        case Yard::Forward:line({{6,44},{50,44}},0x2c6fe0,5);line({{10,46},{10,52}},0xb7bcc0,3);line({{46,46},{46,52}},0xb7bcc0,3);line({{14,16},{25,38},{44,12}},lime,4);line({{36,11},{45,11},{45,21}},lime,4);break;
+        case Yard::Glasshouse:stroke({{8,46},{8,24},{28,12},{48,24},{48,46}},0x5f8d88,0,true);for(double u:{8.,18.,28.,38.,48.})stroke({{u,46},{u,24.-(u==28?12:u==18||u==38?6:0)}},0xe8f5f2,2);stroke({{8,24},{28,12},{48,24},{8,24}},0xe8f5f2,2);stroke({{6,47},{50,47}},0xcabba0,5);break;
+        case Yard::Parked:stroke({{7,42},{7,31},{20,27},{36,27},{50,33},{50,42}},0xeeeeea,0,true);stroke({{20,27},{9,10}},0xeeeeea,5);stroke({{24,27},{28,19},{40,19},{45,30}},0xa9b4ba,3);disc(16,43,6,0x111214);disc(41,43,6,0x111214);panel(46,34,4,4,redInk);break;
+        case Yard::Smash:stroke({{10,20},{28,12},{46,20},{28,28}},0xd9d9d6,0,true);stroke({{10,20},{28,28},{28,48},{10,39}},0x8b8e90,0,true);stroke({{46,20},{28,28},{28,48},{46,39}},0x63676a,0,true);stroke({{16,30},{24,36},{19,40}},0x1d1f22,2.5);stroke({{34,44},{38,33},{42,36}},0x1d1f22,2.5);break;
+        case Yard::Slide:stroke({{8,12},{24,28}},0x365d9c,9);stroke({{22,26},{36,36}},0xb8b2a6,11);disc(42,40,6,0xd9a47c);stroke({{34,32},{46,22}},0xd9a47c,5);stroke({{6,50},{50,50}},0x6b8f4d,4);break;
+        case Yard::Pool:stroke({{4,38},{20,18},{52,18},{52,50},{12,50}},0x3f93ad,0,true);stroke({{4,38},{20,18},{52,18}},0xf1f1ec,5);disc(37,30,7,0xe03a2d);stroke({{32,36},{42,25}},0x2b58b5,4);break;
+        case Yard::Bay:stroke({{7,47},{7,16},{49,16},{49,47}},0xd8c9a8,0,true);panel(13,23,30,24,0x17191b);for(int i=0;i<3;i++)panel(13,23+4*i,30,2,0xb9bfc2);stroke({{19,40},{37,40}},0xd6a51b,4);panel(7,10,42,6,redInk);break;
+        case Yard::Traffic:panel(5,25,28,14,0xd9b880);panel(34,16,16,23,0x6fa7ad);panel(42,20,7,8,0x20303a);disc(14,42,6,0x0f1012);disc(41,42,6,0x0f1012);stroke({{4,50},{52,50}},0xf3e9c9,2);break;
+        case Yard::Forward:stroke({{6,44},{50,44}},0x2c6fe0,5);stroke({{10,46},{10,52}},0xb7bcc0,3);stroke({{46,46},{46,52}},0xb7bcc0,3);stroke({{14,16},{25,38},{44,12}},lime,4);stroke({{36,11},{45,11},{45,21}},lime,4);break;
     }
-    [NSGraphicsContext restoreGraphicsState];
-    if(done){overlay(x+2,y+2,w-4,w-4,blackInk,.35);
-        [rgb(white) setStroke];auto tick=[NSBezierPath bezierPath];[tick moveToPoint:NSMakePoint(x+13,y+29)];[tick lineToPoint:NSMakePoint(x+25,y+42)];[tick lineToPoint:NSMakePoint(x+47,y+11)];tick.lineWidth=7;[tick stroke];}
-    if(count.length&&!done)type(count,x+w*.5,93,19,paper,.5,@"HelveticaNeue-Bold",true,86);
+    });
 }
 static NSString *goalName(int goal){
     static NSArray *names=@[@"through the greenhouse",@"dented the project car",@"smashed 2 objects",@"lawn mowed by face",@"wet signature",@"walk-in service",@"right of way",@"forwarded mail"];
@@ -134,12 +137,12 @@ static void drawHill(){
         settlement(h.peakPart,h.peak,h.win()?@"claim approved":@"claim denied",Booth::caption(ending(h)),
             @[@[@"base injury cost",cash(h.base)],@[@"abrasion bonus",cash(int(h.abrasion*Canyon::abrasionFee))],@[@"combo bonus",cash(h.bonus)],
               @[h.sling?@"delivery bonus":@"finish bonus",cash(h.style)],
-              h.claims()?@[[NSString stringWithFormat:@"property $%d   third parties × %d",h.extra(),h.yard.bystanders()],[NSString stringWithFormat:@"%@$%d",h.extra()<h.claims()?@"-":@"",std::abs(h.extra()-h.claims())]]
+              h.claims()?@[[NSString stringWithFormat:@"property %@   third parties × %d",cash(h.extra()),h.yard.bystanders()],cash(h.extra()-h.claims())]
                         :@[h.sling?@"property damage":@"gold gates",cash(h.extra())]],
-            cash(h.score()),padUI?@"A   retry     Y   replay     B   events":@"SPACE   retry     P   replay     ESC   events");
+            cash(h.score()));
         if(Receipt::progress>=.45)return;
         rotatePrint(700+600*MenuMotion::ease(Receipt::progress/.45),-48,0);
-        type([NSString stringWithFormat:@"best    $%d",hillHigh],265,185,23,paper,.5);
+        type([NSString stringWithFormat:@"best    %@",cash(hillHigh)],265,185,23,paper,.5);
         if(h.peakPart>=0){
             type([NSString stringWithFormat:@"%@    %.1f m/s",partName(h.peakPart),h.peak],265,480,23,white,.5);
         }
@@ -151,33 +154,33 @@ static void drawHill(){
     clockBug(h.sling?Canyon::shift-h.clock:30-h.time,h.sling?@"air mail":@"downhill deductible");
     if(h.sling){
         for(int i=0;i<Yard::GoalCount;i++)
-            goalIcon(i,338+92*i+(i>4?26:0),h.goals>>i&1,i==Yard::Smash?[NSString stringWithFormat:@"%d/2",std::min(2,h.yard.smashed)]:i==Yard::Slide?[NSString stringWithFormat:@"%.0f/%.0f yd",std::min(h.farthest,Canyon::slideGoal),Canyon::slideGoal]:@"");
-        type(cash(h.score()),1238,32,40,lime,1,@"HelveticaNeue-Bold");
-        type([NSString stringWithFormat:@"launch %d / %d",std::min(Canyon::launches,h.flown+(h.state<Canyon::Flying)),Canyon::launches],1238,82,20,paper,1);
+            goalIcon(i,tileX(i,Yard::GoalCount,90)+(i>4?13:-13),h.goals>>i&1,i==Yard::Smash?[NSString stringWithFormat:@"%d/2",std::min(2,h.yard.smashed)]:i==Yard::Slide?[NSString stringWithFormat:@"%.0f/%.0f yd",std::min(h.farthest,Canyon::slideGoal),Canyon::slideGoal]:@"");
+        earnings(h.score(),[NSString stringWithFormat:@"launch %d/%d",std::min(Canyon::launches,h.flown+(h.state<Canyon::Flying)),Canyon::launches]);
+        type([NSString stringWithFormat:@"%d/%d addresses",h.addresses(),Canyon::quota],1238,107,19,h.win()?lime:paper,1);
     }else{
-    objective(475,Finish,[NSString stringWithFormat:@"%.0f / 124 m",h.distance],h.win());
-    objective(672,FirstAid,[NSString stringWithFormat:@"%d hits",h.hits]);
-    objective(868,Chain,[NSString stringWithFormat:@"best %d×",h.best]);
-    objective(1105,Money,cash(h.score()));
+        objective(tileX(0,4),Finish,[NSString stringWithFormat:@"%.0f/124 m",h.distance],h.win(),true);
+        objective(tileX(1,4),Ring,[NSString stringWithFormat:@"%d/3 gates",h.gates],h.gates==3);
+        objective(tileX(2,4),FirstAid,[NSString stringWithFormat:@"%d hits",h.hits]);
+        objective(tileX(3,4),Chain,[NSString stringWithFormat:@"best %d×",h.best]);
+        earnings(h.score());
     }
-    if(h.state==Canyon::Flying){
-        type(h.sling?[NSString stringWithFormat:@"%d / %d addresses",h.addresses(),Canyon::quota]:[NSString stringWithFormat:@"%d / 3 gold gates",h.gates],42,113,21);
-        if(h.time-h.extraAt<1.1)
-            type([NSString stringWithFormat:@"%@   +$%d",h.sling?goalName(std::max(0,h.lastGoal)):@"gold gate",h.lastExtra],640,162,29,0xffde72,.5);
-    }
+    if(h.state==Canyon::Flying&&h.time-h.extraAt<1.1)
+        banner([NSString stringWithFormat:@"%@   +%@",h.sling?goalName(std::max(0,h.lastGoal)):@"gold gate",cash(h.lastExtra)],nil,blackInk,0xffde72);
     if(h.sling&&h.state!=Canyon::Flying){
         headshot(-9,496,235,h.power*6,h.power,h.time);
-        type([NSString stringWithFormat:@"reach any 3 addresses    /    %.0f°",h.angle],637,493,26,paper,.5);
+        if(h.state==Canyon::Ready&&!h.flown)banner(@"reach any three addresses");
         meter(358,537,558,h.power,true);
-        prompt(@"aim",padUI?@"LS":@"↑ ↓",600);
-        prompt(h.state==Canyon::Charging?@"release to fly":@"hold for power",padUI?@"A":@"SPACE",644);
+        type([NSString stringWithFormat:@"%.0f°",h.angle],932,530,28);
+        controls({{@"in-flight direction",padUI?@"LS":@"A D"},{@"launch low / high",padUI?@"LS":@"↑ ↓"},
+                  {h.state==Canyon::Charging?@"release to launch":@"hold for power",padUI?@"A":@"SPACE",h.state==Canyon::Charging?0xffde72:paper}});
     }else if(h.state==Canyon::Ready){
-        type(@"finish in 30s   /   gold gates pay $300 each",640,520,31,paper,.5);
-        prompt(@"tilt",padUI?@"LS":@"A D",600);
-        prompt(@"jump",padUI?@"A":@"SPACE",644);
+        banner(@"reach the bottom in 30 seconds",@"gold gates pay $300 each");
+        controls({{@"tilt",padUI?@"LS":@"A D"},{@"jump",padUI?@"A":@"SPACE"}});
     }else{
         if(h.sling&&h.touchdown>=0){
-            type(padUI?@"RB  fast     LB  slow":@"E  fast     Q  slow",47,571,20);drawNotes(h);
+            // Same corner as the original, key first.
+            double w=keycap(padUI?@"RB":@"E",47,531,0);type(@"fast",57+w,533,21);
+            w=keycap(padUI?@"LB":@"Q",47,567,0);type(@"slow",57+w,569,21);drawNotes(h);
         }
         type(@"abrasion bonus",47,607,24);
         meter(47,647,269,h.abrasion/75.);
@@ -197,10 +200,8 @@ static void drawHill(){
             if(h.previousPart>=0)
                 type([NSString stringWithFormat:@"also hit   /   %@",partName(h.previousPart)],1006,516,21,white,1);
             int bonus=std::min(h.streak-1,20)*95;
-            if(bonus>0)type([NSString stringWithFormat:@"+$%d combo",bonus],1019,480,24,0xffdd94,1);
-        }else if(h.sling&&h.touchdown<0)prompt(@"in-flight direction",padUI?@"LS":@"A D",640);
-        else if(h.sling)type(@"",0,0,1);
-        else prompt(@"tilt",padUI?@"LS":@"A D",640);
+            if(bonus>0)type([NSString stringWithFormat:@"+%@ combo",cash(bonus)],1019,480,24,0xffdd94,1);
+        }else if(!h.sling||h.touchdown<0)controls({{h.sling?@"in-flight direction":@"tilt",padUI?@"LS":@"A D"}});
     }
 }
 static Booth::Script::Moment ending(const Game &g,const Roof::Duel &m){
@@ -219,7 +220,7 @@ static void drawRoof(const Game &g){
                 @[@[[NSString stringWithFormat:@"%@   /   %d boxes",talent(),g.hits],cash(Duel::points(g))],
                   @[[NSString stringWithFormat:@"ed   /   %d boxes",match.rival.hits],cash(Duel::points(match.rival))]],
                 [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
-                padUI?@"A   continue     Y   replay     B   events":@"SPACE   continue     P   replay     ESC   events");
+                match.round==3?@"rematch":@"next round");
         }else{
             settlement(g.worst,g.impact,g.won()?@"claim approved":g.stopped?@"no claim filed":@"claim denied",
                 Booth::caption(ending(g,match)),
@@ -228,18 +229,17 @@ static void drawRoof(const Game &g){
                 @[@[[NSString stringWithFormat:@"boxes    × %d",g.hits],cash(Game::boxFee*g.hits)],
                   @[[NSString stringWithFormat:@"impact    %.1f m/s",g.impact],cash(int(g.impact*Game::impactFee))],
                   @[g.mounted?@"bail out bonus + ride":@"bail out bonus",cash((g.manual&&g.hits?Game::bailFee:0)+g.ridePay())]],
-                cash(g.score()),padUI?@"X   retry     Y   replay     B   events":@"R   retry     P   replay     ESC   events");
+                cash(g.score()));
         }
-        if(!match.enabled&&Receipt::progress==0)type([NSString stringWithFormat:@"best    $%d",best],1144,156,23,paper,1);
+        if(!match.enabled&&Receipt::progress==0)type([NSString stringWithFormat:@"best    %@",cash(best)],1144,156,23,paper,1);
         resultPortrait(std::clamp(g.impact*.10,0.,1.));return;
     }
-    clockBug(g.time,@"rooftop checkout");
+    clockBug(g.time,match.enabled?@"rooftop duel":@"rooftop checkout");
     type(replay?@"½×":[NSString stringWithFormat:@"round %d",match.round],640,29,37,paper,.5);
     for(int i=0;i<5;i++){
         panel(556+i*35,87,28,24,paper);panel(558+i*35,89,24,20,g.hits>i?redInk:blackInk);
     }
-    type(match.enabled?[NSString stringWithFormat:@"%@  %d – %d  ed",talent(),match.playerWins,match.rivalWins]:talent(),1234,32,30,paper,1);
-    type(cash(g.score()),1234,74,25,paper,1);
+    earnings(g.score(),match.enabled?[NSString stringWithFormat:@"%@  %d – %d  ed",talent(),match.playerWins,match.rivalWins]:talent());
     if(!replay&&g.phase==Game::Drive&&g.time<.56){
         double scale=std::clamp(1.-g.time*6,0.,1.);
         rotatePrint(640,198,-4);
@@ -248,23 +248,22 @@ static void drawRoof(const Game &g){
     }
     if(match.enabled){
         const auto &other=opponent();
-        type([NSString stringWithFormat:@"ed    %d / 5",other.hits],1234,115,21,paper,1);
+        type([NSString stringWithFormat:@"ed    %d/5 boxes",other.hits],1238,111,19,paper,1);
     }
     if(g.phase==Game::Ready){
-        type(@"jump off and smash five boxes",640,525,32,paper,.5);
-        type(@"or hop on and park at the striped barrier",640,566,23,paper,.5);
-        prompt(@"events",padUI?@"B":@"ESC",600);
-        prompt(@"push",padUI?@"A":@"SPACE",644);
+        if(match.enabled)banner([NSString stringWithFormat:@"outscore ed   /   round %d of 3",match.round],@"five boxes or a clean park to score");
+        else banner(@"bail out and flatten five boxes",@"or hop on and park at the striped barrier");
+        controls({{@"events",padUI?@"B":@"ESC"},{@"push",padUI?@"A":@"SPACE"}});
     }else if(g.phase==Game::Drive){
-        prompt(@"steer",padUI?@"LS":@"A D",559);
-        if(g.canMount())prompt(@"hop on",padUI?@"Y":@"W",517);
-        if(g.mounted)type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1234,478,27,g.barGap()<7?0xffcc64:paper,1);
-        prompt(g.mounted?@"drag foot":@"brake",padUI?@"LT":@"S",601);
+        if(g.mounted)type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1238,468,27,g.barGap()<7?0xffcc64:paper,1);
+        std::vector<Hint> keys;
+        if(g.canMount())keys.push_back({@"hop on",padUI?@"Y":@"W"});
+        keys.insert(keys.end(),{{@"steer",padUI?@"LS":@"A D"},{g.mounted?@"drag foot":@"brake",padUI?@"LT":@"S"},{@"bail out",padUI?@"A":@"SPACE"}});
         if(g.cart.z< -21.5)cut(987,637,263,47,redInk);
-        prompt(@"bail out",padUI?@"A":@"SPACE",643);
-    }else if(g.phase==Game::Result)type(@"waiting for ed",1234,620,26,paper,1);
+        controls(keys);
+    }else if(g.phase==Game::Result)type(@"waiting for ed",1238,620,26,paper,1);
     else{
-        type([NSString stringWithFormat:@"%d×",g.hits],1234,565,46,paper,1);
-        type(g.worst==2?@"head impact":g.worst>=7?@"leg impact":@"body impact",1234,627,25,paper,1);
+        type([NSString stringWithFormat:@"%d×",g.hits],1238,565,46,paper,1);
+        type(g.worst==2?@"head impact":g.worst>=7?@"leg impact":@"body impact",1238,627,25,paper,1);
     }
 }

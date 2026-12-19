@@ -133,62 +133,81 @@ static void syncTown(){
 }
 static void jobBoard(){
     static NSArray *shows=@[@"Rooftop checkout",@"Rooftop duel",@"Downhill deductible",@"Air mail",@"Rush hour"];
-    static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Finish through at least 1 gold gate",
-                            @"Reach 3 addresses, one by trampoline",@"Finish with 10 of 13 jumps"];
     overlay(0,0,1280,720,blackInk,.78);
     cut(83,68,602,90,paper);type(@"SPONSOR BOARD",114,72,68,blackInk,0,@"Impact",false);
-    type(wallet(),1175,105,24,paper,1);
+    type(talent(),1159,78,22,paper,1);type(cash(life.cash),1159,104,36,paper,1);
     type(@"One fee per performer. Hospital bills not included.",102,180,23);
     for(int i=0;i<Career::JobCount;i++){
         int y=243+66*i;bool done=life.completed&(1<<i),paid=life.paid&(1<<i);
         cut(88,y,1100,57,done&&!paid?0x236046:blackInk);
         type(shows[i],112,y+12,24);
-        type(tasks[i],423,y+13,22);
-        type(paid?@"PAID":[NSString stringWithFormat:@"%@    $%d",done?@"READY":@"OPEN",Career::fees[i]],1159,y+13,22,done?lime:paper,1);
+        type(Sheet::tasks[i],423,y+13,22);
+        type(paid?@"PAID":[NSString stringWithFormat:@"%@    %@",done?@"READY":@"OPEN",cash(Career::fees[i])],1159,y+13,22,done?lime:paper,1);
     }
-    if(life.ready())prompt([NSString stringWithFormat:@"collect $%d",life.ready()],padUI?@"A":@"SPACE",611,1174);
-    else type(life.paid==31?@"Every sponsor paid. Try living.":@"No outstanding payments.",1174,613,23,paper,1);
-    prompt(@"back",padUI?@"B":@"ESC",611,254);
+    if(!life.ready())type(life.paid==31?@"Every sponsor paid. Try living.":@"No outstanding payments.",102,590,23);
+    std::vector<Hint> keys={{@"back",padUI?@"B":@"ESC"}};
+    if(life.ready())keys.push_back({[@"collect " stringByAppendingString:cash(life.ready())],padUI?@"A":@"SPACE",0xffce42});
+    footer(keys);
+}
+// Buying anything but care must leave enough for the hospital bill already on file.
+static long long shortBy(Career::Place p){
+    return std::max(0LL,(long long)(life.price(p)+(p==Career::Hospital?0:life.cost())-life.cash));
 }
 static void drawTown(){
     if(jobs){jobBoard();return;}
-    cut(25,22,1230,67,blackInk);type([NSString stringWithFormat:@"%@    /    %@",wallet(),fans()],52,38,26,paper,0,@"HelveticaNeue-Bold",true,720);
-    cut(25,89,1230,28,blackInk);type(profile(),52,92,18,paper);
-    NSString *housing=life.home?@"villa":life.lease?[NSString stringWithFormat:@"rent  %d takes",life.lease]:@"no lease";
-    type([NSString stringWithFormat:@"%@    /    %@    /    care $%d",life.car?@"sedan":@"on foot",housing,life.cost()],1224,39,24,paper,1);
+    double filed=MenuMotion::ease(Sheet::progress);
+    cut(25,22,1230-700*filed,62,blackInk);
+    type(talent(),52,38,26,paper,0,@"HelveticaNeue-Bold",false,230);
+    type(cash(life.cash),300,30,38,paper,0,@"HelveticaNeue-Bold",false,230);
+    if(filed<.2){   // the open file repeats both
+        type([NSString stringWithFormat:@"%d fans   /   ×%.1f next take",int(life.hype),Career::multiplier(life.hype)],560,40,22,paper,0,@"HelveticaNeue-Bold",false,300);
+        type(life.injury?[NSString stringWithFormat:@"injury %d%%   /   care %@",life.injury,cash(life.cost())]:@"in one piece, so far",1224,40,22,
+             life.grounded()?0xff725b:life.injury?0xffce42:paper,1,@"HelveticaNeue-Bold",false,340);
+    }
     int near=district.nearby();
     for(int i=0;i<4;i++){
-        double y=120+47*i,delta=Career::blocks[i]-district.distance;
+        double y=96+47*i,delta=Career::blocks[i]-district.distance;
+        bool mine=i&&life.owned(Career::Place(i))&&!(i==Career::Flats&&life.home);
         cut(36,y,334,43,i==near?colors[i]:blackInk);
-        type(places[i],55,y+7,21);
-        type(i==near?@"HERE":[NSString stringWithFormat:@"%@ %.0fm",delta>0?@"↑":@"↓",std::abs(delta)],349,y+7,20,white,1);
+        type(places[i],55,y+7,21,mine&&i!=near?lime:paper);
+        type(i==near?@"HERE":[NSString stringWithFormat:@"%@ %.0f m",delta>0?@"↑":@"↓",std::abs(delta)],349,y+7,20,white,1);
     }
     if(near>=0){
         auto p=Career::Place(near);
-        cut(36,489,567,181,blackInk);
-        type(places[near],64,506,33);
-        type(life.owned(p)?(near==0?@"No injuries. A clerical miracle.":@"Already covered."):benefits[near],64,554,21);
-        if(!life.owned(p)){
-            type([NSString stringWithFormat:@"%@   $%d",confirmBuy?@"Confirm payment":@"Price",life.price(p)],64,604,26,0xffcc64);
-            prompt(confirmBuy?@"pay":@"review",padUI?@"A":@"SPACE",602,572);
+        bool owned=life.owned(p);long long missing=owned?0:shortBy(p);
+        double top=owned?565:489;
+        cut(36,top,567,670-top,blackInk);
+        type(places[near],64,top+15,33,paper,0,@"HelveticaNeue-Bold",false);
+        type(owned?near==0?@"No injuries. A clerical miracle.":p==Career::Flats&&!life.home?[NSString stringWithFormat:@"Yours for %d more takes. Mind the neighbours.",life.lease]:@"Already yours. The deposit is not.":benefits[near],
+             64,top+60,21,paper,0,@"HelveticaNeue-Bold",false,510);
+        if(!owned){
+            // Price, then what it does to the wallet, before anything is agreed.
+            type([NSString stringWithFormat:@"%@%@",confirmBuy?@"Pay ":@"",cash(life.price(p))],64,586,34,0xffcc64,0,@"HelveticaNeue-Bold",false);
+            type(missing?life.cost()&&p?[NSString stringWithFormat:@"%@ short, with %@ held for care",cash(missing),cash(life.cost())]:[cash(missing) stringByAppendingString:@" short"]:
+                 [cash(life.cash-life.price(p)) stringByAppendingString:@" left after"],64,630,20,missing?0xff725b:paper,0,@"HelveticaNeue-Bold",false,360);
+            if(!missing)prompt(confirmBuy?@"pay":@"review",padUI?@"A":@"SPACE",602,572);
         }
     }
-    if(notice)type(notice,638,326,26,paper,.5);
-    if(!confirmBuy)prompt(life.ready()?[NSString stringWithFormat:@"sponsor +$%d",life.ready()]:@"sponsor board",padUI?@"Y":@"P",495);
-    if(!confirmBuy&&life.car)prompt(district.driving?@"walk":@"call sedan",padUI?@"X":@"R",541);
-    if(!confirmBuy)prompt(district.driving?@"drive":@"walk",padUI?@"LS":@"WASD",587);
-    prompt(confirmBuy?@"cancel":resumeDuel?@"duel":@"events",padUI?@"B":@"ESC",633);
+    if(notice)banner(notice,nil,blackInk,paper,800);
+    if(confirmBuy){controls({{@"cancel",padUI?@"B":@"ESC"}});return;}
+    Sheet::drawStaff(Sheet::progress);
+    std::vector<Hint> keys={{Sheet::open?@"close file":@"personnel file",padUI?@"RT":@"I"},
+        {life.ready()?[@"sponsor +" stringByAppendingString:cash(life.ready())]:@"sponsor board",padUI?@"Y":@"P",life.ready()?0xffce42:paper}};
+    if(life.car)keys.push_back({district.driving?@"walk":@"call sedan",padUI?@"X":@"R"});
+    keys.insert(keys.end(),{{district.driving?@"drive":@"walk",padUI?@"LS":@"WASD"},{resumeDuel?@"duel":@"events",padUI?@"B":@"ESC"}});
+    controls(keys);
 }
 static void townAction(int k){
+    if(!jobs&&!confirmBuy&&(k==34||(k==53&&Sheet::open))){Sheet::toggle();return;}
     if(jobs){
         if(k==53||k==35||k==48)jobs=false;
         if((k==49||k==36)&&life.collect())saveLife();
         return;
     }
-    if(k==35&&!confirmBuy){jobs=true;district.speed=0;return;}
+    if(k==35&&!confirmBuy){jobs=true;Sheet::close();district.speed=0;return;}
     if(k==53||k==48){
         if(confirmBuy){confirmBuy=false;syncTown();return;}
-        town=false;menu=true;return;
+        town=false;menu=true;Sheet::close();return;
     }
     if(k==15&&life.car&&!confirmBuy){
         district.driving=!district.driving;district.speed=0;district.heading=0;
@@ -197,7 +216,8 @@ static void townAction(int k){
     if(k!=49&&k!=36)return;
     int near=district.nearby();if(near<0)return;
     auto p=Career::Place(near);if(life.owned(p))return;
-    if(!confirmBuy){confirmBuy=true;notice=nil;syncTown();return;}
+    if(!confirmBuy&&shortBy(p)){notice=@"Not enough. The hospital gets paid first.";return;}
+    if(!confirmBuy){confirmBuy=true;Sheet::close();notice=nil;syncTown();return;}
     confirmBuy=false;district.speed=0;syncTown();
     if(life.buy(p)){
         saveLife();

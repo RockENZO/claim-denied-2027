@@ -24,14 +24,11 @@ static Tow freshTow(){auto p=life.performer();Tow t;t.startInjury=life.injury;t.
 static Canyon freshHill(bool sling){auto p=life.performer();Canyon h(sling,p.stature());h.balance=p.balance;h.mass=p.mass/11;return h;}
 static Bumper freshCars(){Bumper b;b.rider.stature=life.performer().stature();return b;}
 static NSString *wallet(){
-    return [NSString stringWithFormat:@"%@    $%lld    /    injury %d%%",talent(),life.cash,life.injury];
+    return [NSString stringWithFormat:@"%@    %@    /    injury %d%%",talent(),cash(life.cash),life.injury];
 }
 // Popularity sets the multiplier of the next take, not the one just paid.
 static NSString *fans(){
     return [NSString stringWithFormat:@"fans %d  (x%.1f next take)",int(life.hype),Career::multiplier(life.hype)];
-}
-static double textWidth(NSString *s,double size){
-    return [s sizeWithAttributes:@{NSFontAttributeName:[NSFont fontWithName:@"HelveticaNeue-Bold" size:size]?:[NSFont boldSystemFontOfSize:size]}].width;
 }
 static NSDictionary *record(){
     return @{@"forcedRestart":@(life.forcedRestart),@"coma":@(life.coma),@"completed":@(life.completed),@"paid":@(life.paid),@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),

@@ -240,21 +240,14 @@ static void syncKerb(const Tow &t){
 }
 // The original's five icons. Order and counters follow its street level; the skull's rule there is unknown.
 static void streetIcon(int k,double x,bool done,NSString *count){
-    double y=32,w=56;
-    overlay(x-2,y-2,w+6,w+6,blackInk,.6);panel(x,y,w,w,done?lime:paper);panel(x+2,y+2,w-4,w-4,0x2b2e33);
-    [NSGraphicsContext saveGraphicsState];auto shift2=[NSAffineTransform transform];[shift2 translateXBy:x yBy:y];[shift2 concat];
-    auto line=[](std::initializer_list<NSPoint> pts,int col,double width,bool fill=false){
-        auto p=[NSBezierPath bezierPath];bool first=true;for(auto q:pts){if(first)[p moveToPoint:q];else [p lineToPoint:q];first=false;}
-        if(fill){[rgb(col) setFill];[p fill];}else{[rgb(col) setStroke];p.lineWidth=width;[p stroke];}};
-    auto slider=[&]{line({{19,17},{22,32},{36,42}},0x7b8794,9);line({{24,36},{38,40},{48,36}},0x2b58b5,8);disc(19,12,6,0xd9a47c);line({{21,22},{33,20}},0xd9a47c,4);line({{6,49},{13,42},{16,50},{23,44}},0xffcf3a,3);};
+    tile(x,done,count,126,[&]{
+    auto slider=[&]{stroke({{19,17},{22,32},{36,42}},0x7b8794,9);stroke({{24,36},{38,40},{48,36}},0x2b58b5,8);disc(19,12,6,0xd9a47c);stroke({{21,22},{33,20}},0xd9a47c,4);stroke({{6,49},{13,42},{16,50},{23,44}},0xffcf3a,3);};
     switch(k){
-        case 0:disc(28,21,14,paper);panel(20,29,16,10,paper);disc(22,21,4,blackInk);disc(34,21,4,blackInk);line({{28,25},{25,30},{31,30}},blackInk,0,true);for(double u:{24.,28.,32.})panel(u-.5,34,1.5,6,blackInk);line({{8,44},{48,51}},paper,4);line({{8,51},{48,44}},paper,4);break;
+        case 0:disc(28,21,14,paper);panel(20,29,16,10,paper);disc(22,21,4,blackInk);disc(34,21,4,blackInk);stroke({{28,25},{25,30},{31,30}},blackInk,0,true);for(double u:{24.,28.,32.})panel(u-.5,34,1.5,6,blackInk);stroke({{8,44},{48,51}},paper,4);stroke({{8,51},{48,44}},paper,4);break;
         case 1:slider();break;
-        case 2:line({{16,38},{20,24},{30,12},{44,12},{52,26},{52,38}},0xeeeeea,0,true);line({{32,15},{43,15},{48,25},{27,25}},0x53656d,0,true);slider();break;
-        case 3:line({{16,20},{40,20},{37,51},{19,51}},0x3e6a48,0,true);line({{12,19},{43,10}},0x57895f,5);line({{19,20},{37,20}},0x111512,5);for(double u:{24.,32.})line({{u,26},{u,46}},0x2d4a33,2);break;
-        case 4:line({{9,42},{9,27},{16,19},{42,14},{50,20},{50,35}},0xaab1b5,0,true);disc(16,31,8,0x6d7478);line({{30,28},{30,8}},redInk,3);panel(30,7,11,8,redInk);line({{30,38},{30,53}},0x8a6a48,5);break;
+        case 2:stroke({{16,38},{20,24},{30,12},{44,12},{52,26},{52,38}},0xeeeeea,0,true);stroke({{32,15},{43,15},{48,25},{27,25}},0x53656d,0,true);slider();break;
+        case 3:stroke({{16,20},{40,20},{37,51},{19,51}},0x3e6a48,0,true);stroke({{12,19},{43,10}},0x57895f,5);stroke({{19,20},{37,20}},0x111512,5);for(double u:{24.,32.})stroke({{u,26},{u,46}},0x2d4a33,2);break;
+        case 4:stroke({{9,42},{9,27},{16,19},{42,14},{50,20},{50,35}},0xaab1b5,0,true);disc(16,31,8,0x6d7478);stroke({{30,28},{30,8}},redInk,3);panel(30,7,11,8,redInk);stroke({{30,38},{30,53}},0x8a6a48,5);break;
     }
-    [NSGraphicsContext restoreGraphicsState];
-    if(done){overlay(x+2,y+2,w-4,w-4,blackInk,.35);[rgb(white) setStroke];auto tick=[NSBezierPath bezierPath];[tick moveToPoint:NSMakePoint(x+13,y+29)];[tick lineToPoint:NSMakePoint(x+25,y+42)];[tick lineToPoint:NSMakePoint(x+47,y+11)];tick.lineWidth=7;[tick stroke];}
-    if(count.length)type(count,x+w*.5,93,20,done?lime:paper,.5,@"HelveticaNeue-Bold",true,90);
+    });
 }

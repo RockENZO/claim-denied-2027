@@ -32,10 +32,10 @@ static void cut(double x,double y,double w,double h,int color){
 static void disc(double x,double y,double r,int c){
     [rgb(c)setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)]fill];
 }
-static bool liveFaces=true;
+static bool liveFaces=true,calm=false;   // calm: the player asked for less motion
 static double careerInjury();
 static void headshot(double x,double y,double w,double angle,double stress=0,double clock=-1,double injury=-1){
-    if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,injury<0?careerInjury():injury):nil){
+    if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,injury<0?careerInjury():injury):nil){
         if(y+w<714){
             // A window that floats above the screen edge fades out at the chest instead of a hard crop.
             static NSImage *faded;
@@ -67,35 +67,101 @@ static void headshot(double x,double y,double w,double angle,double stress=0,dou
     [portrait drawInRect:NSMakeRect(-w*.5,-w*.5,w,w) fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1 respectFlipped:YES hints:nil];
     [NSGraphicsContext restoreGraphicsState];
 }
-static void prompt(NSString *action,NSString *key,double y,double x=1238){
-    double w=std::max(35.,key.length*13.+16);
-    type(action,x-w-10,y+2,23,paper,1);
-    if(padUI&&key.length==1){
-        disc(x-17,y+16,18,blackInk);
-        disc(x-17,y+15,15,[key isEqual:@"A"]?0x40852a:[key isEqual:@"B"]?0xc42736:[key isEqual:@"X"]?0x216ec9:0xc68a16);
+static double textWidth(NSString *s,double size){
+    return [s sizeWithAttributes:@{NSFontAttributeName:[NSFont fontWithName:@"HelveticaNeue-Bold" size:size]?:[NSFont boldSystemFontOfSize:size]}].width;
+}
+static NSString *cash(long long n){
+    auto digits=[NSMutableString stringWithFormat:@"%lld",std::abs(n)];
+    for(int i=int(digits.length)-3;i>0;i-=3)[digits insertString:@"," atIndex:i];
+    return [NSString stringWithFormat:@"%@$%@",n<0?@"-":@"",digits];
+}
+// A button as it looks on the device in hand. Returns its width.
+static double keycap(NSString *key,double x,double y,double anchor=1){
+    bool round=padUI&&key.length==1;
+    double w=round?36:std::max(35.,key.length*13.+16);
+    x-=anchor*w;
+    if(round){
+        disc(x+18,y+16,18,blackInk);
+        disc(x+18,y+15,15,[key isEqual:@"A"]?0x40852a:[key isEqual:@"B"]?0xc42736:[key isEqual:@"X"]?0x216ec9:0xc68a16);
     }else{
-        panel(x-w,y,w,32,paper);panel(x-w+2,y+2,w-4,28,blackInk);
+        panel(x,y,w,32,paper);panel(x+2,y+2,w-4,28,blackInk);
     }
-    type(key,x-w*.5,y+3,20,paper,.5,@"HelveticaNeue-Bold",false);
+    type(key,x+w*.5,y+3,20,paper,.5,@"HelveticaNeue-Bold",false);
+    return w;
+}
+static double prompt(NSString *action,NSString *key,double y,double x=1238,int color=paper){
+    double w=keycap(key,x,y);
+    type(action,x-w-10,y+2,23,color,1);
+    return w+10+textWidth(action,23);
+}
+struct Hint {NSString *action,*key;int color=paper;};
+// In-play controls, bottom right. The main action always sits on the last line, as in the original.
+static void controls(std::vector<Hint> hints){
+    double y=643-42*(double(hints.size())-1);
+    for(auto &h:hints){prompt(h.action,h.key,y,1238,h.color);y+=42;}
+}
+// Full-screen pages list theirs along the bottom edge, main action on the right.
+static void footer(std::vector<Hint> hints){
+    double x=1238;
+    for(auto h=hints.rbegin();h!=hints.rend();++h)x-=prompt(h->action,h->key,663,x,h->color)+34;
+}
+// One message at a time, always in the same place.
+static void banner(NSString *text,NSString *detail=nil,int back=blackInk,int ink=paper,double x=640){
+    double w=std::min(760.,std::max(textWidth(text,30),detail?textWidth(detail,20):0)+64);
+    cut(x-w*.5,130,w,detail?78:50,back);
+    type(text,x+2,136,30,ink,.5,@"HelveticaNeue-Bold",false,700);
+    if(detail)type(detail,x+2,175,20,0xc9c5b9,.5,@"HelveticaNeue-Bold",false,700);
 }
 static void checkers(double x,double y){
     for(int i=0;i<5;i++)for(int j=0;j<4;j++)panel(x+7*i,y+7*j,7,7,(i+j)%2?white:blackInk);
 }
-enum Icon {Finish,FirstAid,Ring,Chain,Jump,Money};
-static void objective(double x,Icon icon,NSString *label,bool complete=false){
-    double y=34;
-    overlay(x-2,y-2,62,62,blackInk,.65);panel(x,y,58,58,complete?lime:paper);
-    panel(x+2,y+2,54,54,0x22242a);
-    rotatePrint(x+29,y+29,-8);
-    switch(icon){
-        case Finish: checkers(-17,-14);break;
-        case FirstAid:disc(0,0,21,paper);panel(-6,-16,12,32,redInk);panel(-16,-6,32,12,redInk);break;
-        case Ring:disc(0,0,22,flame);disc(0,0,16,blackInk);disc(0,0,6,paper);break;
-        case Chain: case Jump: case Money:
-            type(icon==Chain?@"×":icon==Jump?@"↑":@"$",0,-26,42,icon==Jump?0xffc23b:lime,.5,@"Arial-Black");break;
-    }
+// Objective tiles: one frame, one row, evenly spaced around the center like the original's five.
+constexpr double tileSize=56;
+static double tileX(int i,int count,double pitch=132){return 640+(i-(count-1)*.5)*pitch-tileSize*.5;}
+template<class Art> static void tile(double x,bool done,NSString *count,double limit,Art art){
+    double y=32,w=tileSize;
+    overlay(x-2,y-2,w+6,w+6,blackInk,.6);panel(x,y,w,w,done?lime:paper);panel(x+2,y+2,w-4,w-4,0x2b2e33);
+    [NSGraphicsContext saveGraphicsState];
+    auto shift=[NSAffineTransform transform];[shift translateXBy:x yBy:y];[shift concat];
+    art();
     [NSGraphicsContext restoreGraphicsState];
-    type(label,x+29,96,20,complete?lime:paper,.5,@"HelveticaNeue-Bold",true,146);
+    if(done){
+        overlay(x+2,y+2,w-4,w-4,blackInk,.35);[rgb(white) setStroke];
+        auto tick=[NSBezierPath bezierPath];[tick moveToPoint:NSMakePoint(x+13,y+29)];[tick lineToPoint:NSMakePoint(x+25,y+42)];[tick lineToPoint:NSMakePoint(x+47,y+11)];
+        tick.lineWidth=7;[tick stroke];
+    }
+    if(count.length)type(count,x+w*.5,93,20,done?lime:paper,.5,@"HelveticaNeue-Bold",true,limit);
+}
+static void stroke(std::initializer_list<NSPoint> pts,int col,double width,bool fill=false){
+    auto p=[NSBezierPath bezierPath];bool first=true;
+    for(auto q:pts){if(first)[p moveToPoint:q];else [p lineToPoint:q];first=false;}
+    if(fill){[rgb(col) setFill];[p fill];}else{[rgb(col) setStroke];p.lineWidth=width;[p stroke];}
+}
+enum Icon {Finish,FirstAid,Ring,Chain,Jump};
+static void objective(double x,Icon icon,NSString *label,bool complete=false,bool timed=false){
+    tile(x,complete,label,126,[&]{
+        rotatePrint(28,28,-8);
+        switch(icon){
+            case Finish: checkers(-17,-14);break;
+            case FirstAid:disc(0,0,21,paper);panel(-6,-16,12,32,redInk);panel(-16,-6,32,12,redInk);break;
+            case Ring:disc(0,0,21,0xffc23b);disc(0,0,14,0x2b2e33);break;
+            case Chain: case Jump:
+                type(icon==Chain?@"×":@"↑",0,-26,42,icon==Jump?0xffc23b:lime,.5,@"Arial-Black");break;
+        }
+        [NSGraphicsContext restoreGraphicsState];
+    });
+    if(timed){
+        // The original pins a red clock to the corner of any goal with a deadline.
+        double cx=x-2,cy=32;
+        disc(cx,cy,16,paper);disc(cx,cy,14,redInk);
+        [NSGraphicsContext saveGraphicsState];auto shift=[NSAffineTransform transform];[shift translateXBy:cx yBy:cy];[shift concat];
+        stroke({{0,-9},{0,0},{7,0}},paper,3);[NSGraphicsContext restoreGraphicsState];
+    }
+}
+// Earnings sit top right in every event, with one supporting count below.
+static void earnings(long long money,NSString *detail=nil){
+    type(cash(money),1238,27,43,lime,1,@"HelveticaNeue-Bold");
+    if(detail)type(detail,1238,82,19,paper,1,@"HelveticaNeue-Bold",true,300);
 }
 static void clockBug(double seconds,NSString *name){
     int ticks=std::max(0,int(seconds*100+.0001));
