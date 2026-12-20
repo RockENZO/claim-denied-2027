@@ -193,13 +193,43 @@ int main(){
                 for(auto p:w.body){assert(std::isfinite(p.len()));low=std::min(low,p.y-Yard::ground(p.x,p.z));}
                 double v=0;for(int k=0;k<11;k++)v-=(h.man.body[k].z-h.man.prev[k].z)/dt/11;slow=std::min(slow,v);
             }
-            auto &w=h.yard.people[who];assert(w.state==Yard::Person::Down&&w.struck&&h.claims()==Canyon::bystanderFee*h.yard.bystanders());
+            auto &w=h.yard.people[who];assert((w.state==Yard::Person::Down||w.state==Yard::Person::Rise||w.grudge>0)&&w.struck&&h.claims()==Canyon::bystanderFee*h.yard.bystanders());
             assert(h.score()==std::max(0,h.base+h.bonus+h.style+h.extra()+int(h.abrasion*Canyon::abrasionFee)-h.claims()));
             // They come to rest, and stay put for the next launch.
             for(int k=0;k<600&&h.state!=Canyon::Done;k++)h.step(0,0);double pace=0;for(int k=0;k<11;k++)pace+=(w.body[k]-w.prev[k]).len()/dt/11;
             static const char *names[]={"neighbour","bather","mechanic","courier","worker"};
             printf("Bystander %-9s felt %.1f m/s, performer %.1f, limbs stretch %.0f%%, lowest joint %.2f m, carried %.1f m, still for %.1f s\n",names[who],w.impact,h.peak,stretch*100,low,(w.body[0]-spot).len(),w.still);
-            assert(w.impact>3&&stretch<.35&&low>-.02&&(w.still>.6||pace<1.2));
+            assert(w.impact>3&&stretch<.35&&low>-.02&&(w.state!=Yard::Person::Down||w.still>.6||pace<1.2));
+        }
+        {
+            // Whoever can stand up does: no snapped joint, no stretched bone, the standing foot planted, then a word with the performer.
+            int up=0,fell=0,wet=0,high=0,barred=0,home=0;double jump=0,stretch=0,slip=0,low=9,quick=99,slow=0;
+            for(int who=0;who<Yard::crowd;who++)for(int way=0;way<12;way++)for(double speed:{5.,9.,14.}){
+                Canyon h(true);auto &w=h.yard.people[who];double a=way*M_PI/6;V from={std::sin(a),0,std::cos(a)};
+                place(h,w.p+V{0,1,0}+from*.8,from*-speed);
+                for(int k=0;k<400&&h.state==Canyon::Flying;k++)h.step(0,0);
+                if(!w.struck)continue;fell++;
+                // The performer is carried back to the sling and the block goes on.
+                bool rose=w.state!=Yard::Person::Down&&w.state!=Yard::Person::Rise;double start=-1;
+                for(int k=0;k<2400;k++){
+                    auto was=w.body;auto before=w.state;double t0=h.yard.clock;h.yard.step(nullptr,false);
+                    if(w.state==Yard::Person::Rise&&before!=w.state)start=t0;
+                    if(before!=Yard::Person::Rise)continue;
+                    if(w.state==Yard::Person::Down)continue;     // run over on the way up
+                    for(int j=0;j<11;j++){double d=(w.body[j]-was[j]).len()/dt;if(d>jump)jump=d;assert(std::isfinite(d));low=std::min(low,w.body[j].y-std::max(0.,Yard::ground(w.body[j].x,w.body[j].z)));}
+                    if(w.state==Yard::Person::Rise){
+                        // The upright stance has slightly shorter legs than the ragdoll, so leave its last stage out.
+                        if(w.up.time>w.up.slow*.2&&w.up.time<w.up.slow*3.2)for(auto j:bones)stretch=std::max(stretch,std::abs((w.body[j.a]-w.body[j.b]).len()/(pose[j.a]-pose[j.b]).len()-1));
+                        if(w.up.time>w.up.slow*2.26)slip=std::max(slip,(w.body[10]-was[10]).len());
+                    }else{rose=true;double took=h.yard.clock-start;if(start>=0){quick=std::min(quick,took);slow=std::max(slow,took);}}
+                }
+                V q=w.body[0];
+                if(rose&&w.state!=Yard::Person::Down){up++;assert(h.yard.clear(w.p.x,w.p.z));V d=w.p-V{Yard::posts[who].x,0,Yard::posts[who].z};home+=d.len()<Yard::posts[who].range*2+.3;}
+                else if(Yard::inPool(q.x,q.z)||Yard::inPond(q.x,q.z))wet++;else if(Yard::onMat(q)||q.y-Yard::ground(q.x,q.z)>.5)high++;else barred++;
+                assert(h.claims()==h.yard.bystanders()*Canyon::bystanderFee);
+            }
+            printf("Recovery: %d of %d get up in %.1f-%.1f s (%d in water, %d on top of something, %d without room), %d back at their post; fastest joint %.1f m/s, bones within %.1f%%, planted shoe slips %.1f mm, lowest %.2f m\n",up,fell,quick,slow,wet,high,barred,home,jump,stretch*100,slip*1000,low);
+            assert(up>fell*.85&&home>up*.8&&quick>3&&slow<8&&jump<12&&stretch<.2&&slip<.002&&low>-.03);
         }
         // Seen in time, they step aside: the same arc, aimed at each of them from the sling side.
         int dodged=0,struck=0;
@@ -225,6 +255,15 @@ int main(){
         int flat=0,heads=0;for(auto &f:bed.yard.flowers){flat+=f.broken;heads+=f.off;fast=std::max(fast,double(std::hypot(f.x,f.z)));assert(std::isfinite(f.x)&&std::isfinite(f.at[1]));if(f.off)assert(f.at[1]>-.1&&f.at[1]<3);}
         Yard calm;calm.flowers[10].x=.5f;for(int k=0;k<600;k++)calm.step(nullptr,false);
         assert(flat>=2&&flat<40&&heads>0&&fast<=1.41&&!calm.flowers[10].broken&&std::abs(calm.flowers[10].x)<.02);
+        // Shrubs: softer than the lawn, they bend, spring back and let go of nobody at speed.
+        double prickly[2]{},bent=0;
+        for(int soft=0;soft<2;soft++){
+            Canyon h(true);auto &s=Yard::shrubs[5];place(h,{s.x+(soft?0:2.2),5,s.z+(soft?0.:1.5)},{0,-2,-1});
+            while(h.state==Canyon::Flying){h.step(0,0);if(soft)bent=std::max(bent,double(std::hypot(h.yard.bushes[5].x,h.yard.bushes[5].z)));}
+            prickly[soft]=h.peak;if(soft){for(int k=0;k<600;k++)h.yard.step(nullptr,false);assert(std::hypot(h.yard.bushes[5].x,h.yard.bushes[5].z)<.02);}
+        }
+        printf("Shrub: a 5 m fall is felt at %.1f, on the lawn beside it %.1f; it leans %.2f rad\n",prickly[1],prickly[0],bent);
+        assert(prickly[1]<prickly[0]*.8&&bent>.03&&bent<=.61);
         // Swings: idle ones barely move, a body sends one up and slows down, and nothing gains energy.
         double idle=0;for(int k=0;k<7200;k++){calm.step(nullptr,false);for(auto &w:calm.swing)idle=std::max(idle,std::abs(w.angle));}
         Canyon seat(true);place(seat,{.1,.95,-16.6},{0,0,-7});double arc=0;for(int k=0;k<240&&seat.state==Canyon::Flying;k++){seat.step(0,0);arc=std::max(arc,std::abs(seat.yard.swing[0].angle));}

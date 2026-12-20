@@ -65,14 +65,15 @@ struct Yard {
     }
     // Roof panes lean, so test against the slope instead of their box.
     static double roofGap(V p){return p.y-(2.5+1.15*(1-std::abs(p.x-9.5)/3.4));}
-    enum Kind:uint8_t {Carton,Block,Chair,Table,Trike,Pot,Float,Lounger,Tyre,Cabinet,Bike,Drum,Cone,Mixer,Toolbox,Loo,KindCount};
+    enum Kind:uint8_t {Carton,Block,Chair,Table,Trike,Pot,Float,Lounger,Tyre,Cabinet,Bike,Drum,Cone,Mixer,Toolbox,Loo,Picnic,KindCount};
     struct Spec {V h;double mass;int fee;const char *name;};
     static const Spec& spec(int k){
         static constexpr Spec table[]={
             {{.5,.5,.5},14,40,"carton"},{{.4,.2,.2},16,40,"cinder block"},{{.34,.45,.34},9,60,"garden chair"},{{.6,.38,.6},22,90,"patio table"},
             {{.3,.28,.42},6,70,"tricycle"},{{.2,.24,.2},7,40,"prize marrow"},{{.62,.16,.62},2,60,"pool toy"},{{.34,.2,.9},11,60,"sun lounger"},
             {{.33,.12,.33},10,40,"tyre"},{{.42,.7,.28},75,150,"tool chest"},{{.26,.5,.95},120,150,"motorbike"},{{.3,.45,.3},24,70,"oil drum"},
-            {{.17,.35,.17},4,30,"traffic cone"},{{.45,.65,.6},130,160,"cement mixer"},{{.3,.13,.16},9,50,"toolbox"},{{.55,1.15,.55},85,250,"portable toilet"}
+            {{.17,.35,.17},4,30,"traffic cone"},{{.45,.65,.6},130,160,"cement mixer"},{{.3,.13,.16},9,50,"toolbox"},{{.55,1.15,.55},85,250,"portable toilet"},
+            {{.76,.38,.74},42,110,"picnic table"}
         };
         return table[k];
     }
@@ -98,7 +99,7 @@ struct Yard {
             v=v+dv;
         }
     };
-    static constexpr int looseCount=58;
+    static constexpr int looseCount=60;
     std::array<Loose,looseCount> loose{};
     using Dent=Chassis::Dent;
     struct Vehicle:Chassis {
@@ -145,6 +146,14 @@ struct Yard {
     // The dog wanders the launch garden, scratches, and gets out of the way faster than anybody else.
     struct Dog {enum Mode:uint8_t {Scratch,Walk,Flee,Sniff} mode=Scratch;V p{-3.4,0,-4.6},v{};double yaw=.9,phase=0,wait=4,sit=1,bark=-9;int spot=0;bool bumped=false;};
     Dog dog;
+    // Round shrubs against the fences. They take the weight of a landing, spring back, and stop nobody dead.
+    struct Shrub {double x,z,r,h;};
+    static constexpr Shrub shrubs[]={{5.2,-21.2,.72,1.05},{7.5,-21.3,.62,.9},{12.6,-21.1,.78,1.1},{-6.3,-32.6,.74,1.05},{4.3,-32.6,.66,.95},
+        {-9.6,-44.2,.80,1.15},{-3.6,-44.3,.72,1.05},{2.9,-44.3,.76,1.1},{8.7,-44.2,.68,1.0}};
+    static constexpr int shrubCount=sizeof(shrubs)/sizeof(shrubs[0]);
+    struct Bush {float x=0,z=0,rx=0,rz=0,press=0;};
+    std::array<Bush,shrubCount> bushes{};
+    double rustle=-9;
     static constexpr double dogMass=24;
     // People on the block, west to east as the 2007 level has them, plus our site worker.
     enum Who {Neighbour,Bather,Mechanic,Courier,Worker,crowd};
@@ -152,7 +161,7 @@ struct Yard {
     struct Post {double x,z,yaw,range,pace,notice,reaction,legs;People::Role role;};
     static constexpr Post posts[crowd]={{10.7,-18.2,2.6,0,0,.70,.40,2.2,People::Magenta},{7.2,-41.4,-1.2,0,0,.70,.50,1.8,People::Cap},{-9.9,-51.7,3.3,0,0,.65,.42,2.2,People::Magenta},
         {-3,-70.1,1.5708,6.5,1.1,.72,.36,2.4,People::Magenta},{-1.4,-78.2,.3,0,0,.66,.36,2.2,People::Cap}};
-    struct Person:People::Walker {double yaw=0,walk=0;};
+    struct Person:People::Walker {double yaw=0,walk=0,rest=0,grudge=0;V home;People::Recovery up;};
     std::array<Person,crowd> people{};
     int bystanders()const{int n=0;for(auto &w:people)n+=w.struck;return n;}
     double clock=0;
@@ -180,13 +189,14 @@ struct Yard {
         for(int i=0;i<5;i++)add(Carton,-4.4+1.03*(i%3)+.5*(i/3),-77.2,1.*(i/3));
         for(int i=0;i<6;i++)add(Block,2.2+.85*(i%2),-75.9-.45*(i%3==2),.4*((i/2)%2+(i>3?1:0)));
         add(Mixer,-.2,-80.2,0,.4);add(Toolbox,-3.4,-81.6,0,.2);add(Loo,10.2,-75.2);
-        for(;n<looseCount;)add(Cone,-8+n%7*2.4,-72.8);
+        for(;n<looseCount-2;)add(Cone,-8+n%7*2.4,-72.8);
+        add(Picnic,1.2,-48.3,0,.12);add(Picnic,.9,-52.4,0,-.16);       // where the shop has lunch
         for(int i=0;i<vehicleCount;i++){
             auto &c=traffic[i];c.lane=i%2;c.kind=i==2||i==5?2:i==1||i==6?1:0;c.mass=c.kind?5200:1250;
             c.x=-loop+(i/2)*28.+(i%2?9:0);if(c.lane)c.x=-c.x;
             c.cruise=c.v=c.lane?9.6:11.2;
         }
-        for(int i=0;i<crowd;i++){auto &w=people[i];w.p={posts[i].x,0,posts[i].z};w.yaw=posts[i].yaw;w.phase=i*1.7;place(i);}
+        for(int i=0;i<crowd;i++){auto &w=people[i];w.home=w.p={posts[i].x,0,posts[i].z};w.yaw=posts[i].yaw;w.phase=i*1.7;place(i);}
     }
     void ripple(V at,double size){
         if(size<.6)return;
@@ -230,10 +240,13 @@ struct Yard {
         auto &w=people[i];
         w.p.y=std::max(0.,ground(w.p.x,w.p.z));
         People::balance(w,posts[i].role,facing(w.yaw),w.walk>.5);
+        if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock);
     }
+    static constexpr double fume=2.4;                // how long they shake a fist
     // Room for somebody to stand: off the water, clear of walls and furniture.
     bool clear(double x,double z)const{
         if(inPool(x,z)||inPond(x,z)||std::abs(x)>side-.5)return false;
+        for(auto &b:shrubs)if(std::hypot(x-b.x,z-b.z)<b.r+.1)return false;
         for(auto &s:solids)if(s.c.y-s.h.y<1.6&&std::abs(x-s.c.x)<s.h.x+.3&&std::abs(z-s.c.z)<s.h.z+.3)return false;
         for(auto &o:loose){V e=o.extent();if(o.p.y-e.y<1.6&&std::abs(x-o.p.x)<e.x+.25&&std::abs(z-o.p.z)<e.z+.25)return false;}
         return true;
@@ -279,24 +292,59 @@ struct Yard {
         if(w.state==Person::Dodge){
             if(near){V d=t->at-w.p;want=std::atan2(d.x,-d.z);}
             if(!alarmed&&w.alarm<.04){w.state=Person::Stroll;w.sense=w.p.x>post.x?-1:1;}
+        }else if(w.grudge>0){
+            // Say it to the performer's face, or to the sling if they are already back in it.
+            V d=(t?t->at:V{0,0,1.5})-w.p;want=std::atan2(d.x,-d.z);w.grudge=std::max(0.,w.grudge-dt);
         }else if(w.alarm<.1){
             // Rounds on the pavement, or back to where they were standing.
-            V goal={post.x+(post.range>0?post.range*w.sense:0),0,post.z},d=goal-w.p;d.y=0;
+            bool rounds=post.range>0&&w.home.x==post.x;
+            V goal={w.home.x+(rounds?post.range*w.sense:0),0,w.home.z},d=goal-w.p;d.y=0;
             if(d.len()>.08){
                 V go=unit(d)*(std::max(.9,post.pace)*dt);
                 // Walk round whatever has been knocked into the way; otherwise stay put.
                 if(!clear(w.p.x+go.x,w.p.z+go.z)){V aside=V{-go.z,0,go.x};go=clear(w.p.x+aside.x,w.p.z+aside.z)?aside:V{};}
                 if(go.len()>0){w.p=w.p+go;w.walk=1;want=std::atan2(go.x,-go.z);}
-                else if(post.range>0)w.sense*=-1;
-            }else if(post.range>0)w.sense*=-1;
+                else if(rounds)w.sense*=-1;
+            }else if(rounds)w.sense*=-1;
         }
-        double turn=std::remainder(want-w.yaw,2*M_PI);w.yaw+=std::clamp(turn,-7*dt,7*dt);
+        double turn=std::remainder(want-w.yaw,2*M_PI);w.yaw+=std::clamp(turn,-(w.grudge>0?3:7)*dt,(w.grudge>0?3:7)*dt);
         w.phase+=dt*(w.walk>.5?6.6:w.alarm>.3?4:1.6);
         V base=w.p;place(i);w.v=(base-before)*(1/dt);w.v.y=0;
     }
     void topple(Person &w,bool performer){
         if(w.state==Person::Down)return;
-        People::release(w,performer);
+        bool owed=w.struck;People::release(w,performer);w.struck|=owed;w.rest=w.grudge=0;
+    }
+    // Which garden a spot is in. The gate in the corrugated fence is the only way through.
+    static int plot(double z){int n=0;for(double f:{-9.3,-22.6,-33.8,-45.4,-58.8,-71.6})n+=z<f;return n;}
+    // Once they have lain still for a moment and there is room to stand, they start getting up.
+    void stir(Person &w,const Game *m){
+        w.rest=w.still>.7?w.rest+dt:0;if(w.rest<.25+std::min(1.2,w.impact*.06))return;
+        V hip=w.body[0],spine=unit(w.body[1]-hip),chest={spine.y*w.side.z-spine.z*w.side.y,spine.z*w.side.x-spine.x*w.side.z,spine.x*w.side.y-spine.y*w.side.x};
+        w.rest=0;                                    // no luck: look again after another wait
+        // On a car, on the lumber, in the water: they stay where they are.
+        if(inPool(hip.x,hip.z)||inPond(hip.x,hip.z)||onMat(hip)||hip.y-ground(hip.x,hip.z)>.5)return;
+        bool prone=chest.y<0;V along={spine.x,0,spine.z},front={chest.x,0,chest.z};
+        V face=along.len()>.35?along*(prone?1.:-1.):front.len()>.1?front:V{0,0,1};face=unit(face);
+        for(double turn:{0.,.5,-.5,1.,-1.,1.5,-1.5,2.2,-2.2}){
+            double c=std::cos(turn),n=std::sin(turn);V way={face.x*c-face.z*n,0,face.x*n+face.z*c},base=V{hip.x,0,hip.z}+way*.42;
+            if(!clear(base.x,base.z)||onMat(base)||(m&&(V{m->body[0].x,0,m->body[0].z}-base).len()<1.1))continue;
+            base.y=ground(base.x,base.z);
+            w.up={w.body,w.side,base,way,0,1+.5*std::min(1.,w.impact/14),prone};w.state=Person::Rise;return;
+        }
+    }
+    void rise(Person &w){
+        People::Role role=posts[&w-&people[0]].role;
+        if(People::recover(w,w.up,role,[](double x,double z){return inPool(x,z)?0:ground(x,z);}))return;
+        auto &post=posts[&w-&people[0]];
+        w.yaw=std::atan2(w.up.face.x,-w.up.face.z);w.walk=0;if(w.struck)w.grudge=fume;
+        // Thrown over a fence, they make do with the garden they are in.
+        w.home=plot(w.p.z)==plot(post.z)?V{post.x,0,post.z}:V{w.p.x,0,w.p.z};
+    }
+    // Anybody upright in the road can be run down again.
+    void jaywalk(Person &w){
+        V p=w.body[0];if(-p.z<kerb||-p.z>verge)return;
+        for(auto &c:traffic)if(c.v>.8&&std::abs(p.x-c.x)<c.length()+.25&&std::abs(p.z-c.z())<1.2){topple(w,false);return;}
     }
     // A bystander who has been hit falls by the same rules as the performer: walls, water, glass, cars.
     void tumble(Person &w){
@@ -374,6 +422,7 @@ struct Yard {
                 if(closing>.8){dog.bumped=true;if(dog.mode!=Dog::Flee)dog.bark=clock;dog.mode=Dog::Flee;dog.wait=1.6;felt(s<.5?l.a:l.b,kick/mass*std::max(f0,f1));}
             }
         }
+        brush(m);
         for(int i=0;i<11;i++){
             V &q=m.body[i],&old=m.prev[i];double rad=m.stature*(i==2?.17:i<2?.16:.08);
             if(q.z<-7.6&&q.z>-9.4&&q.y<1.6&&std::abs(q.x)<7){
@@ -418,6 +467,23 @@ struct Yard {
             }
         }
     }
+    // Branches lean away from whatever pushes through them.
+    void brush(const Game &m){
+        V hip=m.body[0];if(hip.y>3)return;
+        for(int k=0;k<shrubCount;k++){
+            auto &s=shrubs[k];if(std::hypot(hip.x-s.x,hip.z-s.z)>s.r+1.1)continue;auto &b=bushes[k];
+            for(int i=0;i<11;i++){
+                double deep=inShrub(s,m.body[i]);if(deep<=0)continue;
+                V v=(m.body[i]-m.prev[i])*(1/dt);float share=float(std::min(1.,deep*2)*9*dt);
+                b.rx+=float(std::clamp(v.x,-5.,5.))*share*.45f;b.rz+=float(std::clamp(v.z,-5.,5.))*share*.45f;b.press=std::max(b.press,float(std::min(1.,deep*1.6)));
+                if(v.len()>2&&clock-rustle>.5)rustle=clock;
+            }
+        }
+    }
+    // 0 at the outer leaves, 1 in the middle.
+    static double inShrub(const Shrub &s,V q){
+        double u=(q.x-s.x)/s.r,v=(q.y-s.h*.45)/(s.h*.55),w=(q.z-s.z)/s.r;return 1-std::sqrt(u*u+v*v+w*w);
+    }
     double rattle=-9;int noteHit=-1;                  // for sound and captions
     void sway(){
         for(auto &f:flowers){
@@ -436,6 +502,11 @@ struct Yard {
             if(f.broken&&lean<1.35){f.rx+=float(f.x/lean*14*dt);f.rz+=float(f.z/lean*14*dt);}
             f.x+=float(f.rx*dt);f.z+=float(f.rz*dt);lean=std::hypot(f.x,f.z);
             if(lean>1.4){f.x*=float(1.4/lean);f.z*=float(1.4/lean);f.rx=f.rz=0;}
+        }
+        for(auto &b:bushes){
+            b.press*=float(1-2.5*dt);if(std::abs(b.x)+std::abs(b.z)+std::abs(b.rx)+std::abs(b.rz)<1e-4f)continue;
+            b.rx+=float((-70*b.x-5*b.rx)*dt);b.rz+=float((-70*b.z-5*b.rz)*dt);b.x+=float(b.rx*dt);b.z+=float(b.rz*dt);
+            float lean=std::hypot(b.x,b.z);if(lean>.6f){b.x*=.6f/lean;b.z*=.6f/lean;b.rx*=.5f;b.rz*=.5f;}
         }
         for(int k=0;k<2;k++){
             auto &w=swing[k];w.rate+=(-gravity/chain*std::sin(w.angle)-(std::abs(w.rate)>1?.35:.15)*w.rate+.045*std::sin(clock*2.3+k*1.4))*dt;
@@ -572,6 +643,12 @@ struct Yard {
                 return (V{0,gravity*1.07*under,0})-v*std::min(50.,drag*under);
             }
         }
+        for(auto &s:shrubs){
+            if(std::abs(q.x-s.x)>s.r||std::abs(q.z-s.z)>s.r||q.y>s.h)continue;
+            double deep=inShrub(s,q);if(deep<=0)continue;
+            // Twigs: resistance grows with depth and pace, and holds up part of the weight.
+            return V{0,gravity*.55*std::min(1.,deep*2),0}-v*(std::min(1.,deep*2.5)*(2.2+.55*std::min(14.,v.len())));
+        }
         if(onMat(q)&&q.y<mat.y+rad&&q.y>.05&&m.prev[i].y>.1){
             double deepness=mat.y+rad-q.y;
             sprung=true;sag=std::max(sag,std::min(.9,deepness));
@@ -656,7 +733,7 @@ struct Yard {
                     if(std::abs(p.z-c.z())<1.35&&p.y<1.9&&ahead>-.2&&ahead<26){seen=true;if(c.noticed>.5)gap=std::min(gap,ahead-1.2);}
                 }
             }
-            for(auto &w:people)if(w.state==Person::Down){
+            for(auto &w:people){
                 double ahead=(w.body[0].x-c.x)*c.dir()-c.length()-.5;
                 if(std::abs(w.body[0].z-c.z())<1.7&&ahead>-.2&&ahead<26){seen=true;if(c.noticed>.5)gap=std::min(gap,ahead-1.2);}
             }
@@ -681,7 +758,11 @@ struct Yard {
         }
         moveTraffic(m,aboard);moveLoose();
         Threat coming;if(m)coming=threat(*m);const Threat *t=m?&coming:nullptr;
-        for(int i=0;i<crowd;i++)if(people[i].state==Person::Down)tumble(people[i]);else stroll(i,t);
+        for(int i=0;i<crowd;i++){
+            auto &w=people[i];
+            if(w.state==Person::Down){tumble(w);stir(w,m);}else if(w.state==Person::Rise)rise(w);else stroll(i,t);
+            if(w.state!=Person::Down)jaywalk(w);
+        }
         moveDog(t,m);sway();
     }
 };

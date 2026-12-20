@@ -9,7 +9,7 @@
 - Ryan 负责弹射开拍、双车胜利、牵引滑板撞车和屋顶结算。Aiden 负责医院、别墅、暂停和换角。44 句离线配音随应用打包，音量设为零时保留字幕。24 种结局各有台词，同一结局有多句时轮换，同一句 90 秒内只念一次。结局台词都有配音，见 [前后对照](Lines.jpg)。详见 [音轨说明](Assets/Booth/README.md)。
 - 比赛中按 **Return / Xbox Menu** 暂停和继续。暂停时用 **M / Xbox X** 切换评论员音量，依次为关闭、低、全音量。键盘 M 也可在比赛中使用。心电仪独立播放。
 - 结算时按 **I / Xbox RT** 展开或合上收据。Esc / B 优先合上收据。**Tab / LB** 仍进入街区。减少动态效果开启时直接切换。展开时左侧标题和台词淡出，换成模拟 X 光片。下山和弹射直接将原来的小片移到左侧放大。身体有撞击记录时展示本局最强撞击的部位与速度，仅有车身碰撞或没有可定位冲击时用例行胸片，不推断伤处。
-- 弹射和下山开场显示 3、2、1 和 action!，提前操作可跳过。推车起跑时显示 action!。街区里的人、狗、向日葵、秋千和篮筐都能撞到，撞倒一个人从片酬扣 $120，见 [对比图](Block.jpg)。抢救时当前画面压暗，心电与心音同时变化。抢救失败或欠费时显示下一位演员和资产后果，抢救成功时显示治疗后余额。空格 / A 确认，坠楼强制换角超时后自动继续。
+- 弹射和下山开场显示 3、2、1 和 action!，提前操作可跳过。推车起跑时显示 action!。街区里的人、狗、向日葵、秋千和篮筐都能撞到，撞倒一个人从片酬扣 $120，见 [对比图](Block.jpg)。被撞倒的人歇几秒会自己爬起来，抱怨两句再走回原处，后院的灌木能缓冲落地，见 [对比图](Recovery.jpg)。抢救时当前画面压暗，心电与心音同时变化。抢救失败或欠费时显示下一位演员和资产后果，抢救成功时显示治疗后余额。空格 / A 确认，坠楼强制换角超时后自动继续。
 
 
 ![选集](Events.jpg)
@@ -170,6 +170,13 @@ ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix
 "$app" --present
 # The whole 940 m tow in real time, one line per street.
 "$app" --lighting street
+# Air Mail's block from fixed cameras: yards, the five passers-by, one of them getting up (0-4).
+"$app" --block yards
+"$app" --block people
+"$app" --block rise 1
+"$app" --block rise 1 video   # .build/block-v*.jpg, 24 fps
+# 260 launches: counts frames where the lens is inside a building or looks through one.
+"$app" --block lens
 "$app" --street mail
 "$app" --street mail video
 ffmpeg -framerate 24 -i .build/mail-frame-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart .build/MailRun.mp4

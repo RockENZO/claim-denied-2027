@@ -117,7 +117,7 @@ static NSImage *picture(NSBitmapImageRep *rep){
 }
 // Re-dye the shared scan's tee and jeans for a generated hire. Colour tests keep skin, hair and seams.
 // shaven: paint skin over the scan's beard, for passers-by who should not have one.
-static NSImage *dyed(const float tee[3],int pants,bool shaven=false){
+static NSImage *dyed(const float tee[3],int pants,bool shaven=false,const float *hair=nullptr){
     static NSBitmapImageRep *base=rgba(runnerDiffuse);
     int W=int(base.pixelsWide),H=int(base.pixelsHigh);
     // 1 tee, 2 jeans, 3 the hem where either can show: decided by colour.
@@ -143,6 +143,15 @@ static NSImage *dyed(const float tee[3],int pants,bool shaven=false){
             for(int k=0;k<3;k++)rgb[k]=(1-blue)*q[k]/255.f+blue*std::min(1.f,lum*jean[k]/.19f);
         }
         for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(rgb[k]*255.f+.5f,0.f,255.f));
+    }
+    if(hair){
+        // Recolour hair and beard, leaving the eyes and the skin alone.
+        static auto scalp=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.44f&&(y<1.617f||y>1.645f)?1:0;},true);
+        for(size_t i=0;i<size_t(W)*H;i++)if(scalp[i]){
+            uint8_t *q=p+4*i;float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*g+.11f*b;
+            float dark=std::clamp((.40f-lum)/.16f,0.f,1.f);
+            for(int k=0;k<3;k++)q[k]=uint8_t(255*std::clamp((1-dark)*q[k]/255.f+dark*hair[k]*(.45f+2.1f*lum),0.f,1.f));
+        }
     }
     if(shaven){
         auto jaw=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.44f&&y<1.602f?1:0;},true);
@@ -256,12 +265,18 @@ static F3 expression(F3 p,float strain,float blink,const FaceMap &m=runnerMap){
     p.y+=dy;p.z+=dz;
     return p;
 }
+// Scan to dress a passer-by in, with its own dyed copy of that scan's material. Set around one animateRunner call.
+// turf: the ground is at zero and toes stay above it.
+// flat: how level each shoe is kept, for people who are standing rather than tumbling.
+struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;};
+static Extra extra;
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1){
     bool own=cast&&independent(style);
     NSData *mesh=own?ownBody[style].data:sourceData;
     const FaceMap &map=own?ownBody[style].map:runnerMap;
     bool heavy=material==fabric&&bulk!=0;   // only the player's performer carries the generated build
-    if(own)material=material==fabric?(ownDress?:ownBody[style].material):ownBody[style].material;
+    if(own&&extra.body>=0)material=extra.dress;
+    else if(own)material=material==fabric?(ownDress?:ownBody[style].material):ownBody[style].material;
     // Dual-quaternion skinning keeps twisted sleeves and bent knees full.
     simd_float4 real[24],dual[24];
     for(int j=0;j<24;j++){
@@ -500,6 +515,11 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             float lift=std::clamp((ankle.y-.15f*size)*5.f,0.f,1.f);
             toe=simd_mix(toe,ankle+simd_act(turn,legs[a+3]-legs[a+2]),lift);
         }
+        if(extra.flat[s]>0){
+            F3 front=simd_cross(up,point(g.side));front.y=0;
+            toe=simd_mix(toe,ankle+size*(F3{0,-.115f,0}+.1f*front),extra.flat[s]);
+        }
+        if(extra.turf)toe.y=std::max(toe.y,.035f);
         link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);
         auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
         F3 shoulder=hip+simd_act(lean,rest[b]-rest[0]);
@@ -518,12 +538,22 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             if(loose)elbow=simd_mix(elbow,free,go);
         }
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
-        link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);set(b+2,wrist,lower);
+        link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);
+        if(extra.turf){
+            // A palm pressed on the ground bends back at the wrist.
+            F3 d=simd_normalize(wrist-elbow);float floor=std::clamp((.035f-wrist.y)/.19f,-1.f,0.f);
+            if(d.y<floor){
+                F3 flat=F3{d.x,0,d.z};if(simd_length(flat)<.2f){flat=simd_cross(up,point(g.side));flat.y=0;}
+                F3 bent=simd_normalize(flat)*std::sqrt(1-floor*floor);bent.y=floor;lower=simd_mul(simd_quaternion(d,bent),lower);
+            }
+        }
+        set(b+2,wrist,lower);
     }
-    int style=cast>=0?cast:material==fabric?look:1;
+    bool stranger=extra.dress!=nil;
+    int style=stranger?(extra.body>=0?extra.body:extra.head):cast>=0?cast:material==fabric?look:1;
     float strain=stress>=0?stress:std::min(1.,g.fall*3+g.impact*.08);
     float blink=std::max(0.,1.-std::abs(std::fmod(g.time+style*.49,3.2)-1.8)/.085);
-    bool performer=material==fabric||cast>=0;
+    bool performer=stranger?extra.body>=0:material==fabric||cast>=0;
     deform(target,material,strain,blink,style,performer,size);
-    if(performer)costume(target,independent(style)?0:style);
+    if(performer&&!stranger)costume(target,independent(style)?0:style);
 }

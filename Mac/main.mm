@@ -555,9 +555,9 @@ static bool resultVisible(){
                     int prior=hill.hits,splashes=hill.yard.splashes;double horn=-9;
                     int panes=int(std::count_if(hill.yard.shattered.begin(),hill.yard.shattered.end(),[](double t){return t>0;}));
                     for(auto &v:hill.yard.traffic)horn=std::max(horn,v.horn);
-                    int struck=hill.yard.bystanders();double bark=hill.yard.dog.bark,rattle=hill.yard.rattle;
+                    int struck=hill.yard.bystanders();double bark=hill.yard.dog.bark,rattle=hill.yard.rattle,rustle=hill.yard.rustle;
                     hill.step(horizontal(),vertical());
-                    if(hill.sling)hearYard(hill.yard,panes,splashes,horn,struck,bark,rattle);
+                    if(hill.sling)hearYard(hill.yard,panes,splashes,horn,struck,bark,rattle,rustle);
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
                     if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
@@ -1187,6 +1187,63 @@ int main(int argc,char**argv){@autoreleasepool{
             }
         }
         return video||drop||tow.won()||((crash||kerb)&&struck)?0:1;
+    }
+    if(argc>1&&strcmp(argv[1],"--block")==0){
+        // Fixed cameras on the sling's block: --block people | yards | lens | rise [who 0-4] [video]
+        [view selectEvent:21];NSString *what=argc>2?@(argv[2]):@"yards";
+        auto shoot=[&](NSString *name,V eye,V look,double lensAngle){
+            syncHill();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];lens.position=xyz(eye);lens.camera.fieldOfView=lensAngle;[lens lookAt:xyz(look) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+            distant.position=lens.position;sunlight.position=xyz(V{look.x*.5,0,look.z-2}+V{-19,30,21});[SCNTransaction commit];[SCNTransaction flush];(void)view.snapshot;
+            auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+            [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}]writeToFile:[NSString stringWithFormat:@".build/block-%@.jpg",name] atomically:YES];
+        };
+        // Put the performer somewhere on the block, so people near the lens are drawn in full.
+        auto carry=[&](V at,V speed){hill.press();hill.step(0,0);hill.launch();hill.state=Canyon::Flying;hill.stroke=1;hill.time=2;V shift=at-hill.man.body[0];
+            for(int k=0;k<11;k++){hill.man.body[k]=hill.man.body[k]+shift;hill.man.prev[k]=hill.man.body[k]-speed*dt;}};
+        // Lowest point of the skinned mesh above the ground beneath it: shows floating or buried shoes.
+        auto sole=[&](int i){auto data=[locals[i].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;auto v=(const float*)data.data.bytes;double low=9;
+            for(long k=0;k<data.vectorCount;k++)low=std::min(low,double(v[8*k+1]));auto &w=hill.yard.people[i];return (w.p.y+low-Yard::ground(w.p.x,w.p.z))*1000;};
+        if([what isEqualToString:@"yards"]){
+            carry({0,12,-30},{});
+            shoot(@"shop",{-1.6,3.4,-43.4},{.9,.4,-50.8},46);shoot(@"hedge",{6,3.0,-12.6},{7.6,.6,-21.4},50);shoot(@"pool",{1,3.4,-35.6},{.5,.5,-44.4},58);
+        }else if([what isEqualToString:@"lens"]){
+            // Every tick of 260 launches: is the lens inside a building, is a wall in front of it, and how fast does it move?
+            int ticks=0,inside=0,hidden=0,jumps=0;double worst=0;static constexpr double houses[][6]={{11.4,1.2,-40,1.6,1.2,1.6},{8,2.1,-52.4,5.2,2.1,4.6},{-12.3,1.1,-55.8,1.3,1.1,1.1}};
+            for(int x=-12;x<=12;x+=2)for(int angle=24;angle<=64;angle+=10)for(int draw=44;draw<=104;draw+=20){
+                hill=freshHill(true);hill.angle=angle;hill.press();for(int i=0;i<draw;i++)hill.step(0,0);hill.launch();SCNVector3 last{};bool first=true;
+                for(int i=0;i<1600&&hill.state==Canyon::Flying;i++){
+                    V q=hill.man.body[0],v=(q-hill.man.prev[0])*(1/dt);hill.step(std::clamp((x-q.x)*.6-v.x*.45,-1.,1.),0);if(hill.state!=Canyon::Flying)break;
+                    filmYard(hill);auto e=lens.position;V p=hill.man.body[0],d=p-V{e.x,e.y,e.z};ticks++;
+                    for(auto &h:houses){
+                        if(h[3]>4&&Yard::inBay(p))continue;
+                        auto in=[&](double t){return std::abs(e.x+d.x*t-h[0])<h[3]&&std::abs(e.y+d.y*t-h[1])<h[4]&&std::abs(e.z+d.z*t-h[2])<h[5];};
+                        inside+=in(0);bool wall=false;for(int k=0;k<20;k++)wall|=in(k/20.);hidden+=wall;
+                    }
+                    if(!first){double moved=(V{e.x,e.y,e.z}-V{last.x,last.y,last.z}).len();worst=std::max(worst,moved);jumps+=moved>.6;}last=e;first=false;
+                }
+            }
+            printf("lens: %d ticks, inside a building %d, performer behind a wall %d, %d jumps over 0.6 m, largest %.2f m\n",ticks,inside,hidden,jumps,worst);
+        }else if([what isEqualToString:@"people"]){
+            for(int i=0;i<Yard::crowd;i++){
+                hill=freshHill(true);auto &w=hill.yard.people[i];V front=Yard::facing(w.yaw);carry(w.p-front*4+V{0,6,0},{});
+                shoot([NSString stringWithFormat:@"person%d",i],w.p+front*1.9+V{0,1.62,0},w.p+V{0,1.22,0},40);
+                shoot([NSString stringWithFormat:@"stand%d",i],w.p+front*2.2+V{1.2,.75,0},w.p+V{0,.75,0},44);
+                printf("person %d: lowest point of the shoes %.0f mm off the ground\n",i,sole(i));
+            }
+        }else{
+            int who=argc>3?std::clamp(atoi(argv[3]),0,Yard::crowd-1):1;bool video=argc>4;
+            auto &w=hill.yard.people[who];carry(w.p+V{0,1,.75},{0,0,-9});int shot=0,since=-1;V centre{};
+            for(int i=0;i<2400;i++)@autoreleasepool{
+                if(hill.state==Canyon::Flying)hill.step(0,0);else hill.yard.step(nullptr,false);
+                if(since<0&&w.still>.65){since=i;centre=w.body[0];centre.y=0;}
+                if(since<0)continue;
+                int age=i-since;if(age>960)break;
+                if(video?age%5==0:age%72==0){if(hill.state!=Canyon::Flying){hill.man.body[0]=centre+V{0,9,0};}
+                    shoot(video?[NSString stringWithFormat:@"v%04d",age/5]:[NSString stringWithFormat:@"rise%d-%02d",who,shot++],centre+V{2.5,1.75,3.1},centre+V{0,.72,0},44);if(!video)printf("who %d, %.1f s: lowest point %.0f mm off the ground\n",who,age*dt,sole(who));}
+            }
+            printf("who %d: state %d, %.1f m from where they fell\n",who,int(w.state),(V{w.p.x,0,w.p.z}-centre).len());
+        }
+        return 0;
     }
     if(argc>1&&strcmp(argv[1],"--air")==0){
         // One aimed launch from fixed inputs: --air [glass|parked|smash|slide|pool|bay|traffic|forward|neighbour|bather|mechanic|courier|worker|dog|flowers|swing|hoop] [wait ticks] [all|video].

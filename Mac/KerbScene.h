@@ -210,7 +210,7 @@ static void syncKerb(const Tow &t){
         if((hip-t.board).len()<26||!n.geometry){
             shown.phase=Game::Fall;shown.released=false;shown.stature=1;shown.side=w.side;shown.time=t.time+i*.7;shown.fall=0;shown.impact=0;
             for(int k=0;k<11;k++)shown.body[k]=w.body[k]-w.p;
-            animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:w.alarm*.8));folkDrawn++;
+            extra.flat[0]=extra.flat[1]=down?0:1;animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:w.alarm*.8));extra={};folkDrawn++;
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
             if(auto skirt=folkSkirt[i]){V a=shown.body[0]+V{0,.06,0},b=(shown.body[7]+shown.body[9])*.5;if((b-a).len()<.05)b=a-V{0,.4,0};V along=unit(unit(b-a)+V{0,-1.1,0});b=a+along*.45;V behind=unit(V{-w.side.z,0,w.side.x});aim(skirt,b+along*.20+behind*.03,a+behind*.03);}
         }

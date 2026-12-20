@@ -2,7 +2,8 @@
 // picket fence; patio, swings and trampoline; court and greenhouse; pool; repair shop; live road; building site.
 static SCNNode *looseNodes[Yard::looseCount],*vehicles[Yard::vehicleCount],*panes[Yard::paneCount],*shards[Yard::paneCount];
 static SCNNode *liftCar,*liftArms,*parkedCar,*redWreck,*bedNode,*waters[2],*rings3[6],*spray[26],*pouch,*strands[2][10],*dogBody,*dogTail,*dogHead,*dogNeck,*dogLegs[4][2],*swings[2],*stems[Yard::flowerCount],*blooms[Yard::flowerCount],*rimNode,*netNode,*locals[Yard::crowd],*localHats[Yard::crowd],*crowns[2];
-static SCNMaterial *localCloth[Yard::crowd];
+static SCNMaterial *localCloth[Yard::crowd],*localScan[Yard::crowd];
+static SCNNode *hedges[Yard::shrubCount];
 static SCNScene *yardStage;
 static double easeIn(double t){t=std::clamp(t,0.,1.);return t*t*(3-2*t);}
 static int dentsShown[Yard::vehicleCount+1];
@@ -152,6 +153,21 @@ static SCNGeometry *bloom(int seed){
     m.dome(z*.008,z,.060,.024,0x2c1708,0x7a4a16);
     auto g=m.made();g.firstMaterial.selfIllumination.contents=rgb(0xc8b4a0);return g;
 }
+// A round shrub: a dark core under overlapping leaves, lighter toward the top and the outside.
+static SCNGeometry *shrub(const Yard::Shrub &s,int seed){
+    Painted m;V mid={0,s.h*.45,0};
+    auto out=[&](double a,double up){double c=std::sqrt(std::max(0.,1-up*up));return V{c*cos(a),up,c*sin(a)};};
+    auto skinAt=[&](V d,double f){double lump=f*(1+.10*sin(d.x*7+seed)+.08*sin(d.y*9+d.z*6+seed*2.));return mid+V{d.x*s.r*lump,d.y*s.h*.55*lump,d.z*s.r*lump};};
+    constexpr int rings=7,around=14;unsigned first=unsigned(m.p.size());
+    for(int j=0;j<=rings;j++)for(int k=0;k<=around;k++){V d=out(k*2*M_PI/around,-1+2.*j/rings);m.add(skinAt(d,.80),d,0x1d3316);}
+    for(int j=0;j<rings;j++)for(int k=0;k<around;k++){unsigned i=first+j*(around+1)+k;m.tri.insert(m.tri.end(),{i,i+1,i+around+2,i,i+around+2,i+around+1});}
+    for(int i=0;i<640;i++){
+        double up=-.85+1.85*(i+.5)/640;V d=out(i*2.39996+seed,up);double f=.80+.22*(.5+.5*sin(i*5.7));V at=skinAt(d,f);
+        V tilt=unit(d+V{.5*sin(i*3.1),.35+.4*sin(i*1.9),.5*cos(i*4.3)}),across=unit(V{tilt.y*d.z-tilt.z*d.y,tilt.z*d.x-tilt.x*d.z,tilt.x*d.y-tilt.y*d.x}+V{1e-4,0,0});
+        bool top=up>.2;m.blade(at,tilt*(.10+.035*sin(i*2.3)),across*.034,unit(d+V{0,.5,0}),top?0x3d6527:0x2c4c20,i%4==0?0x7da24c:top?0x5f8a3a:0x416a2c);
+    }
+    auto g=m.made();g.firstMaterial.selfIllumination.contents=rgb(0x2c2c2c);return g;
+}
 // A dog in pieces: trunk, neck, head, tail and two bones per leg, posed from its state.
 static constexpr int rust=0x7b4522;
 static void makeDog(SCNNode *stage){
@@ -227,9 +243,19 @@ static SCNNode *looseModel(SCNNode *stage,int kind,int index){
         case Yard::Loo:{box(n,{0,-.05,0},{1.06,2.1,1.06},0x2c6fb3,.03);box(n,{0,1.06,0},{1.14,.1,1.14},0xe9eef0,.04);box(n,{0,-.07,.535},{.78,1.84,.03},0x3f87ce,.02);
             auto plate=box(n,{0,.55,.556},{.56,.3,.01},white);plate.geometry.firstMaterial.diffuse.contents=drawn(224,120,^{wash(0,0,224,120,0xf4f2e8);print(@"CLAIMS",112,2,52,0x1d3c66);print(@"OFFICE",112,56,52,0x1d3c66);});
             pipe3(n,{.3,-.1,.55},{.3,.06,.55},.016,0x202326);break;}
+        case Yard::Picnic:{// Grey planks on two A-frames, a bench down each side, as in the original's shop yard.
+            constexpr int plank[]={0xa39a88,0x968d7b,0xaca392};
+            for(int i=0;i<5;i++)box(n,{0,.35,-.30+.15*i},{1.5,.045,.138},plank[(i+index)%3],.006);
+            for(double s:{-1.,1.})for(int i=0;i<2;i++)box(n,{0,.05,s*(.56+.15*i)},{1.5,.04,.138},plank[(i+index+1)%3],.006);
+            for(double x:{-.52,.52}){box(n,{x,.30,0},{.07,.07,.70},0x7f7665);box(n,{x,.0,0},{.07,.08,1.42},0x7f7665);
+                for(double s:{-1.,1.})pipe3(n,{x+.05,.31,s*.24},{x+.05,-.38,s*.60},.034,0x7f7665);}
+            if(index%2){box(n,{-.28,.385,.08},{.30,.02,.22},0xc9b48a,.004);oval(n,{-.28,.41,.08},{.06,.02,.05},0xd8a24a);pipe3(n,{.22,.37,-.12},{.22,.49,-.12},.032,0xb3221b);}
+            else{box(n,{.25,.43,.05},{.34,.12,.2},0xb5211e,.02);pipe3(n,{.18,.50,.05},{.32,.50,.05},.01,0xd7dadb);}
+            break;}
     }
     return n;
 }
+static constexpr int localBody[Yard::crowd]={1,3,0,0,0},localHead[Yard::crowd]={1,1,2,3,1};
 static void makeYard(SCNNode *stage){
     yardStage=valley;
     std::fill(std::begin(dentsShown),std::end(dentsShown),0);
@@ -267,6 +293,8 @@ static void makeYard(SCNNode *stage){
     for(int i=0;i<150;i++)box(still,{-14.9+.2*i,.98,-9.3},{.092,.092,.028},0xf1ede2).eulerAngles=xyz({0,0,M_PI_4});
     for(double y:{.3,.76})box(still,{0,y,-9.34},{30,.09,.04},0xe2dccd);
     makeDog(stage);
+    for(int i=0;i<Yard::shrubCount;i++){auto &s=Yard::shrubs[i];hedges[i]=node(stage,nil,{s.x,0,s.z},0);hedges[i].geometry=shrub(s,i);
+        auto shade=oval(stage,{s.x,.012,s.z},{s.r*1.15,.002,s.r*1.15},0x0c140a);shade.opacity=.38;shade.castsShadow=NO;}
     // Patio, swings, slide, trampoline.
     auto bricks=drawn(256,256,^{wash(0,0,256,256,0x9a8577);for(int y=0;y<8;y++)for(int x=-1;x<5;x++)wash(x*64+(y%2)*32+2,y*32+2,60,28,(x*7+y*3)%3?0xb57a62:(x+y)%2?0xa86b56:0xc08a70);});
     auto patio=node(still,[SCNCylinder cylinderWithRadius:4.1 height:.04],{-8.6,.0,-14.4},white);((SCNCylinder*)patio.geometry).radialSegmentCount=40;
@@ -384,8 +412,13 @@ static void makeYard(SCNNode *stage){
     for(int i=0;i<46;i++){double x=-14+.62*i,z=i%3?-92.6:-72.5;for(int k=0;k<4;k++){V r={x+.1*k,.02,z+.07*k};pipe3(still,r,r+V{.14*sin(k*2.+i),.34+.1*sin(i*2.),.06},.016,0xa8a63c);}}
     // Magenta by the trampoline, yellow at the pool, magenta among the bikes, red on the pavement, as in the original; ours wears the hard hat.
     static const float shirts[Yard::crowd][3]={{.52f,.05f,.28f},{.88f,.76f,.34f},{.44f,.06f,.22f},{.66f,.07f,.06f},{.86f,.36f,.05f}};static constexpr int trousers[]={1,2,3,0,2};static NSImage *worn[Yard::crowd];
+    static constexpr float grey[]={.66f,.65f,.63f},sandy[]={.62f,.42f,.22f};
     for(int i=0;i<Yard::crowd;i++){
-        if(!worn[i])worn[i]=dyed(shirts[i],trousers[i]);
+        if(!worn[i])worn[i]=dyed(shirts[i],trousers[i],false,i==Yard::Mechanic?grey:i==Yard::Courier?sandy:nullptr);
+        // Two of them have a scan of their own: the hiker next door in a magenta jacket, the fisherman in his yellow raincoat by the pool.
+        static SCNMaterial *scans[Yard::crowd];int own=localBody[i];
+        if(own&&!scans[i]&&ownBody[own].data){scans[i]=[ownBody[own].material copy];scans[i].diffuse.contents=garment(own,shirts[i]);}
+        localScan[i]=scans[i];
         auto m=localCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=worn[i];
         yardShade[i].build(stage);
         locals[i]=node(stage,nil,{},0);localHats[i]=nil;if(i!=Yard::Worker&&i!=Yard::Courier)continue;
@@ -532,22 +565,32 @@ static void syncYard(const Canyon &c){
         if(f.off){b.position=SCNVector3Make(f.at[0],f.at[1],f.at[2]);double t=f.landed?1:std::min(1.,1.4-f.at[1]);b.simdOrientation=simd_quaternion(float(-M_PI_2*std::clamp(t,0.,1.)),F3{1,0,0});}
         else{b.simdPosition=n.simdPosition+simd_act(tip,F3{0,float(h),.03f});b.simdOrientation=simd_mul(tip,simd_quaternion(float(.22*sin(i*1.9)),F3{0,1,0}));}
     }
+    for(int i=0;i<Yard::shrubCount;i++){
+        auto &b=y.bushes[i];double x=b.x+.012*sin(now*1.1+i),z=b.z+.01*sin(now*.9+i*2),lean=std::max(1e-6,std::hypot(x,z));auto n=hedges[i];
+        n.simdOrientation=simd_quaternion(float(lean),F3{float(z/lean),0,float(-x/lean)});n.scale=xyz({1+.14*b.press,1-.30*b.press,1+.14*b.press});
+        V at={Yard::shrubs[i].x,.6,Yard::shrubs[i].z};n.opacity=at.z>hip.z+.4&&(at-hip).len()<1.8?.35:1;
+    }
     rimNode.eulerAngles=xyz({y.droop,0,0});
     static V hung{9,9,9};static double tipped=9;
     if(!netNode.geometry||(hung-y.net).len()>.002||std::abs(tipped-y.droop)>.004){hung=y.net;tipped=y.droop;netNode.geometry=netting(y);}
     for(int k=0;k<2;k++)swings[k].eulerAngles=xyz({y.swing[k].angle,0,0});
     static Game cameo;static unsigned beat=0;beat++;
     for(int i=0;i<Yard::crowd;i++){
-        auto &w=y.people[i];auto n=locals[i];double away=(w.body[0]-hip).len();bool down=w.state==Yard::Person::Down;
+        auto &w=y.people[i];auto n=locals[i];double away=(w.body[0]-hip).len();bool down=w.state==Yard::Person::Down,rising=w.state==Yard::Person::Rise;
         yardShade[i].sync(w,away,[](V p){return Yard::ground(p.x,p.z);});
         // Skinning is the cost here: every frame up close, every third one further off, none once out of sight or lying still.
         static double posed[Yard::crowd];bool jumped=std::abs(now-posed[i])>.2;
-        if(!n.geometry||jumped||(away<(down?40:24)&&(away<9||(beat+i)%3==0)&&!(down&&w.still>.7)))posed[i]=now;
+        if(!n.geometry||jumped||(away<(down||rising?40:24)&&(away<9||(beat+i)%3==0)&&!(down&&w.still>.7)))posed[i]=now;
         else{if(!down)n.position=xyz(w.p);continue;}
         n.position=xyz(w.p);
         cameo.phase=Game::Fall;cameo.released=false;cameo.stature=1;cameo.side=w.side;cameo.time=now+i*.7;cameo.fall=cameo.impact=0;
         for(int k=0;k<11;k++)cameo.body[k]=w.body[k]-w.p;
-        animateRunner(cameo,n,localCloth[i],nullptr,float(w.state==Yard::Person::Down?.9:w.alarm*.8));
+        // Whoever the player is using stays out of the crowd.
+        bool own=localScan[i]&&look!=localBody[i];extra={own?localBody[i]:-1,localHead[i],own?localScan[i]:localCloth[i]};
+        // Soles on the ground while upright. Getting up, the planted shoe settles first and the kneeling one last.
+        double risen=w.up.time/w.up.slow;for(int k=0;k<2;k++)extra.flat[k]=down?0:rising?float(easeIn((risen-(!k?2.4:w.up.prone?1.8:.3))/.45)):1;
+        extra.turf=rising;
+        animateRunner(cameo,n,localCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(auto hat=localHats[i]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
     // Sling. Rope sags a little under load and falls slack after the release.
@@ -565,6 +608,36 @@ static void syncYard(const Canyon &c){
         for(int k=0;k<10;k++){V a=along(k*.1),b=along((k+1)*.1);a.y=std::max(a.y,.04);b.y=std::max(b.y,.04);aim(strands[i][k],a,b);strands[i][k].scale=xyz({1,(b-a).len()*1.04,1});}
     }
 }
+// Swing round a building that has come between the lens and the performer, by the smallest angle that clears it.
+// The swing is eased over time, so a body sliding past a corner does not make the picture jump.
+static V clearView(V eye,V p,double time){
+    static double swing[3]={},seen=-1;double gone=time-seen;seen=time;bool cut=gone<0||gone>.25;
+    struct House {V c,h;double turn;};
+    static constexpr House houses[]={{{11.4,1.2,-40},{1.8,1.3,1.8},-1},{{8,2.1,-52.4},{5.35,2.15,4.75},-1},{{-12.3,1.1,-55.8},{1.5,1.3,1.3},1}};
+    for(int n=0;n<3;n++){
+        auto &k=houses[n];double want=0;
+        // Standing on the roof or flying over it, there is nothing in the way.
+        double w=k.h.x>4&&Yard::inBay(p)?0:std::clamp((k.h.y*2+1.5-p.y)/1.2,0.,1.);
+        // Far enough out that the near plane does not slice the wall open, but never past the performer.
+        double gap=std::max(std::abs(p.x-k.c.x)-k.h.x,std::abs(p.z-k.c.z)-k.h.z),room=std::clamp(gap-.05,.05,1.15);
+        V half=k.h+V{room,.35,room},d=eye-p;
+        auto blocked=[&](double a){
+            V go={d.x*cos(a)-d.z*sin(a),d.y,d.x*sin(a)+d.z*cos(a)};double in=0,out=1;
+            for(int i=0;i<3;i++){double o=i==0?p.x-k.c.x:i==1?p.y-k.c.y:p.z-k.c.z,v=i==0?go.x:i==1?go.y:go.z,h=i==0?half.x:i==1?half.y:half.z;
+                if(std::abs(v)<1e-9){if(std::abs(o)>h)return false;continue;}
+                double a0=(-h-o)/v,b0=(h-o)/v;in=std::max(in,std::min(a0,b0));out=std::min(out,std::max(a0,b0));}
+            return in<out;
+        };
+        if(w>0&&blocked(0)){
+            double a=0;for(;a<3&&blocked(k.turn*-a);)a+=.05;
+            double low=std::max(0.,a-.05);for(int i=0;i<8;i++){double m=(low+a)*.5;(blocked(k.turn*-m)?low:a)=m;}
+            want=-k.turn*w*a;
+        }
+        double a=swing[n]=cut?want:swing[n]+std::clamp(want-swing[n],-4.5*gone,4.5*gone);
+        if(a!=0)eye=p+V{d.x*cos(a)-d.z*sin(a),d.y,d.x*sin(a)+d.z*cos(a)};
+    }
+    return eye;
+}
 static void filmYard(const Canyon &c){
     const Yard &y=c.yard;V p=c.man.body[0];double size=c.man.stature;
     bool waiting=c.state<Canyon::Flying||(c.state==Canyon::Done&&c.time==0);
@@ -579,6 +652,7 @@ static void filmYard(const Canyon &c){
         eye={std::clamp(p.x+(p.x>Yard::hoist.x?1.2:-1.2),4.2,11.9),2.15,std::max(p.z+3.6,-50.2)};look=p+V{0,.1,-.4};
     }
     if(c.aboard)eye=p+V{2.8,2.4,5.6};
+    else eye=clearView(eye,p,c.time);
     // Fences are no taller than this, so clear them when the body rests against one.
     for(double z:{-9.3,-22.6,-33.8,-45.4,-58.8,-71.6})if(p.z<z&&eye.z>z&&p.z>z-5)eye.y=std::max(eye.y,p.y+(z==-71.6?3.1:2.7));
     (void)y;

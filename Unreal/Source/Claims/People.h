@@ -6,7 +6,7 @@ namespace Roof {
 struct People {
     enum Role:uint8_t {Sweeper,Cane,Magenta,Cap};
     struct Walker {
-        enum State:uint8_t {Stroll,Dodge,Down} state=Stroll;
+        enum State:uint8_t {Stroll,Dodge,Down,Rise} state=Stroll;
         double s=0,x=0,sense=1,phase=0,alarm=0,noticed=0,still=0,impact=0;
         bool struck=false;          // by the performer, not by a car
         V p,v,side{1,0,0};
@@ -118,6 +118,87 @@ struct People {
             V relative=w.body[k]-w.prev[k]-w.v*dt;
             if(relative.len()>6*dt)w.prev[k]=w.body[k]-w.v*dt-unit(relative)*(6*dt);
         }
+    }
+    // Middle joint of a two-bone limb, bent toward a hint. The far end is pulled in when out of reach.
+    static V hinge(V root,V &end,double upper,double lower,V hint){
+        V d=end-root;double reach=std::max(1e-6,d.len()),most=(upper+lower)*.995,least=std::abs(upper-lower)+.02;
+        if(reach>most||reach<least){double to=reach>most?most:least;d=d*(to/reach);end=root+d;reach=to;}
+        V along=unit(d),bend=hint-along*dot(hint,along);
+        if(bend.len()<1e-4)bend=V{along.y,-along.x,0}+V{0,0,.01};
+        double a=(upper*upper-lower*lower+reach*reach)/(2*reach);
+        return root+along*a+unit(bend)*std::sqrt(std::max(0.,upper*upper-a*a));
+    }
+    static double segment(int a,int b){return (pose[a]-pose[b]).len();}
+    // Back on their feet: sit up or push up, one knee, hands on thighs, upright. The right shoe is planted
+    // where they will stand, and every stage is solved with the ragdoll's own bone lengths.
+    struct Recovery {
+        std::array<V,11> from{};V fromSide{1,0,0},base{},face{0,0,-1};double time=0,slow=1;bool prone=false;
+        static constexpr double stages[]={.95,.45,.85,.65,.30,.65};
+        double length()const{double t=0;for(double s:stages)t+=s;return t*slow;}
+    };
+    struct Frame {V hip,spine,head,hand[2],foot[2],elbow[2],knee[2];};
+    static Frame read(const std::array<V,11> &b){
+        Frame f;f.hip=b[0];f.spine=unit(b[1]-b[0]);f.head=unit(b[2]-b[1]);
+        for(int k=0;k<2;k++){f.hand[k]=b[4+2*k];f.foot[k]=b[8+2*k];f.elbow[k]=unit(b[3+2*k]-(b[1]+b[4+2*k])*.5);f.knee[k]=unit(b[7+2*k]-(b[0]+b[8+2*k])*.5);}
+        return f;
+    }
+    // Key poses with the feet's final spot as origin, facing -z.
+    static Frame key(int which,bool prone){
+        constexpr V ahead{0,.3,-1},under{0,-1,-.25},back{0,-.2,1};
+        if(which==0&&prone)return {{0,.585,.42},unit({0,.22,-.97}),unit({0,.12,-1}),{{-.21,.08,-.08},{.21,.08,-.08}},{{-.13,.09,.80},{.13,.09,.80}},{{-1,0,.5},{1,0,.5}},{under,under}};
+        if(which==0)return {{0,.18,.44},unit({0,.93,.36}),unit({0,.95,-.3}),{{-.30,.08,.84},{.30,.08,.84}},{{-.15,.15,.03},{.13,.15,0}},{back,back},{{-.15,1,-.2},{.15,1,-.2}}};
+        if(which==1)return {{0,.585,.42},unit({0,.93,-.37}),unit({0,.96,-.28}),{{-.04,.67,.02},{.14,.64,0}},{{-.13,.09,.80},{.13,.15,0}},{{-1,-.2,.3},{1,-.2,.3}},{under,ahead}};
+        return {{0,.80,.15},unit({0,.82,-.57}),unit({0,.86,-.5}),{{-.17,.62,-.09},{.17,.62,-.09}},{{-.13,.15,0},{.13,.15,0}},{{-1,0,.6},{1,0,.6}},{ahead,ahead}};
+    }
+    // floor(x,z) gives the height of the ground. Returns false once they stand.
+    template<class Floor> static bool recover(Walker &w,Recovery &r,Role role,Floor floor){
+        r.time+=dt;double t=r.time/r.slow;int at=0;while(at<5&&t>=Recovery::stages[at])t-=Recovery::stages[at++];
+        double u=std::clamp(t/Recovery::stages[at],0.,1.),s=u*u*(3-2*u);V right={-r.face.z,0,r.face.x},up={0,1,0};
+        auto turn=[&](V l){return right*l.x+up*l.y-r.face*l.z;};
+        auto place=[&](V l){V p=r.base+turn(l);p.y+=std::clamp(floor(p.x,p.z)-r.base.y,-.25,.25);return p;};
+        std::array<V,11> stood;{V local[11];stance(role,w.phase,0,0,0,local);for(int k=0;k<11;k++)stood[k]=r.base+turn(local[k]);}
+        auto posed=[&](int k)->Frame{
+            if(k<0)return read(r.from);
+            if(k>2)return read(stood);
+            Frame f=key(k,r.prone);f.hip=place(f.hip);f.spine=turn(f.spine);f.head=turn(f.head);
+            for(int j=0;j<2;j++){f.hand[j]=place(f.hand[j]);f.foot[j]=place(f.foot[j]);f.elbow[j]=turn(f.elbow[j]);f.knee[j]=turn(f.knee[j]);}
+            return f;
+        };
+        // Stages 1 and 4 are pauses: a shake of the head, then a breath with both hands on the thighs.
+        static constexpr int before[]={-1,0,0,1,2,2},after[]={0,0,1,2,2,3};
+        Frame a=posed(before[at]),b=posed(after[at]);
+        auto mix=[&](V p,V q){return p+(q-p)*s;};auto way=[&](V p,V q){V d=mix(p,q);return d.len()>.05?unit(d):unit(d+up*.1);};
+        auto carry=[&](V p,V q){V d=q-p;d.y=0;return mix(p,q)+up*(std::min(.13,d.len()*.22)*std::sin(M_PI*u));};
+        double sway=at==1||at==4?.22*std::sin(u*4*M_PI)*std::sin(u*M_PI):0;
+        auto &o=w.body;w.prev=o;
+        o[0]=mix(a.hip,b.hip);o[1]=o[0]+way(a.spine,b.spine)*segment(0,1);o[2]=o[1]+unit(way(a.head,b.head)+right*sway)*segment(1,2);
+        // Elbows and knees swing round from where they last were, so a limb never flips through itself.
+        auto bend=[&](int root,int mid,int end,V want){
+            V was=w.prev[mid]-(w.prev[root]+w.prev[end])*.5;was=was.len()>.02?unit(was):want;
+            V along=unit(o[end]-o[root]),side{along.y*want.z-along.z*want.y,along.z*want.x-along.x*want.z,along.x*want.y-along.y*want.x};
+            V hint=was*.9+want*.1+side*(dot(was,want)<-.8?.04:0.)+up*(want.y>.5?.08:0.);
+            return hinge(o[root],o[end],segment(root,mid),segment(mid,end),hint);
+        };
+        for(int k=0;k<2;k++){
+            o[4+2*k]=carry(a.hand[k],b.hand[k]);o[8+2*k]=carry(a.foot[k],b.foot[k]);
+            o[3+2*k]=bend(1,3+2*k,4+2*k,way(a.elbow[k],b.elbow[k]));o[7+2*k]=bend(0,7+2*k,8+2*k,way(a.knee[k],b.knee[k]));
+        }
+        // Meet the ragdoll's last pose and the standing pose exactly.
+        if(!at)for(int k=0;k<11;k++)o[k]=o[k]+(w.prev[k]-o[k])*std::max(0.,1-t*6);
+        if(at==5)for(int k=0;k<11;k++)o[k]=o[k]*(1-s*s)+stood[k]*(s*s);
+        for(int k=0;k<11;k++){double low=std::max(-.25,floor(o[k].x,o[k].z)-r.base.y)+r.base.y+(k==2?.15:k<2?.16:.06);if(o[k].y<low)o[k].y=std::min(low,o[k].y+(at?1.:s)*(low-o[k].y));}
+        w.side=way(at?right:r.fromSide,right);w.p=V{o[0].x,r.base.y,o[0].z};w.v={};
+        if(at<5||u<1)return true;
+        w.p=r.base;w.side=right;w.state=Walker::Stroll;w.posed=true;w.progress=1;w.gait=w.alarm=w.noticed=w.still=0;
+        w.drift=w.lean=w.leanRate={};w.body=stood;w.prev=stood;return false;
+    }
+    // A raised fist for whoever did this. Weight 0 leaves the pose exactly as it was.
+    static void complain(Walker &w,double weight,double time){
+        if(weight<=0)return;
+        auto &o=w.body;V right=w.side,front={right.z,0,-right.x},up={0,1,0};
+        V hint=unit(o[5]-(o[1]+o[6])*.5)*(1-weight)+(right*.8-up*.7)*weight;
+        V fist=o[1]+right*.30+front*.24+up*(.36+.05*std::sin(time*19));
+        o[6]=o[6]+(fist-o[6])*weight;o[5]=hinge(o[1],o[6],segment(1,3),segment(3,4),hint);
     }
     struct Bone {int a,b;double r;};
     static constexpr Bone limbs[]={{0,1,.15},{1,2,.12},{7,8,.06},{9,10,.06},{0,7,.08},{0,9,.08},{3,4,.045},{5,6,.045},{1,3,.05},{1,5,.05}};
