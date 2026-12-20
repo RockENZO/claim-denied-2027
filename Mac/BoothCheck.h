@@ -1,4 +1,5 @@
 #pragma once
+#include <set>
 // --booth: every ending resolves to its own caption, replay and redraw never rotate it. Saves the screens.
 static int boothCheck(Play *view){
     using S=Booth::Script;
@@ -12,7 +13,7 @@ static int boothCheck(Play *view){
     };
     const char *names[]={"cart-won","cart-parked","cart-passenger","cart-lost","duel-won","duel-lost","duel-tied","round-won","round-lost","round-tied",
         "hill-won","hill-gold","hill-lost","air-won","air-lost","public","tow-car","tow-won","tow-released","tow-lost","riot-fell","riot-won","riot-bailed","riot-time"};
-    int silent=0;
+    int silent=0,voiced=0;
     for(int m=0;m<S::MomentCount;m++)@autoreleasepool{
         life=Career{};life.cash=20000;life.salt=721;wardrobe();
         S::Moment found;
@@ -56,6 +57,19 @@ static int boothCheck(Play *view){
         [view.hud display];shot(@(names[m]));
         assert(Booth::script.turn==turn+1&&[line isEqual:Booth::caption(found)]);
         for(int i:S::options(found))silent+=!Booth::clip(i);
+        // The live path, stopped before the delayed start, so the check itself stays quiet and saves nothing.
+        auto keep=Booth::script;int keepLevel=Booth::level;Booth::script=S();Booth::level=2;
+        std::set<int> queued;
+        for(size_t k=0;k<S::options(found).size();k++){
+            saveEnabled=true;Booth::verdict(found);saveEnabled=false;
+            int i=Booth::script.line;
+            assert(Booth::host==Booth::clip(i));
+            if(Booth::host){assert(Booth::host.playing&&Booth::host.volume>.8);[Booth::host stop];queued.insert(i);}
+        }
+        voiced+=int(queued.size());
+        saveEnabled=true;Booth::verdict(found);assert(!Booth::host);            // same line again too soon
+        Booth::script=S();Booth::level=0;Booth::verdict(found);assert(!Booth::host);   // commentary off
+        saveEnabled=false;Booth::script=keep;Booth::level=keepLevel;
         printf("%-15s %s\n",names[m],line.UTF8String);
     }
     // The original counts downhill in and calls action on the roof.
@@ -68,6 +82,6 @@ static int boothCheck(Play *view){
         [view selectEvent:key];[view action:49];[view simulate:.3];
         assert(game.phase==Game::Drive);shot([NSString stringWithFormat:@"action-%d",key]);
     }
-    printf("Booth: %d endings matched, %d options still caption-only\n",int(S::MomentCount),silent);
+    printf("Booth: %d endings matched, %d lines queued to the speaker, %d options still caption-only\n",int(S::MomentCount),voiced,silent);
     return 0;
 }

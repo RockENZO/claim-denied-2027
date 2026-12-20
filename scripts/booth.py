@@ -97,6 +97,8 @@ def render(names):
                 # Prefer exact words, then a comfortable 2.2 to 3.4 words per second.
                 pace = len(words(text)) / seconds
                 score = match(text, heard) - .15 * max(0, 2.2 - pace, pace - 3.4)
+                if "?" in heard and "?" not in text:   # a rising read spoils a flat punchline
+                    score -= .2
                 if best is None or score > best[0]:
                     best = (score, seed, heard, seconds, done.read_bytes())
             if best[0] > .999:
