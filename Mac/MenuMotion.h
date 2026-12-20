@@ -10,6 +10,10 @@ struct MenuMotion {
         t=std::clamp(t,0.,1.);
         return t*t*(3-2*t);
     }
+    double envelope(double age,double duration,double attack,double release)const{
+        if(age<0||age>=duration)return 0;
+        return enabled?ease(age/attack)*ease((duration-age)/release):1;
+    }
     double weight(int i,int selected)const{
         double t=ease(elapsed/.26);
         return from[i]*(1-t)+(i==selected?t:0);

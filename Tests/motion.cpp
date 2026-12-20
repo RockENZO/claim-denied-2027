@@ -5,11 +5,16 @@
 
 int main(){
     MenuMotion m;
+    assert(m.envelope(.001,.56,.04,.1)==1&&m.envelope(.56,.56,.04,.1)==0);
     m.turn(1);
     assert(m.weight(2,2)==1);
     m.cross(false);assert(m.reveal==0);
     m.cross(true);assert(m.reveal==1);
     m.enabled=true;
+    assert(m.envelope(-.1,.56,.04,.1)==0);
+    assert(std::abs(m.envelope(.02,.56,.04,.1)-.5)<1e-8);
+    assert(std::abs(m.envelope(.51,.56,.04,.1)-.5)<1e-8);
+    assert(m.envelope(.3,.56,.04,.1)==1);
     int current=1;
     for(int step:{1,1,1,-1,-1,1}){
         double old[5];

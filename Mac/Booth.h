@@ -56,8 +56,10 @@ static void drawSlate(){
     int i=std::min(3,int(slate/.7));
     double beat=motion.enabled?MenuMotion::ease(fmod(slate,.7)/.18):1;
     double size=(i<3?144:105)*(1.1-.1*beat);
-    rotatePrint(640,330,i<3?0:-5);
-    type(@[@"3",@"2",@"1",@"action!"][i],0,-size*.65,size,0xfff9ed,.5,@"Impact");
-    [NSGraphicsContext restoreGraphicsState];
+    broadcastLayer(motion.envelope(fmod(slate,.7),.7,.055,.12),0,[&]{
+        rotatePrint(640,330,i<3?0:-5);
+        type(@[@"3",@"2",@"1",@"action!"][i],0,-size*.65,size,0xfff9ed,.5,@"Impact");
+        [NSGraphicsContext restoreGraphicsState];
+    });
 }
 }

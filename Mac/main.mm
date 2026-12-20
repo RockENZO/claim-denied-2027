@@ -187,6 +187,36 @@ static void panel(double x,double y,double w,double h,int c){
 #include "Street.h"
 #include "District.h"
 #include "BumperScene.h"
+static bool resultVisible();
+static size_t replayStart=0;
+static void toggleReplay(){
+    replay=!replay;cursor=0;replayStart=0;
+    Receipt::reset();billAge=motion.enabled?0:1;
+    if(street&&replay){streetTape.rewind(16);replayStart=streetTape.at;}
+}
+static void drawPlayback(){
+    size_t frame=street?streetTape.at:cursor;
+    size_t end=street?streetTape.beats.size():bumper?carTape.size():outdoors?hillTape.size():tape.size();
+    double fraction=double(frame-replayStart)/std::max<size_t>(1,end-replayStart-1);
+    double reveal=motion.enabled?MenuMotion::ease((frame-replayStart+1)*2*dt/.18):1;
+    // The tape is already at half speed. No live steering or fast-forward hints.
+    if(outdoors){
+        auto &h=runNow();
+        double fade=motion.envelope(h.time-h.last,1.7,.095,.22);
+        if(h.hitPart>=0&&fade>0)broadcastLayer(fade,0,[&]{
+            film(h.hitPart,1038,383,182,-3,.94);
+            type(partName(h.hitPart),1129,577,23,paper,.5);
+        });
+    }
+    broadcastLayer(.45+.55*reveal,14*(1-reveal),[&]{
+        overlay(0,624,1280,96,blackInk,.73);
+        disc(52,671,7,redInk);
+        type(@"REPLAY   /   ½×",72,655,23,paper);
+        panel(290,669,696,4,0x777576);
+        panel(290,669,696*std::clamp(fraction,0.,1.),4,0xffce42);
+        prompt(@"results",padUI?@"Y":@"P",655);
+    });
+}
 @implementation HUD
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)rect{
@@ -195,11 +225,16 @@ static void panel(double x,double y,double w,double h,int c){
     if(life.unconscious()){FinalTake::draw();return;}
     if(town){drawTown();return;}
     if(!menu&&!Booth::paused){
-        if(bumper)drawArena();
-        else if(street)drawTow();
-        else if(outdoors)drawHill();
-        else drawRoof(replay?tape[cursor]:game);
-
+        if(replay)drawPlayback();
+        else {
+            double reveal=resultVisible()&&motion.enabled?MenuMotion::ease(billAge/.24):1;
+            broadcastLayer(reveal,0,[]{
+                if(bumper)drawArena();
+                else if(street)drawTow();
+                else if(outdoors)drawHill();
+                else drawRoof(game);
+            });
+        }
     }
     double visible=motion.enabled?motion.reveal:(menu?1:0);
     if(visible>=1)showMenu();
@@ -215,7 +250,7 @@ static void panel(double x,double y,double w,double h,int c){
         panel(-17,-260,17,1250,paper);panel(-12,-260,12,1250,redInk);
         [NSGraphicsContext restoreGraphicsState];
     }
-    if(!menu&&outdoors&&!replay)Booth::drawSlate();
+    if(!menu&&outdoors&&!replay&&!Booth::paused&&hill.state==Canyon::Ready)Booth::drawSlate();
     if(Booth::paused)Sheet::drawPause(match.enabled&&!outdoors&&!street&&!bumper?int(Sheet::VersusEd):selection);
 }
 @end
@@ -302,7 +337,7 @@ static bool resultVisible(){
     if(Booth::paused)return;
     if(menu&&(k==34||(k==53&&Sheet::open))){Sheet::toggle();return;}
     if(resultVisible()&&(k==34||(k==53&&Receipt::open))){
-        Receipt::open=!Receipt::open;
+        billAge=1;Receipt::open=!Receipt::open;
         if(!motion.enabled)Receipt::advance(0);
         return;
     }
@@ -330,7 +365,7 @@ static bool resultVisible(){
         return;
     }
     if(bumper){
-        if(k==35&&matchCars.phase==Bumper::Done&&!carTape.empty()){replay=!replay;cursor=0;}
+        if(k==35&&matchCars.phase==Bumper::Done&&!carTape.empty())toggleReplay();
         else if(!replay){
             if(k==49&&matchCars.phase==Bumper::Done){[self selectEvent:22];return;}
             if(k==49&&matchCars.phase==Bumper::Ready)matchCars.phase=Bumper::Driving;
@@ -344,7 +379,7 @@ static bool resultVisible(){
         if(k==15||(k==49&&tow.phase==Tow::Done&&!replay)){
             replay=false;tow=freshTow();streetTape.clear();syncTow();
         }else if(k==35&&tow.phase==Tow::Done&&!streetTape.empty()){
-            replay=!replay;cursor=0;if(replay)streetTape.rewind(16);syncTow();
+            toggleReplay();syncTow();
         }else if(!replay&&k==49)streetTape.jump(tow);
         else if(!replay&&k==14)streetTape.bail(tow);
         return;
@@ -354,7 +389,7 @@ static bool resultVisible(){
             Booth::slate=4;replay=false;hill=freshHill(hill.sling);hillTape.clear();syncHill();return;
         }
         if(k==35&&hill.state==Canyon::Done&&!hillTape.empty()){
-            replay=!replay;cursor=0;syncHill();
+            toggleReplay();syncHill();
         }
         if(k==49&&!replay){Booth::slate=4;hill.press();}
         return;
@@ -366,7 +401,7 @@ static bool resultVisible(){
         syncScene(game);self.hud.needsDisplay=YES;
     }
     if((k==13||k==126)&&!replay&&game.mount()){self.hud.needsDisplay=YES;return;}
-    if(k==35&&match.done(game)&&!tape.empty()){replay=!replay;cursor=0;}
+    if(k==35&&match.done(game)&&!tape.empty()){toggleReplay();syncScene(replay?tape[0]:game);}
     if(k==49&&!replay){
         if(match.enabled&&match.settled){
             match.advance(game);tape.clear();rivalTape.clear();
@@ -422,7 +457,7 @@ static bool resultVisible(){
     if(Sheet::advance(frameTime))self.hud.needsDisplay=YES;
     [self poll:profile];
     if(Booth::paused){acc=0;scrape(0);return;}
-    if(!menu&&!town&&outdoors&&!replay&&Booth::slate<2.8){
+    if(!menu&&!town&&outdoors&&!replay&&hill.state==Canyon::Ready&&Booth::slate<2.8){
         Booth::roll(frameTime);
         self.hud.needsDisplay=YES;
     }
@@ -588,6 +623,7 @@ int main(int argc,char**argv){@autoreleasepool{
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
+    if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
     if(argc>1&&!strcmp(argv[1],"--present"))return checkLaunch(app,window,view);
     if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"));

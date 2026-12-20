@@ -151,6 +151,9 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --covers
 "$app" --portrait
 "$app" --events
+# Settlement, pad/keyboard replay switches, impact film and reduced motion. No career writes.
+"$app" --cuts
+ffmpeg -framerate 24 -i .build/screen-timeline-%03d.jpg -frames:v 36 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Take.mp4
 "$app" --street
 "$app" --street cut
 "$app" --bruises

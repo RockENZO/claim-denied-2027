@@ -185,22 +185,26 @@ static void drawHill(){
         type(@"abrasion bonus",47,607,24);
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
-        if(age<.7)headshot(28,411,182,-7*std::max(0.,1.-age*3),std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.),h.time);
+        if(age<.7)broadcastLayer(motion.envelope(age,.7,.055,.14),0,[&]{
+            headshot(28,411,182,motion.enabled?-7*std::max(0.,1.-age*3):0,std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.),h.time);
+        });
         if(h.hitPart>=0&&age<1.7){
             double pop=motion.enabled?std::max(0.,1.-age*5):0;
-            double show=motion.enabled?MenuMotion::ease(age/.095)*MenuMotion::ease((1.7-age)/.22):1;
+            double show=motion.envelope(age,1.7,.095,.22);
             film(h.previousPart,1028,440,172,-2,.68*show);
             film(h.hitPart,1065+32*(1-show),501-16*pop,174+pop*9,1-5*pop,.90*show);
             if(show>0&&age<.26&&motion.enabled){
                 double scan=MenuMotion::ease(age/.26);
                 overlay(1073+32*(1-show),508-16*pop+scan*156,157,3,0xc5edff,.72*show);
             }
-            type([NSString stringWithFormat:@"%d×",h.streak],1019,596,52+pop*14,white,1);
-            type(partName(h.hitPart),1006,548,28,white,1);
-            if(h.previousPart>=0)
-                type([NSString stringWithFormat:@"also hit   /   %@",partName(h.previousPart)],1006,516,21,white,1);
-            int bonus=std::min(h.streak-1,20)*95;
-            if(bonus>0)type([NSString stringWithFormat:@"+%@ combo",cash(bonus)],1019,480,24,0xffdd94,1);
+            broadcastLayer(show,8*(1-show),[&]{
+                type([NSString stringWithFormat:@"%d×",h.streak],1019,596,52+pop*14,white,1);
+                type(partName(h.hitPart),1006,548,28,white,1);
+                if(h.previousPart>=0)
+                    type([NSString stringWithFormat:@"also hit   /   %@",partName(h.previousPart)],1006,516,21,white,1);
+                int bonus=std::min(h.streak-1,20)*95;
+                if(bonus>0)type([NSString stringWithFormat:@"+%@ combo",cash(bonus)],1019,480,24,0xffdd94,1);
+            });
         }else if(!h.sling||h.touchdown<0)controls({{h.sling?@"in-flight direction":@"tilt",padUI?@"LS":@"A D"}});
     }
 }
@@ -241,10 +245,12 @@ static void drawRoof(const Game &g){
     }
     earnings(g.score(),match.enabled?[NSString stringWithFormat:@"%@  %d – %d  ed",talent(),match.playerWins,match.rivalWins]:talent());
     if(!replay&&g.phase==Game::Drive&&g.time<.56){
-        double scale=std::clamp(1.-g.time*6,0.,1.);
-        rotatePrint(640,198,-4);
-        type(@"action!",0,-68,105+scale*30,0xfff9ed,.5,@"Impact");
-        [NSGraphicsContext restoreGraphicsState];
+        double scale=motion.enabled?1-MenuMotion::ease(g.time/.17):0;
+        broadcastLayer(motion.envelope(g.time,.56,.045,.16),0,[&]{
+            rotatePrint(640,198,-4);
+            type(@"action!",0,-68,105+scale*30,0xfff9ed,.5,@"Impact");
+            [NSGraphicsContext restoreGraphicsState];
+        });
     }
     if(match.enabled){
         const auto &other=opponent();

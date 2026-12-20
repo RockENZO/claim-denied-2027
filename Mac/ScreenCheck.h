@@ -1,6 +1,6 @@
 #pragma once
 // --screens: drives the menu, call sheet, settings, pause and district through the pad and keyboard, and saves each page.
-static int screenCheck(Play *view){
+static int screenCheck(Play *view,bool cuts=false){
     assert(!saveEnabled);
     auto shot=[&](NSString *name){
         [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
@@ -12,6 +12,49 @@ static int screenCheck(Play *view){
     auto device=[GCController controllerWithExtendedGamepad];auto g=device.extendedGamepad;[view poll:g];
     auto tap=[&](GCControllerButtonInput *b){[b setValue:1];[view poll:g];[b setValue:0];[view poll:g];};
     auto press=[&](int k){padUI=false;[view action:k];[view releaseKey:k];};
+    if(cuts){
+        motion.enabled=true;motion.reveal=0;Booth::level=0;
+        [view selectEvent:18];game.phase=Game::Drive;
+        for(int i=0;i<55;i++)match.step(game,0,false);
+        syncScene(game);shot(@"cut-action");
+        [view selectEvent:20];press(49);
+        int contact=-1;
+        for(int i=0;i<5000&&hill.state!=Canyon::Done;i++){
+            hill.step(0,0);hillTape.push_back(hill);
+            if(contact<0&&hill.hitPart>=0)contact=i;
+            if(contact>=0&&i==contact+7){syncHill();shot(@"cut-hit");}
+        }
+        assert(contact>=0&&resultVisible());syncHill();
+        billAge=.09;shot(@"cut-in");billAge=1;shot(@"cut-bill");
+        auto balance=life.cash;
+        press(34);Receipt::advance(.23);
+        tap(g.buttonY);assert(replay&&padUI);
+        cursor=hillTape.size()/3;syncHill();shot(@"cut-play");
+        cursor=contact+7;syncHill();shot(@"cut-replay-hit");
+        press(35);assert(!replay&&!padUI);
+        assert(!Receipt::open&&Receipt::progress==0&&billAge==0);
+        for(int i=0;i<8;i++){
+            press(34);Receipt::advance(.06);tap(g.buttonY);
+            assert(replay&&padUI&&!Receipt::open&&Receipt::progress==0);
+            press(35);assert(!padUI&&!replay&&billAge==0);
+        }
+        // Run the real half-speed cursor through the end, then open and reverse the receipt.
+        press(35);cursor=hillTape.size()-4;
+        for(int i=0;i<36;i++)@autoreleasepool{
+            [view simulate:5*dt];
+            if(!replay)billAge+=1./24;
+            if(i==13||i==26)press(34);
+            Receipt::advance(1./24);
+            shot([NSString stringWithFormat:@"timeline-%03d",i]);
+        }
+        assert(!replay&&!Receipt::open&&Receipt::progress==0);
+        motion.enabled=false;press(35);assert(replay);
+        cursor=hillTape.size()-1;[view simulate:2*dt];
+        assert(!replay&&resultVisible()&&billAge==1);
+        press(34);assert(Receipt::progress==1);shot(@"cut-detail");
+        assert(life.cash==balance);
+        puts("Take transitions passed");return 0;
+    }
     assert([cash(0) isEqual:@"$0"]&&[cash(999) isEqual:@"$999"]&&[cash(1000) isEqual:@"$1,000"]&&[cash(-1234567) isEqual:@"-$1,234,567"]);
     const int events[]={18,20,21,23,22};
 

@@ -182,3 +182,16 @@ static void meter(double x,double y,double w,double value,bool gradient=false){
 }
 #include "MenuMotion.h"
 static double billAge=1.;
+
+// Group text and its drop shadow so the two fade together.
+template<class Draw> static void broadcastLayer(double alpha,double dy,Draw draw){
+    if(alpha<=0)return;
+    if(alpha>=1&&dy==0){draw();return;}
+    [NSGraphicsContext saveGraphicsState];
+    auto c=NSGraphicsContext.currentContext.CGContext;
+    CGContextTranslateCTM(c,0,dy);CGContextSetAlpha(c,alpha);
+    CGContextBeginTransparencyLayer(c,nullptr);
+    draw();
+    CGContextEndTransparencyLayer(c);
+    [NSGraphicsContext restoreGraphicsState];
+}
