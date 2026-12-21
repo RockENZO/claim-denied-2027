@@ -157,7 +157,7 @@ int main(){
         for(int k=0;k<48;k++){
             int id=k%3==0?0:k%3==1?6:2;Canyon h(true);onRoad(h,id,-2.5+.11*k,2.7+.03*k,{0,-2.-.2*k,-.15*k});
             for(int f=0;f<200&&h.state==Canyon::Flying;f++){h.step(0,0);auto &c=h.yard.traffic[id];if(f<60)continue;
-                for(auto &p:Yard::parts(c.kind)){if(p.soft||!p.h.x)continue;V d=h.man.body[0]-V{c.x+p.c.x*c.dir(),p.c.y+c.heave,c.z()+p.c.z};
+                for(auto &p:Yard::parts(c)){if(p.soft||!p.h.x)continue;V d=c.straighten(h.man.body[0]-V{c.x,0,c.z()})-V{p.c.x*c.dir(),p.c.y+c.heave,p.c.z};
                     inside+=std::abs(d.x)<p.h.x-.12&&std::abs(d.y)<p.h.y-.12&&std::abs(d.z)<p.h.z-.12;tries++;}}
         }
         // Drivers see a body lying in the lane and stop short of it when there is room.
@@ -166,6 +166,26 @@ int main(){
         printf("Traffic: a standing body costs the car %.2f m/s, lumber truck %.2f, mattress truck %.2f; thrown at %.1f/%.1f/%.1f m/s, felt %.1f/%.1f/%.1f; dropped on lumber %.1f, on mattresses %.1f; hip inside bodywork %d of %d; braking truck stops %.1f m short\n",
             slow[0],slow[1],slow[2],thrown2[0],thrown2[1],thrown2[2],hurt[0],hurt[1],hurt[2],landing[0],landing[1],inside,tries,closest);
         assert(inside<tries/200&&closest>0);
+    }
+    {
+        // Each sedan has its own body, and every vehicle on the road is a rigid body.
+        Yard y;double lengths[4];int n=0;
+        for(auto &c:y.traffic)if(!c.kind)lengths[n++]=Yard::parts(c)[0].h.x;
+        assert(n==4&&lengths[0]!=lengths[2]&&lengths[1]!=lengths[3]);
+        // A knock at the front quarter turns a sedan; the driver stops, then steers back into the lane.
+        for(auto &c:y.traffic)c.x=c.lane?-20:20;
+        auto &c=y.traffic[0];c.x=-50;double yaw=c.yaw;
+        c.impulse({c.length(),0,0},{0,0,1400});c.struck=true;double spun=c.w,widest=0;
+        for(int i=0;i<int(11/dt);i++){y.moveTraffic(nullptr,false);widest=std::max(widest,std::abs(c.off));}
+        printf("Yard sedan knocked at the nose: %.2f rad/s, out %.2f m, back to %.2f m and %.2f deg\n",spun,widest,c.off,(c.yaw-yaw)*57.3);
+        assert(std::abs(spun)>.3&&widest>.2&&std::abs(c.off)<.25&&std::abs(c.yaw-yaw)<.03);
+        // Shoved across into the oncoming lane, it meets the truck coming the other way. Momentum balances.
+        Yard z;for(auto &d:z.traffic)d.x=d.lane?-40:40;
+        auto &s=z.traffic[0],&t=z.traffic[1];s.x=-3;s.v=0;s.cruise=0;s.off=-2.7;t.x=3;t.cruise=t.v=6;
+        int knocks=0;
+        for(int i=0;i<60;i++){double was=t.v;z.moveTraffic(nullptr,false);knocks+=t.v<was-8.3*dt;}
+        printf("Yard sedan in the truck's lane: %d knocks, truck down to %.1f m/s, sedan pushed to %.1f m/s, %d and %d dents\n",knocks,t.v,s.velocity().x,s.dents,t.dents);
+        assert(knocks>=1&&t.v<5.5&&s.velocity().x< -.5&&s.dents>0&&t.dents>0);
     }
     {
         // Put a flying body anywhere on the block with a given speed.

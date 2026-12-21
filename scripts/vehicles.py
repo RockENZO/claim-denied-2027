@@ -12,7 +12,7 @@ from PIL import Image
 SIZE, STRIP = 1024, 64
 # name: source, length, width factor, centre of the kept part, rear cut
 CARS = {
-    "Pickup": ("1970s-pickup-truck", 4.95, .97, None), "SedanA": ("1970s-sedan", 4.80, 1.0, None),
+    "Pickup": ("1990s-pickup-truck", 4.95, .97, None), "SedanA": ("1990s-sedan", 4.80, 1.0, None),
     "SedanB": ("1980s-sedan", 4.45, 1.0, None), "Wagon": ("1980s-station-wagon", 4.65, 1.0, None),
     "Hatch": ("1980s-hatchback", 3.90, 1.0, None), "Taxi": ("1990s-taxi", 4.55, 1.0, None),
     "Van": ("1990s-delivery-van", 4.85, 1.0, None), "Cab": ("tow-truck", 1.95, 1.0, 1.28),

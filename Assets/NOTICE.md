@@ -42,8 +42,8 @@ Grab3D models under [CC0 1.0](https://grab3d.com/license/), downloaded 2026-12-1
 
 | Asset | Source | SHA-256 of the original GLB |
 | --- | --- | --- |
-| Pickup | [1970s-pickup-truck](https://grab3d.com/models/vehicles/1970s-pickup-truck/) | `aea301232c051319ad0bdf529fc8cfad960a554d6dbb66d922218d4d7ab0a755` |
-| SedanA | [1970s-sedan](https://grab3d.com/models/vehicles/1970s-sedan/) | `2bf5856abdbe462e41b12213ed5875db9d4a88cab1803c760b70a0d8b5373393` |
+| Pickup | [1990s-pickup-truck](https://grab3d.com/models/vehicles/1990s-pickup-truck/) (downloaded 2026-12-21, replaces the 1970s pickup) | `6717acf895b3f47657eb92962c452ebe8ad08f066d7849c32cc6a506ed68ee79` |
+| SedanA | [1990s-sedan](https://grab3d.com/models/vehicles/1990s-sedan/) (downloaded 2026-12-21, replaces the 1970s sedan) | `91e8486ffbe598da286439b9dabefbd6663a1fc33f7cc9c247b316534b5ef4b5` |
 | SedanB | [1980s-sedan](https://grab3d.com/models/vehicles/1980s-sedan/) | `3c68f031d3d6833aa8c8b6bcceb636b4d7f18842815c2043a2bc1f44d7753a44` |
 | Wagon | [1980s-station-wagon](https://grab3d.com/models/vehicles/1980s-station-wagon/) | `4feeeb8eaf21855f52a5977e888cd265dc3e561f2426c1460ce7a45fa4511fd5` |
 | Hatch | [1980s-hatchback](https://grab3d.com/models/vehicles/1980s-hatchback/) | `59447d7f98e191efe367e20d68285e4085b9e1c6880c622e06a535f13c09cae4` |

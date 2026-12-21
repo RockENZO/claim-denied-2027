@@ -55,6 +55,12 @@ struct Kerb:People {
         {859.5,-6.8,2,1.2,Cap},{895,-6.8,0,0,Magenta}};
     static constexpr int crowd=sizeof(beats)/sizeof(beats[0]);
     std::array<Walker,crowd> people{};
+    // Getting back up (AIR-05's moves): the stand-up in progress, how long they have lain still, and a raised fist.
+    std::array<Recovery,crowd> up{};
+    std::array<double,crowd> rest{},grudge{};
+    static constexpr double fume=2.4;
+    // Somebody back on their feet away from their spot walks there first.
+    bool astray(int i)const{auto &w=people[i];return std::abs(w.x-beats[i].x)>.05||std::abs(w.s-beats[i].s)>beats[i].range+.05;}
 
     Kerb(){
         for(int i=0;i<count;i++){
@@ -68,8 +74,12 @@ struct Kerb:People {
         auto &w=people[i];if(w.state==Walker::Down)return;
         Route r(w.s);V at=r.p+r.right*w.x;at.y=Route::height(at);w.p=at;
         // Walk along the pavement. Standing people and startled ones turn toward the road.
-        bool walking=beats[i].range>0&&w.state==Walker::Stroll;
-        balance(w,beats[i].role,walking?r.forward*w.sense:r.right*(w.x>0?-1.:1.),walking);
+        bool home=w.state==Walker::Stroll&&grudge[i]<=0&&astray(i);
+        bool walking=(beats[i].range>0||home)&&w.state==Walker::Stroll&&grudge[i]<=0;
+        V face=r.forward*w.sense;
+        if(home){double across=beats[i].x-w.x,ahead=std::clamp(beats[i].s-w.s,-beats[i].range,beats[i].range)+beats[i].s-w.s;
+            face=std::abs(across)>.05?unit(r.right*across+r.forward*(ahead*.3)):r.forward*(ahead>0?1.:-1.);}
+        balance(w,beats[i].role,walking?face:r.right*(w.x>0?-1.:1.),walking);
     }
     // board: where the performer is. They only react to somebody riding toward them.
     void stroll(int i,bool coming,V board,V velocity){
@@ -95,7 +105,13 @@ struct Kerb:People {
         bool alarmed=w.state==Walker::Dodge&&(danger||d.len()<9);
         w.alarm+=((alarmed?1.:0.)-w.alarm)*std::min(1.,dt*(alarmed?11:2.2));
         if(w.state==Walker::Dodge&&!alarmed&&w.alarm<.04)w.state=Walker::Stroll;
-        if(w.state==Walker::Stroll&&beat.range>0){
+        if(w.state==Walker::Stroll&&grudge[i]<=0&&astray(i)){
+            // Back across to where they were, at their own pace.
+            double pace=beat.role==Cane?.55:1.1,across=beat.x-w.x;
+            if(std::abs(across)>.05)w.x+=std::copysign(std::min(std::abs(across),pace*dt),across);
+            else{double to=std::clamp(w.s,beat.s-beat.range,beat.s+beat.range);w.s+=std::copysign(std::min(std::abs(to-w.s),pace*dt),to-w.s);}
+            w.phase+=pace*dt*(beat.role==Cane?11:6.2);
+        }else if(w.state==Walker::Stroll&&beat.range>0){
             w.s+=w.sense*beat.pace*dt;
             if(std::abs(w.s-beat.s)>beat.range)w.sense=w.s>beat.s?-1:1;
             w.phase+=beat.pace*dt*(beat.role==Cane?11:6.2);

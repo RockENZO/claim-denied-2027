@@ -1203,6 +1203,42 @@ int main(int argc,char**argv){@autoreleasepool{
             }
             return 0;
         }
+        if(argc>2&&!strcmp(argv[2],"rise")){
+            // A fixed camera on the woman with the cane: knocked over at the start, then back on her feet and on her beat.
+            assert(!saveEnabled);int who=2;auto &w=tow.kerb.people[who];
+            for(int i=0;i<=1440;i++)@autoreleasepool{
+                if(i==1){Route r(w.s);w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};tow.kerb.topple(who,true);}
+                if(i){tow.time+=dt;tow.driveTraffic();tow.stepKerb();}   // the street carries on while the rider waits at the start
+                if(i%60)continue;
+                Route r(78);V at=r.p+r.right*6.2;V kept=tow.board;tow.board=at+r.right*-9;syncTow();tow.board=kept;   // draw her as if the rider were near
+                [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                chase.position=xyz(at+r.right*-3.6+r.forward*3.2+V{0,1.5,0});chase.camera.fieldOfView=48;
+                [chase lookAt:xyz(at+V{0,.6,0}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                hills.position=xyz({chase.position.x,0,chase.position.z});skyline.position=chase.position;
+                [SCNTransaction commit];[SCNTransaction flush];if(!i)(void)view.snapshot;
+                auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/rise%04d.jpg",i] atomically:YES])return 1;
+                printf("t %.1f state %d y %.2f phase %d\n",i*dt,int(w.state),w.body[0].y,int(tow.phase));
+            }
+            return 0;
+        }
+        if(argc>2&&!strcmp(argv[2],"sights")){
+            // Fixed kerbside cameras looking across at the lots: walk-ups, driveways, pickups, sheds and the hills.
+            assert(!saveEnabled);tow.time=0;syncTow();
+            int shot=0;
+            for(double station=10;station<Tow::finish;station+=argc>3?atof(argv[3]):14)for(double side:{-1.,1.})@autoreleasepool{
+                Route r(station);if(Route(station).bend!=0)continue;
+                [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                chase.position=xyz(r.p+r.right*(side*-3.5)+V{0,1.9,0});chase.camera.fieldOfView=62;
+                [chase lookAt:xyz(r.p+r.right*(side*16)+V{0,2.6,0}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                hills.position=xyz({chase.position.x,0,chase.position.z});skyline.position=chase.position;
+                [SCNTransaction commit];[SCNTransaction flush];if(!shot)(void)view.snapshot;
+                auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+                NSString *path=[NSString stringWithFormat:@".build/sights-%03d%c.jpg",int(station),side>0?'R':'L'];shot++;
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:path atomically:YES])return 1;
+            }
+            return 0;
+        }
         if(argc>2&&!strcmp(argv[2],"mail")){
             // A fixed curbside camera, independent of the chase cam and the replay cursor.
             assert(!saveEnabled);
@@ -1256,7 +1292,7 @@ int main(int argc,char**argv){@autoreleasepool{
             }
             else tow.step(wide&&tow.station>40&&tow.station<62?-.15:cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
             if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,11);
-            if((crash||kerb)&&!video?struck&&(i-struck)%(kerb?12:24)==0&&i-struck<=264&&tow.phase!=Tow::Done:video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||(i>1800&&i%240==0)){
+            if((crash||kerb)&&!video?struck&&(i-struck)%(kerb?folkTake&&i-struck>264?60:12:24)==0&&i-struck<=(folkTake?1320:264)&&tow.phase!=Tow::Done:video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||(i>1800&&i%240==0)){
                 streetBest=tow.won()?tow.score():0;syncTow();
                 [SCNTransaction flush];if(!video||!i)(void)view.snapshot;
                 NSImage *pic=view.snapshot;

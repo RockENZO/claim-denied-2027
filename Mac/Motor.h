@@ -1,7 +1,7 @@
 // Street vehicles. Every car is a body, tinted glass, four turning wheels, plates, lamps and somebody at the wheel.
 struct Trim {NSString *name;double radius,hub,front,rear;};
 static const Trim& trim(int model){
-    static const Trim table[]={{@"Pickup",.338,.744,-1.686,1.375},{@"SedanA",.290,.722,-1.508,1.203},{@"SedanB",.290,.697,-1.336,1.228},
+    static const Trim table[]={{@"Pickup",.344,.731,-1.544,1.470},{@"SedanA",.339,.760,-1.454,1.401},{@"SedanB",.290,.697,-1.336,1.228},
         {@"Wagon",.295,.714,-1.418,1.296},{@"Hatch",.285,.668,-1.172,1.165},{@"Taxi",.311,.715,-1.408,1.321},{@"Van",.319,.807,-1.524,1.507}};
     return table[model];
 }

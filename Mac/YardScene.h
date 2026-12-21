@@ -499,7 +499,7 @@ static void syncYard(const Canyon &c){
     }
     for(int i=0;i<Yard::vehicleCount;i++){
         auto &v=y.traffic[i];auto n=vehicles[i];n.position=xyz({v.x,v.heave,v.z()});
-        n.simdOrientation=simd_mul(simd_quaternion(float(v.roll),F3{1,0,0}),simd_quaternion(float(v.dir()>0?0:M_PI),F3{0,1,0}));
+        n.simdOrientation=simd_mul(simd_quaternion(float(-v.turn()),F3{0,1,0}),simd_mul(simd_quaternion(float(v.roll),F3{1,0,0}),simd_quaternion(float(v.dir()>0?0:M_PI),F3{0,1,0})));
         // Fade whatever has come between the camera and the body.
         bool hiding=c.state==Canyon::Flying&&v.z()>hip.z+.4&&v.z()<hip.z+7&&std::abs(v.x-hip.x)<4.2&&hip.y<2.2&&c.touchdown>=0;
         n.opacity=std::clamp((Yard::loop-std::abs(v.x))/5,0.,1.)*(hiding?.3:1);

@@ -115,14 +115,14 @@ int main(){
     auto buried=[](const Tow &t){
         double worst=0;
         for(int j=0;j<trafficCount;j++)for(int i=0;i<11;i++){
-            V f=Tow::heading(j),side={-f.z,0,f.x},d=t.man.body[i]-t.vehicle(j);const Shape &q=shape(traffic[j].model);
+            V f=t.heading(j),side={-f.z,0,f.x},d=t.man.body[i]-t.vehicle(j);const Shape &q=shape(traffic[j].model);
             worst=std::max(worst,std::min({q.half-std::abs(dot(d,f)),q.wide-std::abs(dot(d,side)),q.waist+t.cars[j].heave-d.y}));
         }
         return worst;
     };
     struct Crash {double lane,from;int car;};
     for(auto c:{Crash{-3,0,0},Crash{-3,60,2},Crash{-3,120,4},Crash{3,0,1},Crash{3,60,3},Crash{3,120,5},Crash{5.8,60,16},Crash{5.8,120,17}}){
-        Tow t;t.jump();double before=0,drop=0,deepest=0,tilt=0,given=0;int since=0;V f=Tow::heading(c.car);
+        Tow t;t.jump();double before=0,drop=0,deepest=0,tilt=0,given=0;int since=0;V f=t.heading(c.car);
         auto pace=[&]{V v;for(int k=0;k<11;k++)v=v+(t.man.body[k]-t.man.prev[k])*(1/dt/11);return dot(v,f);};
         for(int i=0;i<12000&&t.phase!=Tow::Done;i++){
             auto &car=t.cars[c.car];
@@ -132,13 +132,13 @@ int main(){
             if(t.strikes&&since++<12){drop=before-car.v-(before>0?8.2*dt*since:0);if(since==12)given=pace()-given;}
             tilt=std::max({tilt,std::abs(car.roll),std::abs(car.pitch)});
             deepest=std::max(deepest,buried(t));
-            assert(std::isfinite(car.v+car.roll+car.pitch+car.heave)&&car.v>=0&&car.v<12);
+            assert(std::isfinite(car.v+car.roll+car.pitch+car.heave)&&car.v>-.05&&car.v<12);
         }
         auto &car=t.cars[c.car];
         printf("into car %d at lane %+.1f: felt %.1f m/s, car %.0f -> %.2f m/s slower, rocked %.1f deg, %d dents, deepest %.0f mm inside; momentum %.0f to the body, %.0f from the car\n",
             c.car,c.lane,t.man.impact,before,drop,tilt*57.3,car.dents,deepest*1000,given*80,drop*car.mass);
         if(before>0)assert(std::abs(given*80-drop*car.mass)<.1*given*80);
-        assert(t.strikes>=1&&car.dents>0&&t.man.impact>8&&deepest<.02&&car.v<.01&&tilt>.003);
+        assert(t.strikes>=1&&car.dents>0&&t.man.impact>8&&deepest<.02&&std::abs(car.v)<.01&&tilt>.003);
         if(before>0)assert(drop>.2&&drop<1.9);
     }
     // Somebody lying in the lane: the driver honks and brakes. Riding down the middle leaves every car alone.
@@ -149,7 +149,8 @@ int main(){
     double gap=(lying.vehicle(0)-lying.man.body[0]).len();
     printf("body in the lane: honked at %.1f s, car at %.2f m/s, %.1f m away\n",lying.cars[0].horn,lying.cars[0].v,gap);
     Tow calm;calm.jump();for(int i=0;i<12000&&calm.phase!=Tow::Done;i++)calm.step(drive(calm));
-    for(int j=0;j<trafficCount;j++)assert(calm.lost[j]==0&&calm.cars[j].v==traffic[j].speed&&!calm.cars[j].dents);
+    for(int j=0;j<trafficCount;j++)assert(calm.lost[j]==0&&calm.cars[j].v==traffic[j].speed&&!calm.cars[j].dents&&calm.cars[j].w==0&&calm.cars[j].slip==0);
+    assert(calm.wrecks==0);
     // Along the kerb. Put the rider on the pavement just before a target and hold that line.
     auto place=[](double s,double x,double pace=11.5){
         Tow t;t.jump();Route r(s);t.station=s;t.time=s/11.5;t.board=r.p+r.right*x;t.board.y=Route::height(t.board);t.velocity=r.forward*pace;return t;
@@ -208,10 +209,11 @@ int main(){
     }
     // Somebody too slow to get out of the way goes over, keeps their shape, stays above ground and costs money.
     {
-        auto beat=Kerb::beats[2];Tow t=place(beat.s-4,beat.x);double stretch=0,low=9,pace=t.velocity.len();
+        auto beat=Kerb::beats[2];Tow t=place(beat.s-4,beat.x);double stretch=0,low=9,pace=t.velocity.len();bool fell=false;
         for(int i=0;i<700&&t.phase!=Tow::Done;i++){
             hold(t,beat.x);auto &w=t.kerb.people[2];
             if(t.phase==Tow::Ride&&t.station<beat.s+2)pace=std::min(pace,t.velocity.len());
+            fell|=w.state==Kerb::Walker::Down;
             if(w.state==Kerb::Walker::Down){
                 for(auto q:bones)stretch=std::max(stretch,std::abs((w.body[q.a]-w.body[q.b]).len()/(pose[q.a]-pose[q.b]).len()-1));
                 for(auto p:w.body){low=std::min(low,p.y);assert(std::isfinite(p.len())&&p.y<3);}
@@ -219,8 +221,30 @@ int main(){
         }
         auto &w=t.kerb.people[2];
         printf("pedestrian: felt %.1f m/s, rider down to %.1f m/s, limbs stretch %.0f%%, lowest %.2f m, %d to pay\n",w.impact,pace,stretch*100,low,t.claims());
-        assert(w.state==Kerb::Walker::Down&&w.struck&&w.impact>2&&pace<11.3&&stretch<.4&&low>.0);
+        assert(fell&&w.struck&&w.impact>2&&pace<11.3&&stretch<.4&&low>.0);
         assert(t.kerb.bystanders()>=1&&t.claims()==t.kerb.bystanders()*Tow::bystanderFee&&t.score()>=0);
+    }
+    // Knocked down on the pavement, each of them gets up again (AIR-05's stand-up) and walks back to their spot.
+    {
+        int up=0,home=0,tried=0;double slowest=0,fastest=99,worst=0,fist=0;
+        for(int j=0;j<Kerb::crowd;j++){
+            Tow t;auto &w=t.kerb.people[j];Route r(w.s);
+            // The performer is far away; a shove off the kerb toward the road.
+            t.phase=Tow::Spill;for(int k=0;k<11;k++){t.man.body[k]=V{0,.2,40}+pose[k];t.man.prev[k]=t.man.body[k];}t.time=60;
+            for(int i=0;i<200;i++)t.stepKerb();
+            w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};t.kerb.topple(j,true);tried++;
+            double rose=-1;
+            for(int i=0;i<int(30/dt);i++){
+                t.time+=dt;t.stepKerb();
+                if(w.state==Kerb::Walker::Rise||w.state==Kerb::Walker::Stroll)for(auto q:bones)worst=std::max(worst,std::abs((w.body[q.a]-w.body[q.b]).len()/(pose[q.a]-pose[q.b]).len()-1));
+                if(rose<0&&w.state==Kerb::Walker::Stroll){rose=i*dt;up++;}
+                if(rose>=0&&t.kerb.grudge[j]>0)fist=std::max(fist,(w.body[6].y-w.body[2].y));
+            }
+            if(rose>=0){slowest=std::max(slowest,rose);fastest=std::min(fastest,rose);}
+            home+=!t.kerb.astray(j)&&w.state==Kerb::Walker::Stroll;
+        }
+        printf("pedestrians knocked over: %d of %d get up in %.1f-%.1f s, %d back on their beat, bones within %.1f%% getting up, fist %.2f m above the head\n",up,tried,fastest,slowest,home,worst*100,fist);
+        assert(up>=tried-2&&home>=up-2&&worst<.18&&fist>0);
     }
     // With room to see it coming the quick ones step aside.
     {
@@ -265,10 +289,55 @@ int main(){
     }
     // A shoved car skids sideways against its tyres and stops.
     {
-        Tow t;t.shove[16]=1.4;double was=t.shift[16];
+        Tow t;t.cars[16].slip=1.4;double was=t.laneOffset(16);
         for(int i=0;i<240;i++)t.driveTraffic();
-        printf("car shoved sideways at 1.4 m/s: skids %.0f mm\n",(t.shift[16]-was)*1000);
-        assert(t.shove[16]==0&&t.shift[16]>.10&&t.shift[16]<.18);
+        printf("car shoved sideways at 1.4 m/s: skids %.0f mm\n",(t.laneOffset(16)-was)*1000);
+        assert(t.cars[16].slip==0&&t.laneOffset(16)-was>.10&&t.laneOffset(16)-was<.18);
+    }
+    // Rigid bodies. Car into car keeps momentum and angular momentum and never gains energy.
+    {
+        Chassis a,b;a.mass=1600;b.mass=1250;a.spread=spread(shape(SedanA));b.spread=spread(shape(SedanB));
+        a.p={0,0,0};a.yaw=0;a.v=6;b.p={.7,0,-4.5};b.yaw=.4;b.v=0;
+        auto momentum=[&]{return a.velocity()*a.mass+b.velocity()*b.mass;};
+        auto spin=[&]{V la=a.velocity()*a.mass,lb=b.velocity()*b.mass;return a.inertia()*a.w+b.inertia()*b.w+(a.p.x*la.z-a.p.z*la.x)+(b.p.x*lb.z-b.p.z*lb.x);};
+        auto energy=[&]{return .5*(a.mass*dot(a.velocity(),a.velocity())+b.mass*dot(b.velocity(),b.velocity())+a.inertia()*a.w*a.w+b.inertia()*b.w*b.w);};
+        a.p=a.p+V{0,0,-.2};V n,point;V m0=momentum();double e0=energy();Chassis a0=a,b0=b;
+        double closing=crash(a,{a.p,a.forward(),shape(SedanA).half,shape(SedanA).wide},&b,{b.p,b.forward(),shape(SedanB).half,shape(SedanB).wide},n,point);
+        V m1=momentum();double e1=energy(),L1=spin();
+        // Before the blow, measured about the same origin with the cars where the blow found them.
+        Chassis a1=a,b1=b;a=a0;b=b0;a.p=a1.p;b.p=b1.p;double L0=spin();a=a1;b=b1;
+        printf("car into car at %.1f m/s: momentum %.2e off, angular %.2e off, energy kept %.0f%%, struck one spins %.2f rad/s\n",closing,(m1-m0).len(),std::abs(L1-L0),100*e1/e0,b.w);
+        assert(closing>4&&(m1-m0).len()<1e-6&&std::abs(L1-L0)<1e-3*std::abs(L0)+1e-6&&e1<e0&&std::abs(b.w)>.1);
+    }
+    // An off-centre knock spins a parked car; its tyres scrub the slide and the spin away.
+    {
+        Tow t;auto &c=t.cars[16];double yaw=c.yaw;
+        c.impulse(c.forward()*shape(traffic[16].model).half,c.right()*1500.);
+        double turn=c.w;
+        for(int i=0;i<300;i++)t.driveTraffic();
+        printf("parked car kicked at the nose: %.2f rad/s, comes to rest turned %.1f deg, %.2f m sideways\n",turn,(c.yaw-yaw)*57.3,t.laneOffset(16));
+        assert(turn>.5&&c.w==0&&c.slip==0&&std::abs(c.v)<1e-9&&std::abs(c.yaw-yaw)>.05&&t.laneOffset(16)>.05);
+    }
+    // A moving car knocked sideways stops for the driver to look, then steers back into its lane.
+    {
+        Tow t;t.time=1;auto &c=t.cars[4];
+        c.impulse(c.forward()*2.,c.right()*3500.);c.struck=true;
+        double widest=0,still=9;
+        for(int i=0;i<int(11/dt);i++){t.time+=dt;t.driveTraffic();widest=std::max(widest,std::abs(t.laneOffset(4)));if(c.v<.01)still=std::min(still,t.time);}
+        double error=std::remainder(c.yaw-std::atan2(Tow::laneHeading(4).x,-Tow::laneHeading(4).z),6.283185307179586);
+        printf("moving car knocked sideways: out %.2f m, stops at %.1f s, back to %.2f m and %.2f deg, %.1f m/s\n",widest,still,t.laneOffset(4),error*57.3,c.v);
+        assert(widest>.3&&still<4&&std::abs(t.laneOffset(4))<.25&&std::abs(error)<.03&&c.v>3);
+    }
+    // A car shoved into the one parked in front of it: the knock carries over, both dent, nothing overlaps.
+    {
+        Tow t;auto &c=t.cars[13],&d=t.cars[14];V start=d.p;c.v=7;
+        double deepest=0;
+        for(int i=0;i<int(3/dt);i++){
+            t.driveTraffic();V n,point;double depth;
+            if(overlap(t.footprint(13),t.footprint(14),n,depth,point))deepest=std::max(deepest,depth);
+        }
+        printf("parked car shoved into the next: pushed it %.2f m, %d and %d dents, %d knocks, deepest overlap %.0f mm\n",(d.p-start).len(),c.dents,d.dents,t.wrecks,deepest*1000);
+        assert((d.p-start).len()>.1&&c.dents&&d.dents&&t.wrecks>=1&&deepest<.05&&std::abs(d.v)<1e-9);
     }
     // The icons, what they pay, and no negative pay slips.
     {

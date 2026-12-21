@@ -8,13 +8,58 @@ static int streetBest;
 static SCNScene *avenue;
 static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[hurdleCount],*roadLight,*skyline;
 static const Tow& currentTow(){return replay?streetTape.shown:tow;}
-static SCNNode *deckShadow;
+static SCNNode *deckShadow,*hills;
+// Green hills behind the houses at the ends of the streets, as in the original. A ring that rides with the
+// lens and is drawn before anything else, so every house and tree in front covers it.
+static SCNNode *rollingHills(SCNNode *stage){
+    constexpr int around=240;constexpr double radius=46;
+    auto height=[](double a){
+        // Tallest down the north-south avenues, lower east and west, with a dip where the city shows through.
+        double ridge=.95*(1.6+2.4*std::pow(std::abs(std::cos(a)),.7)+.9*std::sin(3*a+1.3)+.55*std::sin(7*a+.4)+.25*std::sin(17*a));
+        double gap=std::exp(-std::pow(std::remainder(a-1.95,2*M_PI)/.32,2))*2.6;
+        return std::max(-.5,ridge-gap);
+    };
+    // Haze at the foot where the far fields fade out, dark woods, sunlit grass with patches, a paler crest.
+    static NSImage *paint=drawn(512,64,^{
+        for(int x=0;x<512;x++){
+            double patch=.5+.5*std::sin(x*.21+std::sin(x*.05)*2),wood=.5+.5*std::sin(x*1.7)*std::sin(x*.37);
+            for(int y=0;y<64;y++){
+                double v=y/63.;   // 0 at the foot, 1 at the crest
+                double r,g,b;
+                if(v<.25){double u=v/.25;r=.64-.30*u;g=.69-.22*u;b=.76-.50*u;}
+                else if(v<.42){r=.24+.05*wood;g=.36+.06*wood;b=.20;}
+                else{double u=(v-.42)/.58;r=.36+.08*patch+.12*u;g=.54+.07*patch+.08*u;b=.24+.10*u;}
+                // Far away: a third of the haze is already in the paint.
+                r=r*.58+.64*.42;g=g*.58+.69*.42;b=b*.58+.77*.42;
+                wash(x,63-y,1,1,(int(r*255)<<16)|(int(g*255)<<8)|int(b*255));
+            }
+        }
+    });
+    std::vector<SCNVector3> p;std::vector<CGPoint> uv;std::vector<unsigned> tri;
+    for(int k=0;k<=around;k++){
+        double a=k*2*M_PI/around,h=height(a),trees=.35+.3*std::abs(std::sin(a*47));
+        double ys[]={-9,-.6,std::min(h,.2+trees),h*.55,h},vs[]={0,.22,.4,.7,1};
+        for(int r=0;r<5;r++){
+            p.push_back(xyz({radius*std::sin(a),ys[r],-radius*std::cos(a)}));uv.push_back({k/double(around),1-vs[r]});
+            if(k&&r){unsigned w=5,j=k*w+r;tri.insert(tri.end(),{j-w-1,j-1,j,j-w-1,j,j-w});}
+        }
+    }
+    auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+    auto g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p.data() count:p.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()]] elements:@[el]];
+    // Painted, not lit: emission only, with the scene's haze over it.
+    auto m=[SCNMaterial material];m.lightingModelName=SCNLightingModelLambert;m.diffuse.contents=NSColor.blackColor;
+    m.emission.contents=paint;m.emission.wrapS=SCNWrapModeRepeat;m.emission.contentsTransform=SCNMatrix4MakeScale(6,1,1);
+    m.doubleSided=YES;m.writesToDepthBuffer=NO;m.readsFromDepthBuffer=NO;g.firstMaterial=m;
+    auto n=node(stage,g,{},0);g.firstMaterial=m;n.renderingOrder=-99;n.castsShadow=NO;
+    return n;
+}
 static int streetDents[trafficCount];
 static void makeStreet(){
     avenue=[SCNScene scene];auto stage=avenue.rootNode;
     chase=node(stage,nil,{},0);chase.camera=showLens();chase.camera.zFar=176;
     skater=node(stage,nil,{},0);
     skyline=[sky clone];[stage addChildNode:skyline];
+    hills=rollingHills(stage);
     avenue.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
     avenue.fogColor=rgb(0xa3b1c4);avenue.fogStartDistance=28;avenue.fogEndDistance=116;
     roadLight=[keyLight clone];
@@ -118,8 +163,29 @@ static void makeStreet(){
             double z=-18.*j,top=5.+(j*7+(s>0?3:0))%11;
             if((j+streetID)%3!=0){
                 auto house=node(row,nil,{s*16.4,.12,z},0);
-                bungalow(house,{},-s*M_PI_2,j+streetID);
+                // Every fifth lot or so is a brick walk-up with its stair on the front, as in the original.
+                bool flats=(j*7+streetID*5+(s>0?2:0))%5==0;
+                if(flats)walkup(house,{s*.6,0,0},-s*M_PI_2,j+streetID);
+                else bungalow(house,{},-s*M_PI_2,j+streetID);
                 box(house,{-s*6.8,.02,0},{5.9,.05,1.56},0xc2bcac);
+                // A concrete driveway from a dropped kerb across the pavement to the side of the house,
+                // where the gap to the next lot allows. Some keep a pickup on it and a shed behind.
+                bool room=j+1<count&&(j+1+streetID)%3!=0;
+                if(room&&(j+streetID+(s>0?1:0))%2==0){
+                    double dz=-9;
+                    auto drive=node(house,nil,{0,0,dz},0);
+                    box(drive,{-s*3.6,.006,0},{15.6,.012,3.1},0xbcb6a8);
+                    for(double x=-11;x<=4;x+=2.6)box(drive,{s*x,.0125,0},{.03,.002,3.1},0x8d877b);
+                    auto lip=box(drive,{-s*11.62,-.06,0},{.5,.012,3.1},0xb2ac9e);lip.eulerAngles=xyz({0,0,s*.24});
+                    for(double e:{-1.,1.})box(drive,{-s*11.4,-.05,e*1.62},{.5,.13,.14},0xc8c2b4);   // splayed kerb ends
+                    int kept=(j*3+streetID+(s>0?1:0))%3;
+                    if(kept!=1){
+                        constexpr int coats[]={0x7b2a22,0x2f4b6a,0xd9d1bc,0x4b5a3a};
+                        auto truck=motor(drive,Pickup,coats[(j+streetID)%4]);
+                        truck.position=xyz({s*1.2,.012,0});truck.eulerAngles=xyz({0,-s*M_PI_2,0});
+                    }
+                    if(kept!=2)shed(house,{s*8.6,0,dz+.4},-s*M_PI_2,j+streetID);
+                }
                 for(double q:{-1.,1.}){
                     auto oak=[tree clone];[house addChildNode:oak];
                     oak.position=xyz({-s*5.14,0,q*6.52});
@@ -370,7 +436,7 @@ static void syncTow(){
     if(t.phase==Tow::Ride)boardNode.simdOrientation=simd_mul(simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),
         simd_quaternion(float(-t.carve*.4),F3{0,0,1})),simd_mul(simd_quaternion(float(t.deckPitch()),F3{1,0,0}),simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
     for(int i=0;i<trafficCount;i++){
-        auto &c=t.cars[i];V f=Tow::heading(i),spot=t.vehicle(i);
+        auto &c=t.cars[i];V f=t.heading(i),spot=t.vehicle(i);
         // Nothing beyond the haze, and nobody waiting for their cue.
         cars[i].hidden=(spot-t.board).len()>130||t.time<traffic[i].wake;
         if(cars[i].hidden&&!c.dents)continue;
@@ -418,6 +484,7 @@ static void syncTow(){
     [chase lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     if(pov)chase.simdOrientation=simd_mul(chase.simdOrientation,simd_quaternion(float(t.bank),F3{0,0,1}));
     roadLight.position=xyz(subject+V{-12,12,-7});skyline.position=chase.position;
+    hills.position=xyz({eye.x,0,eye.z});
     [SCNTransaction commit];
 }
 static NSArray *receipt(const Tow &t){

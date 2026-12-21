@@ -72,3 +72,79 @@ static void bungalow(SCNNode *parent,V site,double yaw,int variant){
     built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];
 }
+// Two-storey brick walk-up with an open steel stair and an upper deck along the front, like the
+// apartment blocks on the original's street. Front faces local +Z, footprint 11 x 8 m.
+static void walkup(SCNNode *parent,V site,double yaw,int variant){
+    static SCNNode *finished[2];
+    if(!finished[variant%2]){
+        auto lot=[SCNNode node];
+        constexpr int bricks[]={0xb07a62,0x9c6b5a},trims[]={0xe4dccb,0xcfc6b3};
+        int brick=bricks[variant%2],trim=trims[variant%2];
+        auto wall=box(lot,{0,3.25,0},{11,6.5,8},white);
+        repeatMap(wall.geometry.firstMaterial.diffuse,surface(@"Brick"),7,4);
+        wall.geometry.firstMaterial.multiply.contents=rgb(brick);
+        box(lot,{0,6.58,0},{11.3,.18,8.3},trim);                     // coping
+        box(lot,{0,3.18,4.02},{11.05,.16,.08},trim);                 // floor band
+        box(lot,{2.6,6.95,-1.2},{1.3,.7,1.0},0xa3a8a6,.04);          // air conditioner on the roof
+        for(int floor=0;floor<2;floor++){
+            double y=floor?4.75:1.55;
+            for(double x:{-4.2,-1.4,1.4,4.2}){
+                bool door=(x==-1.4||x==1.4);
+                double h=door?2.15:1.35,cy=door?(floor?4.33:1.10):y;
+                box(lot,{x,cy,4.02},{door?1.0:1.45,h+.16,.08},trim);
+                box(lot,{x,cy,4.07},{door?.86:1.3,h,.04},door?(variant%2?0x3d4a3f:0x5a2e27):0x3b4955);
+                if(!door){box(lot,{x,cy,4.10},{.05,h,.04},trim);box(lot,{x,cy-h*.5-.06,4.12},{1.6,.08,.18},0xc4bba8);}
+                else box(lot,{x+.3,cy,4.10},{.07,.07,.06},0xc9b27a);   // knob
+            }
+            // Gable windows on both ends.
+            for(double side:{-1.,1.})for(double z:{-1.8,1.8}){
+                box(lot,{side*5.52,y,z},{.08,1.3,1.2},trim);box(lot,{side*5.56,y,z},{.04,1.15,1.05},0x3b4955);
+            }
+        }
+        // Upper deck on posts, with a rail.
+        constexpr int steel=0x4a4f52;
+        box(lot,{0,3.12,4.75},{11,.12,1.4},0x8c8b86);
+        box(lot,{0,3.05,5.43},{11,.22,.06},steel);
+        for(double x:{-5.3,-1.8,1.8,5.3})pipe3(lot,{x,0,5.35},{x,3.05,5.35},.06,steel);
+        for(double x=-5.4;x<=5.4;x+=.12)pipe3(lot,{x,3.18,5.43},{x,4.12,5.43},.012,steel);
+        pipe3(lot,{-5.45,4.14,5.43},{5.45,4.14,5.43},.03,steel);
+        for(double side:{-1.,1.})pipe3(lot,{side*5.45,4.14,4.05},{side*5.45,4.14,5.43},.03,steel);
+        // The stair climbs from the pavement end to the deck along the front.
+        constexpr int steps=16;double run=4.6,rise=3.06,x0=5.9,w=1.0;
+        for(double z:{5.0,6.0}){
+            pipe3(lot,{x0,0,z},{x0-run,rise,z},.045,steel);
+            pipe3(lot,{x0,.95,z},{x0-run,rise+.95,z},.025,steel);
+            for(int k=0;k<=steps;k+=4){double u=k/double(steps);pipe3(lot,{x0-run*u,rise*u,z},{x0-run*u,rise*u+.95,z},.02,steel);}
+        }
+        for(int k=1;k<=steps;k++){double u=(k-.5)/steps;box(lot,{x0-run*u,rise*u+.02,5.5},{run/steps*1.05,.04,w},0x6c6f70);}
+        pipe3(lot,{x0,0,5.0},{x0,0,6.0},.05,steel);
+        // A mailbox bank and a satellite dish.
+        box(lot,{-5.0,1.2,4.12},{.7,.5,.12},0x7d7f7c,.02);
+        auto dish=pipe3(lot,{-4.6,6.67,-3.0},{-4.6,7.2,-3.0},.03,0xb9bbb8);(void)dish;
+        oval(lot,{-4.6,7.35,-2.85},{.38,.38,.08},0xd9dad6);
+        finished[variant%2]=lot.flattenedClone;
+    }
+    auto built=[finished[variant%2] clone];built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
+    [parent addChildNode:built];
+}
+// A backyard shed: painted boards, a gable roof of corrugated sheet and a padlocked door. Faces local +Z.
+static void shed(SCNNode *parent,V site,double yaw,int variant){
+    static SCNNode *finished[3];
+    if(!finished[variant%3]){
+        auto lot=[SCNNode node];
+        constexpr int paint[]={0x8d3b2e,0xa7b39c,0xd6ccb4};int c=paint[variant%3];
+        box(lot,{0,1.05,0},{3.0,2.1,2.4},c);
+        for(int i=-7;i<=7;i++)box(lot,{i*.2,1.05,1.215},{.025,2.1,.02},0x5c4a3c);   // board seams
+        for(double side:{-1.,1.}){
+            auto roof=box(lot,{0,2.42,side*.68},{3.3,.05,1.55},0x8b9093);roof.eulerAngles=xyz({side*-.5,0,0});
+            for(int i=-8;i<=8;i++){auto rib=box(roof,{i*.2,.035,0},{.04,.025,1.55},0x9aa0a3);(void)rib;}
+        }
+        for(double side:{-1.,1.})box(lot,{side*1.5,2.38,0},{.04,.55,2.4},c);   // gable ends
+        box(lot,{.2,.95,1.23},{1.0,1.85,.05},0x4e3b2f);box(lot,{.58,1.0,1.27},{.06,.12,.04},0xb3a47a);
+        box(lot,{-.95,1.45,1.23},{.5,.4,.05},0x34424a);
+        box(lot,{0,.04,1.7},{1.1,.08,1.0},0xa49d90);                 // a slab at the door
+        finished[variant%3]=lot.flattenedClone;
+    }
+    auto built=[finished[variant%3] clone];built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
+    [parent addChildNode:built];
+}

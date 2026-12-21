@@ -102,21 +102,38 @@ struct Yard {
     static constexpr int looseCount=60;
     std::array<Loose,looseCount> loose{};
     using Dent=Chassis::Dent;
+    // A rigid body like the street's cars. x runs along the lane, off is how far it has been pushed across it.
     struct Vehicle:Chassis {
-        double x=0,cruise=0,noticed=0;
-        int lane=0,kind=0;
+        double x=0,cruise=0,noticed=0,off=0;
+        int lane=0,kind=0,model=SedanB;
         double dir()const{return lane?-1:1;}
-        double z()const{return lane?-67.2:-62.8;}
-        double length()const{return kind?3.5:2.15;}
-        V at(V local)const{return {x+local.x*dir(),local.y+heave,z()+local.z};}
+        double z()const{return (lane?-67.2:-62.8)+off;}
+        double base()const{return lane?-1.5707963267948966:1.5707963267948966;}
+        double turn()const{return yaw-base();}
+        bool upset()const{return w!=0||slip!=0||yaw!=base();}
+        double length()const{return kind?3.5:shape(model).half;}
+        double width()const{return kind?1.12:shape(model).wide;}
+        // Car axes (x forward along the lane, z across) to the world, turned with the body.
+        V at(V local)const{double c=std::cos(turn()),n=std::sin(turn());V l={local.x*dir(),0,local.z};
+            return {x+l.x*c-l.z*n,local.y+heave,z()+l.x*n+l.z*c};}
+        // World offset to the car's unturned axes about its centre.
+        V straighten(V d)const{double c=std::cos(-turn()),n=std::sin(-turn());return {d.x*c-d.z*n,d.y,d.x*n+d.z*c};}
+        V unstraighten(V d)const{double c=std::cos(turn()),n=std::sin(turn());return {d.x*c-d.z*n,d.y,d.x*n+d.z*c};}
+        Footprint footprint()const{return {{x,0,z()},forward(),length(),width()};}
     };
-    // Sedan, flatbed with lumber, flatbed with mattresses.
+    // Sedan (each model its own body and cabin), flatbed with lumber, flatbed with mattresses.
     struct Part {V c,h;bool soft;};
     static const std::array<Part,3>& parts(int kind){
         static constexpr std::array<Part,3> sedan={{{{0,.62,0},{2.1,.37,.86},false},{{-.15,1.18,0},{1.05,.25,.72},false},{{0,.62,0},{0,0,0},false}}};
         static constexpr std::array<Part,3> lumber={{{{2.35,1.35,0},{.95,1.1,1.05},false},{{-.95,.95,0},{2.45,.2,1.12},false},{{-.95,1.42,0},{2.2,.27,.95},false}}};
         static constexpr std::array<Part,3> beds={{{{2.35,1.35,0},{.95,1.1,1.05},false},{{-.95,.95,0},{2.45,.2,1.12},false},{{-.95,1.50,0},{2.3,.35,1.05},true}}};
         return kind==0?sedan:kind==1?lumber:beds;
+    }
+    static std::array<Part,3> parts(const Vehicle &c){
+        if(c.kind)return parts(c.kind);
+        const Shape &s=shape(c.model);constexpr double clearance=.25;
+        return {{{{0,(clearance+s.waist)*.5,0},{s.half,(s.waist-clearance)*.5,s.wide},false},
+                 {{s.cabinAt,(s.waist+s.roof)*.5,0},{s.cabin,(s.roof-s.waist)*.5,s.wide*.86},false},{{0,.62,0},{0,0,0},false}}};
     }
     static constexpr int vehicleCount=8;
     static constexpr double loop=56;
@@ -192,7 +209,10 @@ struct Yard {
         for(;n<looseCount-2;)add(Cone,-8+n%7*2.4,-72.8);
         add(Picnic,1.2,-48.3,0,.12);add(Picnic,.9,-52.4,0,-.16);       // where the shop has lunch
         for(int i=0;i<vehicleCount;i++){
-            auto &c=traffic[i];c.lane=i%2;c.kind=i==2||i==5?2:i==1||i==6?1:0;c.mass=c.kind?5200:1250;
+            auto &c=traffic[i];c.lane=i%2;c.kind=i==2||i==5?2:i==1||i==6?1:0;
+            constexpr int bodies[]={SedanB,Wagon,Hatch,SedanA};c.model=bodies[i/2];
+            c.mass=c.kind?5200:shape(c.model).mass;c.yaw=c.base();
+            c.spread=c.kind?(4*3.5*3.5+4*1.12*1.12)/12:spread(shape(c.model));
             c.x=-loop+(i/2)*28.+(i%2?9:0);if(c.lane)c.x=-c.x;
             c.cruise=c.v=c.lane?9.6:11.2;
         }
@@ -597,17 +617,27 @@ struct Yard {
         }
         if(z>kerb-1&&z<verge+1)for(int k=0;k<vehicleCount;k++){
             auto &c=traffic[k];if(std::abs(q.x-c.x)>c.length()+1)continue;
-            V pace={c.v*c.dir(),c.heaveRate,0};
-            for(auto &p:parts(c.kind)){
+            V centre={c.x,0,c.z()},rel=q-centre;rel.y=0;
+            V pace=c.motion(rel)+V{0,c.heaveRate,0};
+            // Solve in the car's own unturned axes, then turn the result back.
+            auto turned=[&](const Solid &s,V surface,double rub,double pain){
+                if(!c.upset())return against(s,surface,rub,pain);
+                V &old=m.prev[i];q=centre+c.straighten(q-centre);old=centre+c.straighten(old-centre);
+                V dv=against(s,c.straighten(surface),rub,pain);
+                q=centre+c.unstraighten(q-centre);old=centre+c.unstraighten(old-centre);
+                return c.unstraighten(dv);
+            };
+            for(auto &p:parts(c)){
                 if(p.h.x==0)continue;
                 V at={p.c.x*c.dir(),p.c.y,p.c.z};
                 Solid s={{c.x+at.x,at.y+c.heave,c.z()+at.z},p.h,p.soft?0:.22};
-                V dv=against(s,pace,p.soft?8:.6,p.soft?.14:1);
+                V dv=turned(s,pace,p.soft?8:.6,p.soft?.14:1);
                 if(dv.len()<1e-9)continue;
                 r.vehicle=k;if(p.soft||(p.h.y<.3&&q.y>s.c.y))r.aboard=true;
-                // Equal and opposite: the vehicle slows, rocks on its springs and dents.
-                V push=dv*(-mass/c.mass);double d=c.dir();
-                c.take({(q.x-c.x)*d,q.y-c.heave,(q.z-c.z())*d},{push.x*d,push.y,push.z*d},dv.len(),p.soft);
+                // Equal and opposite: the vehicle takes the momentum where it was struck, turns, rocks and dents.
+                V push=dv*(-mass/c.mass),d=c.straighten(q-centre);double sign=c.dir();
+                c.impulse(rel,dv*(-mass));
+                c.take({d.x*sign,q.y-c.heave,d.z*sign},{dot(push,c.forward()),push.y,dot(push,c.right())},dv.len(),p.soft);
                 if(dv.len()>1.5)r.goals|=1<<Traffic;
             }
         }
@@ -691,7 +721,7 @@ struct Yard {
                 return true;
             };
             for(auto &s:solids)if(std::abs(o.p.z-s.c.z)<s.h.z+1.2)out(s,{});
-            if(-o.p.z>kerb-1&&-o.p.z<verge+1)for(auto &c:traffic)if(std::abs(o.p.x-c.x)<5)for(auto &p:parts(c.kind))if(p.h.x>0)
+            if(-o.p.z>kerb-1&&-o.p.z<verge+1)for(auto &c:traffic)if(std::abs(o.p.x-c.x)<5)for(auto &p:parts(c))if(p.h.x>0)
                 out({c.at(p.c),p.h,.2},{c.v*c.dir(),0,0});
             if(std::abs(o.p.x)>side-e.x&&!(-o.p.z>kerb-1&&-o.p.z<verge+1)){o.p.x=std::copysign(side-e.x,o.p.x);o.v.x*=-.3;}
         }
@@ -743,10 +773,24 @@ struct Yard {
             c.wait=std::max(0.,c.wait-dt);
             double stop=c.v*c.v/(2*6.2);
             double want=gap<stop+.3?-std::min(8.2,6.2+std::max(0.,stop-gap)*2):c.wait>0&&!aboard?-6.5:gap<stop+3?0:(c.cruise-c.v)*1.2;
-            c.v=std::max(0.,c.v+std::clamp(want,-8.2,2.2)*dt);
-            c.x+=c.v*c.dir()*dt;
-            if(c.x*c.dir()>loop){c.x-=2*loop*c.dir();c.dents=0;c.shock=0;}
+            want=std::clamp(want,-8.2,2.2);
+            if(want<0)c.v=c.v>0?std::max(0.,c.v+want*dt):std::min(0.,c.v-want*dt);else c.v+=want*dt;
+            if(!c.upset())c.x+=c.v*c.dir()*dt;
+            else{c.p={c.x,0,c.z()};c.move(dt);c.x=c.p.x;c.off+=c.p.z-c.z();}
+            c.tyres(7,c.cruise>0&&c.wait<=0,c.base(),c.off*c.dir());
+            if(std::abs(c.yaw-c.base())<1e-7&&c.w==0&&c.slip==0)c.yaw=c.base();
+            if(c.x*c.dir()>loop){c.x-=2*loop*c.dir();c.dents=0;c.shock=0;c.off=c.slip=c.w=0;c.yaw=c.base();}
             c.settle();
+        }
+        // Rigid bodies: car against car.
+        for(int a=0;a<vehicleCount;a++)for(int b=a+1;b<vehicleCount;b++){
+            auto &c=traffic[a],&d=traffic[b];
+            if(std::abs(c.x-d.x)>c.length()+d.length()+.2||std::abs(c.z()-d.z())>4)continue;
+            c.p={c.x,0,c.z()};d.p={d.x,0,d.z()};
+            V n,point;double closing=crash(c,c.footprint(),&d,d.footprint(),n,point);
+            c.off+=c.p.z-c.z();c.x=c.p.x;d.off+=d.p.z-d.z();d.x=d.p.x;
+            if(closing<=0)continue;
+            for(auto *e:{&c,&d}){V r=point-V{e->x,0,e->z()};e->take({dot(r,e->forward()),.6,dot(r,e->right())},{},closing*1.6,false);}
         }
     }
     void step(const Game *m,bool aboard){
