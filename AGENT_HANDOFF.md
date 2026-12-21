@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `fd7cbc9`（Codex，BODY-04）。[住宅实机](Interiors.jpg) 前两行左旧右新，末行为厨房与阅读座。别墅床在右，阅读灯在左，A / 空格控灯，X / R 坐下和起身。公寓床左厨右。Mac/Interior.h 生成材质和别墅，Mac/Home.h 管公寓和室内 HUD，Career.h 管走道，Mac/District.h 管坐姿和镜头。--homes 可复测。[表情对照](Acting.jpg) 第一列是上版峰值，两种模型的标定共用 Mac/Landmarks.h。BODY-05 接续未完成的载具与服装接触检查。
+- 最新实现 TOW-05（Claude，见 git log）。看 [Traffic.jpg](Traffic.jpg)。车辆刚体在 Unreal/Source/Claims/Vehicle.h 的 Chassis（p、yaw、slip、w、spread，impulse()/move()/tyres()）和 crash()/overlap()；Tow 与 Yard 都用它，所有状态在对象内，回放逐位一致。改 shape() 必须同步 Motor.h trim() 与 vehicles.py。Tow::heading(i) 现在是成员函数（各车实际朝向），静态车道方向用 laneHeading()。行人起身在 Tow::stir()/rise()，复用 People::recover()。新砖楼 walkup()、棚屋 shed() 在 Mac/Suburb.h，地块逻辑在 Street.h block()，山坡 rollingHills() 每帧跟随镜头。`--street rise` 固定机位看老太太倒地起身，`--street sights 9` 沿街侧视。剩余见 TOW-06。
+- 较早实现 `fd7cbc9`（Codex，BODY-04）。[住宅实机](Interiors.jpg) 前两行左旧右新，末行为厨房与阅读座。别墅床在右，阅读灯在左，A / 空格控灯，X / R 坐下和起身。公寓床左厨右。Mac/Interior.h 生成材质和别墅，Mac/Home.h 管公寓和室内 HUD，Career.h 管走道，Mac/District.h 管坐姿和镜头。--homes 可复测。[表情对照](Acting.jpg) 第一列是上版峰值，两种模型的标定共用 Mac/Landmarks.h。BODY-05 接续未完成的载具与服装接触检查。
 - 较早实现 `8fb7a22`（Codex，FACE-02）。[反应窗](Expressions.jpg) 第一列为旧版峰值。[住宅改造](Windows.jpg) 左旧右新。四人标定现已移到 Mac/Landmarks.h，单位毫米，原点在 y=1.6 米。Mac/FaceCam.h 驱动网格和着色器，Face.h 的视线先于头部。--reaction video 复测。--lighting face 窗口不可见时仅供排查开销。室内朝向在 Mac/District.h，房间几何在 Mac/Home.h，改布局须同步 Career.h 的走道，进门和读档均传 life.home。--homes 验证两种户型。
 - 较早实现 `49bdee1`（Codex，LIFE-01）。[住所实机图](Homes.jpg)。Mac/Home.h 绘制公寓与别墅，Mac/District.h 管进出与床边操作，Career::restPoints() 统一预览和实际恢复。住宅资格请用 residence()，owned(Flats) 也会在已买别墅时返回 true。district.v1 新增 room 和 rested，重载定位室内入口。--homes 可复测，原档不变。
 - 较早实现 `1cc22a0`（Claude，AIR-05）。看 [Recovery.jpg](Recovery.jpg)，左旧右新。爬起动作在 Unreal/Source/Claims/People.h 的 Recovery、key()、recover()，由 Yard::stir() 决定何时起身，状态随回放逐拍复制。落水、压在物件上、四周没有空位或演员在 1.1 米内时会继续躺着。shrubs[] 只产生阻力和托举，不是硬物；野餐桌加在散件数组末尾，以后也只能往末尾加。路人换扫描脸靠 Mac/Runner.h 的 extra，调用 animateRunner 前设置，之后必须清空。玩家正在用的扫描不会出现在路人身上。clearView() 让镜头绕开泳池小屋、修车铺和工棚，改这三处建筑尺寸时同步改 houses[]。`--block yards|people|rise [0-4]|lens` 用固定机位复测。
@@ -24,7 +25,7 @@
 - Mac/Booth.h 管理离线两人配音。Ryan 主持开拍、事故与双车胜利，Aiden 负责医院、经济、暂停和换角。避免恢复系统朗读。只在实时事件触发，不在绘制或回放里发声。Mac/FinalTake.h 按 bankrupt() 区分普通欠费与救活，forcedRestart 仅控制自动继续。暂停 Return / Menu，暂停中 M / X 切换评论音量。
 
 - 较早实现 `285cbdd`（Claude，TOW-02）。路边物件与行人的布局和物理在 Unreal/Source/Claims/Kerb.h，画面在 Mac/KerbScene.h，Tow 通过 stepKerb()、rideThrough()、strikeProps() 调用。所有状态必须留在 Tow 内，回放按拍复制整个对象。goal(0) 是骷髅，规则是我们暂定的。改 sites[] 或 beats[] 后先跑 Tests/tow.cpp，22、99、163 米处有花坛，物件别放在它们旁边。`--street kerb` 重现撞桶，`--street folk` 重现撞人。
-- 较早实现 `4ee29e9`（Claude，CAR-01）。车型尺寸与质量在 Vehicle.h 的 shape()，渲染尺寸在 Mac/Motor.h 的 trim()，两处车型顺序必须一致。模型朝 -z。motor() 造车，crumple() 按凹痕推车身和玻璃，spinWheels() 转车轮。车漆遮罩在打包贴图的红色通道，借 emission 传入着色器后清零。traffic[] 中 |x|>5 的是路边停车，不计擦身奖金；加车时先跑 Tests/tow.cpp，固定路线不能被挡。Yard 的轿车仍用统一碰撞盒，不要放货车。`--street crash` 重现撞车。
+- 较早实现 `4ee29e9`（Claude，CAR-01）。车型尺寸与质量在 Vehicle.h 的 shape()，渲染尺寸在 Mac/Motor.h 的 trim()，两处车型顺序必须一致。模型朝 -z。motor() 造车，crumple() 按凹痕推车身和玻璃，spinWheels() 转车轮。车漆遮罩在打包贴图的红色通道，借 emission 传入着色器后清零。traffic[] 中 |x|>5 的是路边停车，不计擦身奖金；加车时先跑 Tests/tow.cpp，固定路线不能被挡。Yard 轿车已按车型碰撞（TOW-05）。`--street crash` 重现撞车。
 - 较早实现 `f2b20e4`（Claude，AIR-02）。住宅弹射改为整片街区，物理与布局在 Unreal/Source/Claims/Yard.h，画面在 Mac/YardScene.h。离弹弓的距离为 -z。两边共用 Yard::solids 的顺序，改动数组前先查 YardScene 按下标取用的地方（11–14 温室基座，17–21 车库，22–23 白车）。一局三次发射共用一个 Canyon，落地停稳后 regroup() 回到 Ready，hits 为全局累计，throwHits 只算本次。圆环和包裹接口已删除。下山分支逐位不变。`--air glass|parked|smash|slide|pool|bay|traffic|forward [等待拍数] [video]` 可重现每个落点，traffic 用 60。
 - 较早实现 `ea8eecf`（Claude，RIOT-01）。碰碰车越过楼边后先以边缘为支点翻转（Car::lean、teeter()），翻过去才算出局（drop）。resolved() 决定何时结算，弃车后要等身体停稳或坠楼，因此收尾不再固定 1.6 秒。vent[k].hit 表示通风机被撞松，broken 才是玩家计费。`--arena rim` 和 `--arena bail` 可重现边缘翻落和弃车坠楼。
 - 较早实现 `ae47ac3`（Claude，AIR-01）。弹弓松手后先有约 0.3 秒的推送过程（Canyon::cradled()），身体由弹兜带着加速，结束时回到原来的抛物线，因此穿环难度基本保留。seat() 是蓄力坐姿，thrown() 是飞行姿势，tone 在首次碰撞前保持身体伸展。散落的包裹现在是实体。`--air` 可重现固定输入的整次弹射。
@@ -34,7 +35,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 TOW-05。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 GOLF-01（只借原版高尔夫车玩法，球场用本作设计）。TOW-05 余项见 TOW-06。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
