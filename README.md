@@ -167,6 +167,9 @@ ffmpeg -framerate 24 -i .build/screen-timeline-%03d.jpg -frames:v 36 -an -c:v li
 # Reproduce Dodge.jpg (right column). The approach is scripted and off camera.
 "$app" --street dodge
 "$app" --street dodge 2   # the old lady with the cane, or any other passer-by by number
+# Drape.jpg pairs the old and current meshes at the same simulation ticks.
+"$app" --street rise video
+ffmpeg -framerate 24 -pattern_type glob -i '.build/rise????.jpg' -frames:v 289 -vf scale=1280:-2 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Rise.mp4
 ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Sidestep.mp4
 # Windowed, 30 warm-up updates and 121 sampled updates per mode.
 # SceneKit didRenderScene intervals include scheduling, not GPU duration or display refresh.

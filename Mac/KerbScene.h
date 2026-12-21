@@ -95,38 +95,35 @@ static SCNMaterial *pavement(double x,double y){
         [surface(@"Slab") drawInRect:NSMakeRect(0,0,512,512) fromRect:NSZeroRect operation:NSCompositingOperationMultiply fraction:.42];});
     auto m=tiled(slabs,x,y);m.lightingModelName=SCNLightingModelBlinn;repeatMap(m.normal,surface(@"Normal"),x,y);m.normal.intensity=.5;return m;
 }
-// Spun steel: a shallow bowl with a rolled rim. The flat middle is where the soles go.
-// A long skirt hung from the hips that always closes round both knees, standing, falling or lying down.
-// Rings: waist, thigh and hem, each an ellipse across the legs. Rebuilt whenever the figure is posed.
-static void drape(SCNNode *skirt,const Game &g,bool down){
-    constexpr int around=22;
-    V hip=g.body[0],chest=g.body[1],knees[2]={g.body[7],g.body[9]},mid=(knees[0]+knees[1])*.5;
-    V spine=unit(chest-hip),along=unit(mid-hip);
-    // Standing, cloth falls straight; on the ground it follows the thighs.
-    if(!down)along=unit(along+V{0,-1,0}*.8);
-    V across=knees[1]-knees[0];across=across-along*dot(across,along);
-    if(across.len()<.02){across=g.side-along*dot(g.side,along);if(across.len()<.02)across=V{1,0,0};}
-    across=unit(across);V depth=unit(V{along.y*across.z-along.z*across.y,along.z*across.x-along.x*across.z,along.x*across.y-along.y*across.x});
-    double spread=(knees[1]-knees[0]).len()*.5,reach=std::max(.36,dot(mid-hip,along));
-    V waist=hip+spine*.07;
-    struct Ring {V c;double a,b;};
-    // On the ground the hem stops just past the knees and is narrower, so it reads as cloth over the legs rather than a sail.
-    Ring rings[3]={{waist,.19,.15},{hip+along*(reach*.55),std::max(down?.2:.24,spread*(down?.7:.8)+(down?.11:.16)),down?.17:.20},
-        {hip+along*(reach+(down?.07:.27)),std::max(down?.26:.33,spread+(down?.13:.19)),down?.22:.25}};
-    double flat=down?std::clamp(1-along.y*2.5,0.,1.):0,hang=down?std::clamp(along.y*2.5,0.,1.):0;const double sag[3]={0,.06*flat,.2*flat};
-    // Knees drawn up, the hem drops from them toward the feet like a curtain.   // and weight pulls the loose cloth toward the pavement
-    std::vector<SCNVector3> p,q;std::vector<unsigned> tri;
-    for(int r=0;r<3;r++)for(int k=0;k<=around;k++){
-        double t=k*2*M_PI/around;V out=across*std::cos(t)*rings[r].a+depth*std::sin(t)*rings[r].b;
-        V at=rings[r].c+out;if(r==2)at.y-=hang*.75*(at.y-.02);at.y=std::max(at.y-sag[r],.015);   // cloth gathers on the pavement instead of sinking into it
-        p.push_back(xyz(at));q.push_back(xyz(unit(across*(std::cos(t)/rings[r].a)+depth*(std::sin(t)/rings[r].b))));
-        if(r&&k){unsigned w=around+1,j=r*w+k;tri.insert(tri.end(),{j-w-1,j-1,j,j-w-1,j,j-w});}
+#include "../Unreal/Source/Claims/Drape.h"
+static void drape(SCNNode *skirt,const Game &g){
+    Drape cloth(&g.body[0],g.side);
+    constexpr int cols=Drape::cols,rows=Drape::rows;
+    SCNVector3 p[rows*cols],n[rows*cols];
+    for(int r=0;r<rows;r++)for(int k=0;k<cols;k++){
+        auto &ring=cloth.point[r];
+        V tangent=ring[(k+1)%cols]-ring[(k+cols-1)%cols];
+        V seam=cloth.point[std::min(rows-1,r+1)][k]-cloth.point[std::max(0,r-1)][k];
+        V normal=Drape::perpendicular(tangent,seam);
+        p[r*cols+k]=xyz(ring[k]);
+        n[r*cols+k]=xyz(normal.len()>1e-7?unit(normal):V{0,1,0});
     }
-    auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
-    SCNMaterial *cloth=skirt.geometry.firstMaterial;
-    skirt.geometry=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p.data() count:p.size()],[SCNGeometrySource geometrySourceWithNormals:q.data() count:q.size()]] elements:@[el]];
-    skirt.geometry.firstMaterial=cloth;
+    static SCNGeometryElement *el=nil;
+    if(!el){
+        std::vector<uint16_t> indices;
+        for(int r=1;r<rows;r++)for(int k=0;k<cols;k++){
+            uint16_t a=(r-1)*cols+k,b=(r-1)*cols+(k+1)%cols,c=a+cols,d=b+cols;
+            indices.insert(indices.end(),{a,b,c,b,d,c});
+        }
+        el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices.data() length:indices.size()*2]
+            primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices.size()/3 bytesPerIndex:2];
+    }
+    auto material=skirt.geometry.firstMaterial;
+    skirt.geometry=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p count:rows*cols],
+        [SCNGeometrySource geometrySourceWithNormals:n count:rows*cols]] elements:@[el]];
+    skirt.geometry.firstMaterial=material;
 }
+// Spun steel: a shallow bowl with a rolled rim. The flat middle is where the soles go.
 static SCNGeometry *lathe(const std::vector<CGPoint> &profile,int around){
     std::vector<SCNVector3> p,q;std::vector<unsigned> tri;unsigned rows=unsigned(profile.size());
     for(unsigned i=0;i<rows;i++)for(int k=0;k<=around;k++){
@@ -172,7 +169,7 @@ static void makeKerb(SCNNode *stage){
     }
     // Magenta sweater, red shirt under a cyan cap, cream blouse with a cane, sweeper in overalls.
     static const float tees[4][3]={{.16f,.24f,.36f},{.82f,.74f,.42f},{.50f,.05f,.30f},{.66f,.06f,.05f}};
-    static constexpr int denim[]={0,2,1,2};static NSImage *cloth[4];
+    static constexpr int denim[]={0,1,1,2};static NSImage *cloth[4];
     for(int i=0;i<Kerb::crowd;i++){
         int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role],role==Kerb::Cane);
         auto m=folkCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=cloth[role];
@@ -197,7 +194,7 @@ static void makeKerb(SCNNode *stage){
         }
         if(role==Kerb::Cane){
             auto skirt=folkSkirt[i]=node(n,nil,{},0);skirt.geometry=[SCNBox boxWithWidth:.01 height:.01 length:.01 chamferRadius:0];
-            auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(0x3a1d1b);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;
+            auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(0x592b36);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.43,0},{0,.43,0},.014,0x5d3a20);pipe3(gear,{0,.43,.05},{0,.43,-.07},.017,0x5d3a20);oval(gear,{0,-.43,0},{.018,.018,.018},0x1b1b1d);
         }else if(role==Kerb::Sweeper){
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.62,0},{0,.72,0},.015,0xc79a58);box(gear,{0,-.64,0},{.34,.07,.07},0x9b2d22,.01);
@@ -248,7 +245,7 @@ static void syncKerb(const Tow &t){
             extra.turf=rising;
             animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,t.kerb.grudge[i]>0?.5:0.)));extra={};folkDrawn++;
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
-            if(auto skirt=folkSkirt[i])drape(skirt,shown,down||w.state==Kerb::Walker::Rise);
+            if(auto skirt=folkSkirt[i])drape(skirt,shown);
         }
         if(auto gear=folkGear[i]){
             if(down||w.state==Kerb::Walker::Rise){V at=w.p;double turn=i*1.9;gear.position=xyz({Kerb::beats[i].x>0?at.x:at.x,at.y+.03,at.z});gear.simdOrientation=simd_mul(simd_quaternion(float(turn),F3{0,1,0}),simd_quaternion(float(M_PI_2),F3{1,0,0}));

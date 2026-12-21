@@ -1,3 +1,4 @@
+#include "../Unreal/Source/Claims/Drape.h"
 #include "../Unreal/Source/Claims/TowTape.h"
 #include <cstdio>
 #include <cassert>
@@ -226,6 +227,7 @@ int main(){
     }
     // Knocked down on the pavement, each of them gets up again (AIR-05's stand-up) and walks back to their spot.
     {
+        int draped=0;double gap=0;
         int up=0,home=0,tried=0;double slowest=0,fastest=99,worst=0,fist=0;
         for(int j=0;j<Kerb::crowd;j++){
             Tow t;auto &w=t.kerb.people[j];Route r(w.s);
@@ -236,6 +238,21 @@ int main(){
             double rose=-1;
             for(int i=0;i<int(30/dt);i++){
                 t.time+=dt;t.stepKerb();
+                if(Kerb::beats[j].role==Kerb::Cane&&i%5==0){
+                    auto local=w.body;for(auto &p:local)p=p-w.p;
+                    Drape cloth(local.data(),w.side);draped++;
+                    for(auto &ring:cloth.point)for(auto p:ring){
+                        assert(std::isfinite(p.len())&&p.y>=.013);
+                        assert((p-local[0]).len()<1.4);
+                    }
+                    for(int side:{0,1}){
+                        V knee=local[7+side*2],ankle=local[8+side*2];
+                        double nearest=10;
+                        for(auto p:cloth.point[Drape::rows-1])
+                            nearest=std::min(nearest,(p-(knee*.325+ankle*.675)).len());
+                        gap=std::max(gap,nearest);
+                    }
+                }
                 if(w.state==Kerb::Walker::Rise||w.state==Kerb::Walker::Stroll)for(auto q:bones)worst=std::max(worst,std::abs((w.body[q.a]-w.body[q.b]).len()/(pose[q.a]-pose[q.b]).len()-1));
                 if(rose<0&&w.state==Kerb::Walker::Stroll){rose=i*dt;up++;}
                 if(rose>=0&&t.kerb.grudge[j]>0)fist=std::max(fist,(w.body[6].y-w.body[2].y));
@@ -243,6 +260,8 @@ int main(){
             if(rose>=0){slowest=std::max(slowest,rose);fastest=std::min(fastest,rose);}
             home+=!t.kerb.astray(j)&&w.state==Kerb::Walker::Stroll;
         }
+        printf("drape: %d poses, furthest shin to hem %.3f m\n",draped,gap);
+        assert(draped>0&&gap<.30);
         printf("pedestrians knocked over: %d of %d get up in %.1f-%.1f s, %d back on their beat, bones within %.1f%% getting up, fist %.2f m above the head\n",up,tried,fastest,slowest,home,worst*100,fist);
         assert(up>=tried-2&&home>=up-2&&worst<.18&&fist>0);
     }

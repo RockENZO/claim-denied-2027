@@ -1209,7 +1209,7 @@ int main(int argc,char**argv){@autoreleasepool{
             for(int i=0;i<=1440;i++)@autoreleasepool{
                 if(i==1){Route r(w.s);w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};tow.kerb.topple(who,true);}
                 if(i){tow.time+=dt;tow.driveTraffic();tow.stepKerb();}   // the street carries on while the rider waits at the start
-                if(i%60)continue;
+                if(i%(argc>3&&!strcmp(argv[3],"video")?5:60))continue;
                 Route r(78);V at=r.p+r.right*6.2;V kept=tow.board;tow.board=at+r.right*-9;syncTow();tow.board=kept;   // draw her as if the rider were near
                 [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
                 chase.position=xyz(at+r.right*-3.6+r.forward*3.2+V{0,1.5,0});chase.camera.fieldOfView=48;
