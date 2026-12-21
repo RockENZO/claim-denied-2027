@@ -1,5 +1,6 @@
 // A continuous street with four independently accessible lots.
 static SCNScene *neighborhood;
+static SCNNode *townFill;
 static SCNNode *localCamera,*resident,*ride,*panorama,*townSun,*footShadow;
 static NSArray *places=@[@"Mercy Hospital",@"Repo Motors",@"Sunset Flats",@"The Hills Villa"];
 static NSArray *benefits=@[@"Clear all injuries",@"Own a sedan   /   drive anywhere on this road",
@@ -12,8 +13,8 @@ static void makeTown(){
     panorama=[sky clone];[stage addChildNode:panorama];
     neighborhood.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
     neighborhood.fogColor=rgb(0xd8c5ae);neighborhood.fogStartDistance=40;neighborhood.fogEndDistance=120;
-    townSun=[keyLight clone];[stage addChildNode:townSun];
-    auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=690;
+    townSun=[keyLight clone];townSun.light=[keyLight.light copy];[stage addChildNode:townSun];
+    auto fill=townFill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=690;
     auto square=node(stage,nil,{},0);
     auto road=node(stage,[SCNPlane planeWithWidth:11 height:202],{0,0,-75},white);
     road.eulerAngles=xyz({-M_PI_2,0,0});
@@ -118,9 +119,35 @@ static void syncTown(){
             walker.body[8+2*s]={sign*.13,.15+.12*gait*std::max(0.,sign*cos(d.travel*2.75)),.32*step};
         }
         walker.stature=life.performer().stature();
+        walker.time=d.travel/2.45;
+        double facing=d.heading;
+        if(d.indoors&&d.seat>0){
+            double sit=Game::ease(d.seat),bend=sin(M_PI*sit),height=walker.stature;
+            // Keep the pelvis on the cushion regardless of the actor's stature.
+            V hip={0,.45/height+.115,0};
+            V seated[11]={hip,hip+V{0,.345,-.054},hip+V{0,.60,-.091}};
+            walker.time+=d.seatTime;
+            if(motion.enabled){
+                double breath=.009*sin(d.seatTime*1.89);
+                seated[1].y+=breath;seated[2].y+=breath;
+                seated[2].x+=.028*sin(d.seatTime*1.12);
+                seated[2].z+=.015*sin(d.seatTime*.85);
+            }
+            for(int s=0;s<2;s++){
+                double sign=s?1:-1;
+                seated[3+2*s]=hip+V{sign*.265,.165,-.125};
+                seated[4+2*s]=hip+V{sign*.189,.1,-.37};
+                seated[7+2*s]={sign*.176,.516,-.418};
+                seated[8+2*s]={sign*.182,.144,-.49};
+            }
+            for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(1-sit)+seated[i]*sit;
+            walker.body[1].z-=bend*.106;walker.body[2].z-=bend*.164;
+            facing+=std::remainder(-2.93-facing,2*M_PI)*Game::ease(std::min(1.,2*d.seat));
+            p=p*(1-sit)+(roomOrigin()+V{-1.69,.012,2.025})*sit;
+        }
         for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
-        resident.position=xyz(p);resident.eulerAngles=xyz({0,d.heading,0});
+        resident.position=xyz(p);resident.eulerAngles=xyz({0,facing,0});
         footShadow.position=xyz(p+V{0,.023,0});
     }
     V eye={p.x*.57,d.driving?5.8:3.45,p.z+(d.driving?10.5:6.7)};
@@ -134,13 +161,21 @@ static void syncTown(){
         [localCamera lookAt:xyz({side*11,3.4,z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     if(d.indoors){
-        eye=roomOrigin()+V{(motion.enabled?.14*d.roomX:0)+(life.home?1.05:-.28),life.home?2.33:2.12,life.home?6.65:6.2};
-        localCamera.position=xyz(eye);localCamera.camera.fieldOfView=44;
-        [localCamera lookAt:xyz(roomOrigin()+V{0,.91,-.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        eye=roomOrigin()+V{(motion.enabled?.14*d.roomX:0)+(life.home?-1.52:-.28),life.home?2.78:2.12,life.home?7.44:6.2};
+        double lean=motion.enabled?Game::ease(d.seat):0;
+        eye=eye*(1-lean)+(roomOrigin()+V{-2.87,1.65,5.65})*lean;
+        localCamera.position=xyz(eye);localCamera.camera.fieldOfView=life.home?46:44;
+        V focus=V{0,life.home?.76:.91,-.65}*(1-lean)+V{-1.69,.72,1.86}*lean;
+        [localCamera lookAt:xyz(roomOrigin()+focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     panorama.scale=d.indoors?xyz({-.31,.31,.31}):sky.scale;
-    panorama.eulerAngles=d.indoors?xyz({0,life.home?1.61:2.35,0}):sky.eulerAngles;
-    townSun.position=xyz(p+V{-12,12,-7});panorama.position=xyz(eye);
+    panorama.eulerAngles=d.indoors?xyz({0,life.home?1.69:2.35,0}):sky.eulerAngles;
+    townFill.light.intensity=d.indoors?442:690;
+    townFill.light.color=rgb(d.indoors?0xe3e8ff:0xffffff);
+    townSun.light.intensity=d.indoors?1450:1120;
+    V centre=d.indoors?roomOrigin():p;
+    townSun.position=xyz(centre+(d.indoors?V{4.2,7,-15}:V{-12,12,-7}));
+    [townSun lookAt:xyz(centre)];panorama.position=xyz(eye);
     [SCNTransaction commit];
 }
 static void jobBoard(){
@@ -215,6 +250,15 @@ static void townAction(int k){
     if(district.indoors){
         if(k==53||k==48){
             district.indoors=false;district.heading=0;restFade=0;notice=nil;syncTown();saveLife();
+        }else if(k==15&&district.villaRoom&&district.atLight()){
+            district.seated=!district.seated;
+            notice=district.seated?@"Your first stunt with a safety cushion.":nil;
+            if(!motion.enabled)district.seat=district.seated?1:0;
+            syncTown();
+        }else if((k==49||k==36)&&district.atLight()){
+            district.lightOn=!district.lightOn;
+            notice=district.lightOn?@"Another bill in the making.":@"Budget cuts.";
+            syncTown();
         }else if((k==49||k==36)&&district.atBed()){
             if(int points=life.rest()){
                 notice=[NSString stringWithFormat:@"Slept off %d. Still on payroll.",points];

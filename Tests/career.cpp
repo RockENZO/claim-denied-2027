@@ -24,9 +24,14 @@ static void rules(){
         District d;d.distance=86;d.enter();d.step(-1,1,10);
         assert(d.atBed()&&d.distance==86&&d.roomX>=-1.18&&d.roomZ>=-1.55);
         d.enter(true);d.step(0,1,3);d.step(1,0,3);
-        assert(d.roomZ<-2.4&&d.roomX>2.9&&!d.atBed());
-        d.step(0,-1,3);assert(d.roomZ<=-.74);
-        d.step(-1,0,3);assert(d.atBed());
+        assert(d.roomZ<-2.4&&d.roomX>2.2&&!d.atBed());
+        d.step(0,-1,1.1);assert(d.atBed()&&!d.atLight());
+        d.step(-1,0,3);d.step(0,-1,3);assert(d.roomZ<=.67);
+        d.enter(true);d.step(-1,0,1);assert(d.atLight()&&!d.atBed());
+        d.seated=true;double x=d.roomX;
+        d.step(1,1,.27);assert(d.seat>.49&&d.seat<.51&&d.roomX==x);
+        d.step(1,1,1);assert(d.seat==1&&d.roomX==x);
+        d.seated=false;d.step(1,1,1);assert(!d.seat&&d.roomX==x);
         d.enter();d.step(0,1,3);assert(d.roomZ>=-1.55);
     }
     // Treatment curve, popularity, resuscitation pricing and the failed-rescue branch.

@@ -1,46 +1,40 @@
 // Separate sets beyond the street camera's far clip. Local origin is the centre of the room.
 static SCNNode *suite[2];
 static V roomOrigin(){return {0,0,life.home?320.:240.};}
-static void dressRoom(){
-    auto &set=suite[life.home?1:0];
-    if(set)return;
-    bool villa=life.home;
+#include "Interior.h"
+static SCNNode *rental(){
     auto room=[SCNNode node];
-    int wood=villa?0x69452f:0x996845,wall=villa?0x284445:0x98725b,trim=villa?0xd4aa67:0x523c32;
-    int linen=villa?0xe9debd:0x90afaa,accent=villa?0xb15a39:0x295763;
-    double span=villa?5.35:3.55;
+    int wood=0x947053,wall=0xb9a38a,trim=0x523c32;
+    int linen=0x90afaa,accent=0x295763;
+    double span=3.55;
     // Staggered oak, a low rug, plaster and trim.
     for(int i=0;i<30;i++){
         int shade=(i*7%5)*0x030303;
-        box(room,{0,-.05,-2.9+i*.2},{2*span,.1,.199},wood+shade);
+        finishBox(room,{0,-.05,-2.9+i*.2},{2*span,.1,.199},wood+shade,RoomFinish::Oak);
         for(int j=-1;j<=1;j++)box(room,{2.5*j+.39*(i%5)-.8,.001,-2.9+i*.2},{.008,.001,.199},0x44352a);
     }
-    if(villa){
-        // Hand-knotted round rug with inset rings.
-        for(int i=0;i<4;i++)node(room,[SCNCylinder cylinderWithRadius:2.07-.065*i height:.009],
-            {1.36,.007+.006*i,.41},i%2?0xb59a78:0x493b35);
-    }else{
+    {
         for(int i=-11;i<=11;i++){
-            box(room,{.1,.009,.14+.16*i},{2.28,.014,.16},i%4==0?0x305762:0x537375);
+            finishBox(room,{.1,.009,.14+.16*i},{2.28,.014,.16},i%4==0?0x305762:0x537375,RoomFinish::Linen);
             for(int end:{-1,1})box(room,{end*.97+.1,.017,.14+.16*i},{.043,.003,.16},0xd3b691);
         }
     }
     // Cut an actual aperture. The scene camera sees the same world-space sky through
     // every pane, with no equirectangular pixels pasted onto a flat plane.
-    double width=villa?5.18:2.54,centre=villa?1.92:.71,sill=villa?.09:.93;
+    double width=2.54,centre=.71,sill=.93;
     double left=centre-width*.5,right=centre+width*.5;
-    box(room,{(left-span)*.5,1.88,-3.05},{left+span,3.76,.12},wall);
-    box(room,{(right+span)*.5,1.88,-3.05},{span-right,3.76,.12},wall);
-    box(room,{centre,sill*.5,-3.05},{width,sill,.12},wall);
-    box(room,{centre,3.355,-3.05},{width,.81,.12},wall);
-    box(room,{0,4.76,-3.05},{2*span,2,.12},wall);
-    if(!villa)box(room,{0,.1,-2.96},{2*span,.2,.09},trim);
+    finishBox(room,{(left-span)*.5,1.88,-3.05},{left+span,3.76,.12},wall,RoomFinish::Plaster);
+    finishBox(room,{(right+span)*.5,1.88,-3.05},{span-right,3.76,.12},wall,RoomFinish::Plaster);
+    finishBox(room,{centre,sill*.5,-3.05},{width,sill,.12},wall,RoomFinish::Plaster);
+    finishBox(room,{centre,3.355,-3.05},{width,.81,.12},wall,RoomFinish::Plaster);
+    finishBox(room,{0,4.76,-3.05},{2*span,2,.12},wall,RoomFinish::Plaster);
+    box(room,{0,.1,-2.96},{2*span,.2,.09},trim);
     for(double side:{-1.,1.}){
-        box(room,{side*span,1.85,0},{.14,3.7,6},wall);
+        finishBox(room,{side*span,1.85,0},{.14,3.7,6},wall,RoomFinish::Plaster);
         box(room,{side*(span-.1),.1,0},{.1,.2,6},trim);
     }
     // Framed location stills above the headboard.
-    if(!villa)for(int i=0;i<2;i++){
+    for(int i=0;i<2;i++){
         double x=-2.81+i*1.16;
         box(room,{x,2.15,-2.94},{1.16,.9,.06},trim);
         box(room,{x,2.15,-2.9},{1.1,.84,.025},paper);
@@ -53,23 +47,23 @@ static void dressRoom(){
     }
     for(double y:{sill,2.95})box(room,{centre,y,-2.83},{width+.19,.09,.17},trim);
     for(int i=-2;i<=2;i++)box(room,{centre+i*width*.25,(2.95+sill)*.5,-2.83},{.05,2.95-sill,.09},trim);
-    if(!villa)for(int i=0;i<10;i++)box(room,{centre,2.9-i*.07,-2.72},{width,.035,.09},0xd1bfa3);
-    // A narrow rental bed and a low king on a floating platform.
+    for(int i=0;i<10;i++)box(room,{centre,2.9-i*.07,-2.72},{width,.035,.09},0xd1bfa3);
+    // Narrow rental bed.
     auto bedding=[&](V pos,V size,int color,double radius){
-        double w=villa?1.35:.82,h=villa?.88:1.;
-        box(room,{(villa?-2.99:-2.46)+pos.x*w,pos.y*h+(villa?.18:0),pos.z},
-            {size.x*w,size.y*h,size.z},color,radius*h);
+        double w=.82,h=1.;
+        finishBox(room,{(-2.46)+pos.x*w,pos.y*h,pos.z},
+            {size.x*w,size.y*h,size.z},color,RoomFinish::Linen,radius*h);
     };
     // Upholstery, folded blanket and two pillows.
-    if(!villa)bedding({0,.59,-2.58},{2.02,1.18,.19},wood,.065);
+    bedding({0,.59,-2.58},{2.02,1.18,.19},wood,.065);
     bedding({0,.22,-1.36},{1.98,.42,2.48},wood,.07);
     bedding({0,.53,-1.36},{1.94,.29,2.45},paper,.12);
     bedding({0,.67,-.98},{1.99,.21,1.79},linen,.095);
     bedding({0,.765,-.48},{2.01,.1,.53},accent,.045);
     for(int i=0;i<2;i++)bedding({-.44+.89*i,.79,-2.17},{.84,.24,.52},0xf1e7d3,.11);
-    if(!villa)box(room,{-.99,.36,-2.44},{.74,.72,.68},wood,.03);
-    if(!villa)for(double y:{.24,.54})box(room,{-.99,y,-2.085},{.22,.035,.035},trim);
-    if(!villa){
+    box(room,{-.99,.36,-2.44},{.74,.72,.68},wood,.03);
+    for(double y:{.24,.54})box(room,{-.99,y,-2.085},{.22,.035,.035},trim);
+    {
         pipe3(room,{-.99,.7,-2.43},{-.99,1.26,-2.43},.035,trim);
         auto shade=node(room,[SCNCone coneWithTopRadius:.164 bottomRadius:.26 height:.32],{-.99,1.32,-2.43},0xfbd396);
         shade.geometry.firstMaterial.selfIllumination.contents=rgb(0xffbb68);
@@ -85,7 +79,7 @@ static void dressRoom(){
             leaf.eulerAngles=xyz({.82*sin(a),0,-.82*cos(a)});
         }
     };
-    if(!villa){
+    {
         // Peg rail, a pair of hanging towels and a checkerboard backsplash.
         box(room,{-3.43,1.86,.64},{.09,.11,1.86},wood);
         for(int i=0;i<5;i++){
@@ -137,68 +131,52 @@ static void dressRoom(){
         }
         for(int i=0;i<5;i++)box(room,{-2.19,.544+i*.047,.91},{.34,.046,.19},i%2?0x333339:0xbe553a).eulerAngles=xyz({0,.22*i,0});
         plant({1.69,0,-2.43},.82);
-    }else{
-        // Padded headboard on a full-height slatted wall.
-        for(int i=0;i<33;i++)box(room,{-5.22+.135*i,1.88,-2.91},{.094,3.72,.13},wood);
-        for(int i=0;i<6;i++)box(room,{-1.57-.57*i,1.19,-2.71},{.56,1.45,.19},0x947252,.063);
-        box(room,{-3,.137,-1.34},{3.36,.22,2.78},wood,.05);
-        for(double x:{-4.86,-1.11}){
-            box(room,{x,.48,-2.42},{.75,.18,.66},wood,.018);
-            pipe3(room,{x,1.41,-2.32},{x,4,-2.32},.015,trim);
-            cylinder({x,1.5,-2.32},.155,.31,trim);
-            oval(room,{x,1.32,-2.32},{.14,.14,.14},paper).geometry.firstMaterial.selfIllumination.contents=rgb(0xffc075);
-        }
-        // Full-width timber deck and skyline railing behind the glass doors.
-        for(int i=0;i<15;i++)box(room,{1.8,-.07,-3.17-i*.23},{9,.1,.222},wood+(i%3)*0x070707);
-        for(int i=0;i<7;i++)box(room,{-2.+i*1.43,.52,-6.32},{.04,1.04,.04},0x252827);
-        box(room,{2.,1.04,-6.32},{9,.046,.055},0x252827);
-        plant({4.12,0,-4.25},1.63);
-        // Gallery wall with three original location prints, above a leather bench.
-        for(int i=0;i<3;i++){
-            double z=-1.68+i*1.31;
-            box(room,{-5.23,1.98,z},{.09,1.35,1.18},trim);
-            box(room,{-5.17,1.98,z},{.04,1.29,1.12},linen);
-            auto art=node(room,[SCNPlane planeWithWidth:.97 height:.76],{-5.14,1.98,z},white);
-            art.eulerAngles=xyz({0,M_PI_2,0});
-            art.geometry.firstMaterial.diffuse.contents=surface(i==1?@"Checkout":@"Downhill");
-        }
-        for(double x:{-3.91,-2.07})box(room,{x,.21,.64},{.065,.42,.59},trim);
-        box(room,{-2.99,.42,.64},{2.12,.19,.67},0x56382b,.087);
-        for(int i=0;i<5;i++)box(room,{-3.83+i*.42,.54,.64},{.415,.14,.66},accent,.06);
-        // Reading nook with a chaise, bolster cushions and pedestal table.
-        box(room,{4.09,.23,.1},{1.44,.35,3.26},wood,.12);
-        box(room,{4.62,.79,.1},{.48,1.13,3.27},linen,.19);
-        for(int i=0;i<3;i++)box(room,{3.91,.51,-.96+i*1.06},{1.24,.34,1.044},linen,.136);
-        for(double z:{-1.39,1.59}){
-            box(room,{4.08,.72,z},{1.47,.61,.32},linen,.124);
-            box(room,{4.08,.979,z*.68},{.32,.67,.68},z<0?accent:0x417472,.15).eulerAngles=xyz({.21,.26,.37});
-        }
-        cylinder({2.94,.29,.23},.23,.58,trim);
-        cylinder({2.94,.61,.23},.54,.076,0x3b3735);
-        for(int i=0;i<3;i++)box(room,{2.92,.674+.049*i,.32},{.39,.049,.32},i%2?accent:paper).eulerAngles=xyz({0,.16*i,0});
-        cylinder({2.99,.758,-.04},.077,.216,trim);
-        plant({4.93,0,-2.18},1.42);
     }
-    set=room.flattenedClone;set.position=xyz(roomOrigin());[neighborhood.rootNode addChildNode:set];
-    auto lamp=node(set,nil,{villa?-1.11:-.99,1.2,-2.27},0);
-    lamp.light=[SCNLight light];lamp.light.type=SCNLightTypeOmni;lamp.light.color=rgb(0xffb669);
-    lamp.light.intensity=360;lamp.light.attenuationStartDistance=.3;lamp.light.attenuationEndDistance=3.7;
+    auto set=room.flattenedClone;
+    spill(set,{-.99,1.31,-2.966},1.49,2.07,0,.43);
+    roomLight(set,{-.99,1.2,-2.08},0xffb669,275,3.7);
+    roomShade(set,{-2.46,.004,-1.22},2.98,4.27);
+    roomShade(set,{-2.55,.004,.93},2.62,1.62);
+    roomShade(set,{3.1,.004,-.01},2.06,5.5);
+    return set;
+}
+static void dressRoom(){
+    int id=life.home?1:0;
+    auto &set=suite[id];
+    if(!set){
+        set=id?hillsRoom():rental();
+        set.position=xyz(roomOrigin());[neighborhood.rootNode addChildNode:set];
+        V pos=id?V{-2.06,1.42,1.32}:V{3.21,1.84,-.43};
+        if(id){
+            pipe3(set,{-2.06,.03,1.32},pos,.018,0x9b7447);
+            node(set,[SCNCylinder cylinderWithRadius:.21 height:.055],{-2.06,.049,1.32},0x443833);
+            glow[id]=node(set,[SCNCone coneWithTopRadius:.19 bottomRadius:.28 height:.42],pos,0xd5c3a4);
+        }else glow[id]=box(set,pos,{.38,.035,2.43},0xeadcc7);
+        practical[id]=node(set,nil,pos+V{0,-.23,0},0);
+        if(!id)spill(practical[id],{.22,-.11,0},2.56,.94,-M_PI_2,.35);
+        roomLight(practical[id],{},id?0xffb25c:0xffdc9b,id?19:128,id?3.9:2.55);
+    }
+    practical[id].hidden=!district.lightOn;
+    glow[id].geometry.firstMaterial.selfIllumination.contents=rgb(district.lightOn?0xffcf82:0);
 }
 static void drawHome(){
-    bool bed=district.atBed();
+    bool bed=district.atBed(),lamp=district.atLight();
     int points=life.restPoints();
     overlay(0,0,1280,99,blackInk,.79);
     type(places[life.residence()],46,17,32,paper);
     type(life.home?@"DEED ON FILE":[NSString stringWithFormat:@"LEASE   /   %d TAKES LEFT",life.lease],47,61,17,0xffce64);
     type([NSString stringWithFormat:@"injury %d%%    /    care %@",life.injury,cash(life.cost())],1234,36,25,life.grounded()?0xff826a:paper,1);
     overlay(0,595,1280,125,blackInk,.87);
-    NSString *line=life.grounded()?@"Hospital first. The bed has no license.":
+    NSString *line=lamp?(notice?:life.home?@"Reading light. Books sold separately.":@"Kitchen lights. Dinner not included."):life.grounded()?@"Hospital first. The bed has no license.":
         notice?notice:life.rested?@"One nap per take. Union rules.":!life.injury?@"Nothing hurts. Suspicious.":
-        bed?@"The stunt double gets the floor.":@"Walk to the bedside.";
+        bed?@"The stunt double gets the floor.":life.home?@"Bed on the right. Reading lamp on the left.":@"Bed on the left. Kitchen on the right.";
     type(line,46,616,30,paper,0,@"HelveticaNeue-Bold",false,710);
-    if(points)type([NSString stringWithFormat:@"Free rest   /   injury %d%% → %d%%",life.injury,life.injury-points],47,661,21,0xffce64);
+    if(points&&!lamp)type([NSString stringWithFormat:@"Free rest   /   injury %d%% → %d%%",life.injury,life.injury-points],47,661,21,0xffce64);
     std::vector<Hint> options={{@"street",padUI?@"B":@"ESC"},{@"walk",padUI?@"LS":@"WASD"}};
+    if(lamp&&life.home)options.push_back({district.seated?@"stand":@"sit",padUI?@"X":@"R"});
+    if(lamp)options.push_back({district.lightOn?@"light off":@"light on",padUI?@"A":@"SPACE"});
     if(bed&&points)options.push_back({@"rest",padUI?@"A":@"SPACE"});
+    if(district.seated)options.erase(options.begin()+1);
     footer(options);
     if(restFade>0&&motion.enabled)overlay(0,0,1280,720,blackInk,.96*motion.envelope(1-restFade,1,.22,.54));
 }

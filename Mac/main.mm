@@ -492,10 +492,10 @@ static bool resultVisible(){
             self.hud.needsDisplay=YES;
         }
         if(!confirmBuy&&!jobs){
-            double start=district.travel,gait=district.strideBlend;
+            double start=district.travel,gait=district.strideBlend,seat=district.seat;
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
             if(district.travel!=start)notice=nil;
-            if(district.travel!=start||district.strideBlend!=gait){syncTown();self.hud.needsDisplay=YES;}
+            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&district.seated&&motion.enabled)){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }
@@ -955,7 +955,21 @@ int main(int argc,char**argv){@autoreleasepool{
                 padUI=true;notice=nil;syncTown();shot(lot==Career::Flats?@"flat-door":@"villa-door");
                 tap(g.buttonA);assert(district.indoors&&!district.driving);
                 shot(lot==Career::Flats?@"flat-inside":@"villa-inside");
-                [g.leftThumbstick setValueForXAxis:-1 yAxis:1];[view poll:g];[view simulate:.82];
+                double side=life.home?1:-1;
+                [g.leftThumbstick setValueForXAxis:-side yAxis:life.home?0:.33];[view poll:g];[view simulate:.8];
+                assert(district.atLight()&&!district.atBed());auto before=record();
+                tap(g.buttonA);assert(district.lightOn&&[before isEqual:record()]);
+                shot(life.home?@"villa-light":@"flat-light");
+                [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];[view simulate:.25];
+                if(life.home){
+                    tap(g.buttonX);[view simulate:.27];assert(district.seat>.45&&district.seat<.55);
+                    shot(@"villa-sitting");[view simulate:.38];assert(district.seated&&district.seat==1);
+                    shot(@"villa-seated");tap(g.buttonX);[view simulate:.65];
+                    assert(!district.seated&&!district.seat&&[before isEqual:record()]);
+                }
+                tap(g.buttonA);assert(!district.lightOn);
+                district.enter(life.home);syncTown();
+                [g.leftThumbstick setValueForXAxis:side yAxis:1];[view poll:g];[view simulate:life.home?1.15:.86];
                 [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
                 [view simulate:.2];assert(district.atBed()&&district.strideBlend==0);shot(lot==Career::Flats?@"flat-bed":@"villa-bed");
                 auto cashBefore=life.cash;int expected=42-life.restPoints();

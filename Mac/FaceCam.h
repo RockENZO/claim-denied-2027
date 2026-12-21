@@ -60,7 +60,10 @@ static F3 perform(F3 p,const Claims::Face &f,const FaceMap &m,const Features &a)
     p.y+=cheek*.005f*bunch;p.z+=cheek*.0025f*bunch;
     // Jaw drops and swings back; the lips stretch into a grimace and corners pull wide.
     p.y+=brow*.0045f*float(f.lookBack)*(p.x>0?1:-1);
-    p.y+=corner*.003f*float(f.lookBack)*(p.x>0?-1:1);
+    float raised=(p.x*f.side>0?1.f:-.28f)*float(f.smirk);
+    p.y+=corner*(.003f*float(f.lookBack)*(p.x>0?-1:1)+.009f*raised);
+    p.y+=cheek*.006f*raised+brow*.004f*float(f.catchBreath);
+    p.z+=cheek*(.004f*raised+.002f*float(f.catchBreath));
     p.y-=jaw*.019f*open;p.z-=jaw*.006f*open;
     p.x+=p.x*lip*(.30f*tense+.22f*pain-.12f*shock);
     p.y+=corner*.003f*(tense-.8f*pain);p.z-=corner*.004f*(tense+pain);
@@ -168,6 +171,7 @@ static void pose(float injury){
     auto inv=simd_inverse(head).vector;
     parameter(@"inverseHead",inv.x,inv.y,inv.z,inv.w);
     double closure=std::max({f.blink,std::min(1.,1.3*f.squint),.55*f.pain,.32*f.tense});
+    parameter(@"acting",f.lookBack+f.smirk*f.side,f.pain+f.smirk,f.catchBreath,0);
     parameter(@"eyeLine",a.x,a.eye,a.spacing,a.height);
     parameter(@"eyeMotion",f.gazeX,f.gazeY,(1-closure)*(1+.32*f.shock),a.blue);
     parameter(@"lipLine",a.mouth,a.width*(1+.06*f.pain-.1*f.shock),f.jaw,
@@ -196,6 +200,24 @@ static void pose(float injury){
         auto q=partial[int(c.neck[i]*steps+.5f)];
         p=simd_act(q,p-pivot)+pivot;n=simd_act(q,n);
         dst[2*i]=simd_make_float4(p,1);dst[2*i+1]=simd_make_float4(n,0);
+    }
+    // Update the shading over the moving jaw, lids and cheeks. Retain the
+    // original scan normals at UV splits and on almost stationary skin.
+    float blend=std::min(.52, .47*f.jaw+.24*f.pain+.29*f.squint+.25*f.blink);
+    if(blend>.005f){
+        std::vector<F3> normals(keptCount,F3{});
+        auto tri=(const uint32_t*)c.triangles.data.bytes;
+        for(NSInteger i=0;i<c.triangles.primitiveCount;i++,tri+=3){
+            F3 a=dst[2*tri[0]].xyz,b=dst[2*tri[1]].xyz,d=dst[2*tri[2]].xyz;
+            F3 normal=simd_cross(b-a,d-a);
+            for(int j=0;j<3;j++)normals[tri[j]]+=normal;
+        }
+        for(int i=0;i<keptCount;i++){
+            if(simd_length_squared(normals[i])<1e-18f||dst[2*i].y<1.47f)continue;
+            F3 n=dst[2*i+1].xyz,t=simd_normalize(normals[i]);
+            if(simd_dot(n,t)<0)t=-t;
+            dst[2*i+1]=simd_make_float4(simd_normalize(simd_mix(n,t,blend)),0);
+        }
     }
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:keptCount floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];

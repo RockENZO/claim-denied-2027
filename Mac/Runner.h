@@ -1,4 +1,5 @@
 // Import the bundled Grab3D runner's interleaved mesh, joints and run take.
+#include "Landmarks.h"
 using F3=simd_float3;
 using Mat=simd_float4x4;
 static SCNNode *rig[24];
@@ -23,10 +24,15 @@ static simd_float3 build(const float *v,float girth){
     float mask=ramp(.16f,.30f,p.y)*(1-ramp(1.38f,1.47f,p.y))*std::clamp(1-1.6f*fixed,0.f,1.f);
     float belly=girth>0?ramp(.0f,.12f,p.z)*ramp(.86f,.98f,p.y)*(1-ramp(1.16f,1.30f,p.y))*(1-ramp(.12f,.22f,std::abs(p.x))):0;
     float push=mask*girth*(girth>0?.034f:.016f)+belly*girth*.075f;
-    return p+n*push;
+    // Keep garment folds intact. Broad mass follows the rib cage, not each
+    // little triangle normal (which used to puff seams and backpack straps).
+    float torso=(1-ramp(.185f,.275f,std::abs(p.x)))*ramp(.77f,.96f,p.y)*(1-ramp(1.29f,1.44f,p.y));
+    F3 radial={p.x*1.6f,0,p.z+.012f};
+    F3 outward=radial/std::max(.09f,simd_length(radial));
+    return p+push*simd_mix(n,outward,.78f*torso);
 }
 // Facial landmarks per scanned head, in bind space. Expression regions are placed from these.
-struct FaceMap {float eye=1.636f,mouth=1.553f,front=.03f;};
+struct FaceMap {float eye=1.636f,front=.03f;};
 // A performer with their own scan: mesh, topology, UVs, material and face landmarks,
 // retargeted onto the shared skeleton so physics and posing stay identical.
 struct Body {NSData *data=nil,*faces=nil,*diffuse=nil;SCNGeometryElement *element=nil;SCNGeometrySource *uv=nil;SCNMaterial *material=nil;FaceMap map;};
@@ -246,23 +252,22 @@ static NSData *fittedMesh(int style,bool cast=false){
     fits[style]=data;return data;
 }
 // Facial deltas in local mesh coordinates, evaluated before skinning.
-static F3 expression(F3 p,float strain,float blink,const FaceMap &m=runnerMap){
-    // Shift into the reference head's landmark frame, deform, then shift back.
-    float dy=m.eye-1.636f,dz=m.front-.03f;
-    p.y-=dy;p.z-=dz;
-    if(p.y<1.47f||p.y>1.70f||p.z<.043f){p.y+=dy;p.z+=dz;return p;}
-    auto band=[](float d){float a=std::max(0.f,1-d*d);return a*a;};
-    float mask=std::clamp((p.z-.043f)/.04f,0.f,1.f);
-    float eye=band((std::abs(p.x)-.033f)/.029f)*mask;
-    float brow=band((p.y-1.65f)/.027f)*eye;
-    float lid=band((p.y-1.622f)/.021f)*eye;
-    float jaw=band((p.y-1.522f)/.052f)*band(p.x/.082f)*mask;
-    float lip=band((p.y-1.55f)/.028f)*band(p.x/.043f)*mask;
-    p.y+=strain*(brow*.011f-jaw*.020f-lip*.003f);
-    p.y-=(p.y-1.622f)*lid*std::max(blink*.95f,strain*.46f);
-    p.x+=p.x*lip*strain*.24f;
-    p.z+=strain*(lip*.004f-jaw*.007f);
-    p.y+=dy;p.z+=dz;
+static F3 expression(F3 p,float strain,float blink,const FaceMap &map,const Features &a){
+    if(p.y<1.46f||p.y>1.71f||p.z<map.front)return p;
+    auto band=[](float d){float w=std::max(0.f,1-d*d);return w*w;};
+    float mask=std::clamp((p.z-map.front)/.042f,0.f,1.f);
+    float x=std::abs(p.x-a.x*.001f),eyeY=p.y-(1.6f+a.eye*.001f);
+    float lipY=p.y-(1.6f+a.mouth*.001f);
+    float orbit=band((x-.001f*a.spacing)/.03f)*mask;
+    float lid=orbit*band(eyeY/.019f);
+    float brow=orbit*band((eyeY-.024f)/.021f);
+    float cheek=band((x-.044f)/.032f)*band((eyeY+.027f)/.027f)*mask;
+    float lip=band(lipY/.023f)*band(x/(.001f*a.width+.019f))*mask;
+    float jaw=band((lipY+.029f)/.043f)*band(x/.081f)*mask;
+    p.y+=strain*(brow*.009f+cheek*.004f-jaw*.015f-lip*.003f);
+    p.y-=eyeY*lid*std::max(blink*.98f,strain*.34f);
+    p.x+=p.x*lip*strain*.22f;
+    p.z+=strain*(lip*.004f-jaw*.006f+cheek*.003f);
     return p;
 }
 // Scan to dress a passer-by in, with its own dyed copy of that scan's material. Set around one animateRunner call.
@@ -304,7 +309,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
         F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]};
-        F3 shaped=expression(rest,strain,blink,map);
+        F3 shaped=expression(rest,strain,blink,map,features[own?style:0]);
         if(size!=1){
             // Height scales the body; adult heads vary much less, so the skull keeps most of its size.
             float skull=0;for(int j=0;j<4;j++)if(ids[j]>=17&&ids[j]<=19)skull+=src[9+j];
@@ -429,10 +434,10 @@ static void loadRunner(){
         }
     }
     // Kit Fox: Grab3D Hiker scan (CC0), see Assets/NOTICE.md.
-    loadPerformer(1,@"Kit",FaceMap{1.616f,1.552f,-.007f});
+    loadPerformer(1,@"Kit",FaceMap{1.616f,-.007f});
     // Sam Vale: Grab3D Boxer scan. Vic Reed: Grab3D Fisherman scan. Both CC0.
-    loadPerformer(2,@"Sam",FaceMap{1.638f,1.560f,-.012f});
-    loadPerformer(3,@"Vic",FaceMap{1.642f,1.552f,-.032f});
+    loadPerformer(2,@"Sam",FaceMap{1.638f,-.012f});
+    loadPerformer(3,@"Vic",FaceMap{1.642f,-.032f});
 }
 static bool releaseBlend=true;
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing

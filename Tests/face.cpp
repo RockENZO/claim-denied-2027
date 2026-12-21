@@ -68,6 +68,15 @@ int main(){
     assert(cast[3].jaw<cast[2].jaw&&cast[2].jaw<cast[0].jaw);
     assert(cast[0].gazeX*cast[1].gazeX<0);
 
+    Face reaction;double inhale=0,smile=0;
+    for(int tick=0;tick<360;tick++){
+        reaction.step(tick<75?1.:0.,dt);
+        if(tick<40)assert(!reaction.catchBreath&&!reaction.smirk);
+        inhale=std::max(inhale,reaction.catchBreath);
+        smile=std::max(smile,reaction.smirk);
+        assert(reaction.jaw>=0&&reaction.jaw<=1);
+    }
+    assert(inhale>.4&&smile>.25&&reaction.smirk<.001);
     // Reduced motion keeps the expression but drops head shake and drift.
     Face calm;calm.reduced=true;double sway=0;
     for(int i=0;i<480;i++){calm.step(i%120<10?1.:0.,dt);sway=std::max(sway,std::abs(calm.yaw));}

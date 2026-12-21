@@ -131,10 +131,13 @@ struct District {
     double distance=14,x=0,travel=0,speed=0,heading=0;
     bool driving=false;
     // The street position stays parked outside. Indoor coordinates use the same controls.
-    bool indoors=false,villaRoom=false;
+    bool indoors=false,villaRoom=false,lightOn=false,seated=false;
+    double seat=0,seatTime=0;
     double roomX=0,roomZ=1.3,strideBlend=0;
-    bool atBed()const{return indoors&&roomX<-.48&&roomZ<.36;}
+    bool atBed()const{return indoors&&(villaRoom?roomX>1.78&&roomZ> -1.26&&roomZ<1.12:roomX<-.48&&roomZ<.36);}
+    bool atLight()const{return indoors&&(villaRoom?roomX<-.75&&roomZ>.7:roomX>1.45&&roomZ<1.13);}
     void enter(bool villa=false){
+        seated=lightOn=false;seat=seatTime=0;
         villaRoom=villa;
         indoors=true;driving=false;speed=heading=strideBlend=0;roomX=0;roomZ=1.3;
     }
@@ -146,13 +149,16 @@ struct District {
         double mag=std::hypot(right,forward);
         if(mag>1){right/=mag;forward/=mag;}
         if(indoors){
+            if(seat>0||seated){
+                seat=std::clamp(seat+(seated?1:-1)*seconds/.54,0.,1.);
+                seatTime=seat>0?seatTime+seconds:0;
+                strideBlend=0;return;
+            }
             double a=roomX,b=roomZ;
-            // Clear the bedside table and the lounge pedestal. Slide along their
-            // edges, including on long diagonal steps from a controller.
-            roomX=std::clamp(a+right*seconds*2.45,villaRoom&&b<-1.55?-.38:-1.18,
-                             villaRoom?(b<-.74?2.94:1.99):2.12);
-            roomZ=std::clamp(b-forward*seconds*2.45,villaRoom&&roomX>=-.38?-2.42:-1.55,
-                             villaRoom&&roomX>1.99?-.74:1.82);
+            // Keep the passage behind the lounge clear, including diagonal steps.
+            roomX=std::clamp(a+right*seconds*2.45,villaRoom?(b>.67?-.96:-1.53):-1.18,villaRoom?2.27:2.12);
+            roomZ=std::clamp(b-forward*seconds*2.45,villaRoom?-2.63:-1.55,
+                             villaRoom&&roomX<-.96?.67:1.82);
             if(mag>.01)heading=std::atan2(-right,forward);
             double moved=std::hypot(roomX-a,roomZ-b);
             strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);

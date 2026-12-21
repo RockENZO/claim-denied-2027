@@ -1,16 +1,4 @@
 #pragma once
-// Front-view scan landmarks in millimetres relative to (0,1.6,0).
-// Separate eyelid heights matter for the older performer's hooded eyes.
-struct Features {
-    float x,eye,spacing,height,mouth,width;
-    float blue;
-};
-static constexpr Features features[]={
-    {-1,40,34.5,5.1,-38,25,0},
-    {-1,19,33.5,5.2,-48,25,1},
-    {-1,41,35,4.2,-30,24,.1},
-    { 1,44,38,3.4,-40,31,.2}
-};
 static const Features &landmarks(){return features[independent(look)?look:0];}
 // The scans have no eyeballs or mouth cavity. Shade both apertures on the moving
 // face in head coordinates. The existing skin supplies the lid folds and lip edges.
@@ -21,6 +9,7 @@ float4 inverseHead;
 float4 eyeLine;
 float4 eyeMotion;
 float4 lipLine;
+float4 acting;
 #pragma body
 float3 basePos=(scn_node.inverseModelViewTransform*float4(_surface.position,1.)).xyz;
 float3 offset=basePos-float3(0.,1.462,-.012);
@@ -31,7 +20,7 @@ if(localMM.z>lipLine.w && abs(fx)<60.){
     float ex=fx-sign(fx)*eyeLine.z;
     float ey=localMM.y-eyeLine.y;
     float rim=1.-pow(abs(ex)*.063,2.);
-    float height=eyeLine.w*eyeMotion.z;
+    float height=eyeLine.w*eyeMotion.z*(1.+.19*sign(fx)*acting.x+.21*acting.z);
     if(rim>0. && abs(ey)<11.){
         // A crease survives the last millimetre of closure.
         float fold=(1.-smoothstep(.24,1.24,abs(ey+1.35*rim)))*smoothstep(0.,.56,rim);
@@ -53,16 +42,17 @@ if(localMM.z>lipLine.w && abs(fx)<60.){
     float x=fx/lipLine.y;
     if(opening>.025 && abs(x)<1.05){
         float edge=max(0.,1.-x*x);
-        float top=lipLine.x+opening*(3.2-4.*x*x)-.7*exp(-x*x*36.);
+        float curl=acting.x*x*2.8+acting.y*(2.*x*x-1.);
+        float top=lipLine.x+curl+opening*(3.2-4.*x*x)-.7*exp(-x*x*36.);
         float depth=top-localMM.y;
-        float gap=opening*21.*pow(edge,.66);
+        float gap=opening*21.*pow(edge,.70+acting.y*.25)*(1.+.12*x*acting.x);
         float inset=min(depth,gap-depth);
         float alpha=smoothstep(-.7,.8,inset)*smoothstep(.065,.26,opening);
         if(alpha>0.){
             float3 inside=float3(.023,.003,.004);
             // Tongue behind the lower lip. Teeth recede into shadow toward the corners.
             inside+=float3(.16,.025,.029)*smoothstep(.56,.96,depth/max(.1,gap))*edge;
-            float tooth=abs(fract(fx/7.25)-.5)*2.;
+            float tooth=abs(fract(fx/(7.95-1.65*abs(x)))-.5)*2.;
             float bevel=tooth*tooth*tooth;
             float upper=min(gap*.40,5.5-1.9*abs(x)-bevel*.86);
             float lower=min(gap*.15,2.1-.6*bevel);

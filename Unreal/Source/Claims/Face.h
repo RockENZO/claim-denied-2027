@@ -12,6 +12,7 @@ struct Face {
     // Head motion in radians and the breath phase.
     double yaw=0,pitch=0,roll=0,breath=0;
     // Eyes lead the head. The sideways check comes after the reflex, once the lids reopen.
+    double catchBreath=0,smirk=0;
     double gazeX=0,gazeY=0,lookBack=0,glance=0,fixation=0,nextLook=.65;
     // Internal state.
     double level=0,speed=0,input=0,flinch=0,hurt=0,clock=0,nextBlink=1.7,blinkAge=9;
@@ -81,6 +82,12 @@ struct Face {
         double beat=joltAge-(style==1?.035:style==2?-.055:style==3?.115:0.);
         double check=smooth(.27,.51,beat)*(1-smooth(.71,1.14,beat))*std::min(1.,ache*2);
         glance+=(check-glance)*(1-std::exp(-dt*17));
+        // A second intake of breath, then a crooked attempt to play it cool.
+        double inhale=smooth(.36,.56,beat)*(1-smooth(.62,.92,beat))*hurt;
+        catchBreath+=(inhale-catchBreath)*(1-std::exp(-dt*19));
+        double suppress=smooth(.73,.98,beat)*(1-smooth(1.21,1.72,beat))*hurt;
+        smirk+=(suppress-smirk)*(1-std::exp(-dt*12));
+        jaw=std::clamp(jaw+catchBreath*(.14-.27*shock)-smirk*.22,0.,1.);
         double glanceSide=glance*side;
         double aim=fixation*(1-s)+.76*glanceSide;
         gazeX+=((reduced?0:aim)-gazeX)*(1-std::exp(-dt*30));
@@ -89,7 +96,7 @@ struct Face {
         double drift=reduced?0:1;
         yaw=drift*(.07*std::sin(clock*.53)+.03*std::sin(clock*1.31))+shakeYaw-.18*flinch*side*drift+.115*lookBack*drift;
         pitch=drift*.025*std::sin(clock*.71)-.2*shock+.14*flinch+shakePitch;
-        roll=drift*.03*std::sin(clock*.37)+.05*pain*drift;
+        roll=drift*.03*std::sin(clock*.37)+(.05*pain-.085*smirk*side)*drift;
     }
 };
 }
