@@ -4,6 +4,7 @@
 #include "../Unreal/Source/Claims/Face.h"
 #import <QuartzCore/QuartzCore.h>
 namespace FaceCam {
+#include "Reaction.h"
 static Claims::Face face;
 static SCNRenderer *renderer;
 static SCNNode *bust,*neck,*bindSpace,*lens;
@@ -25,26 +26,27 @@ static const F3 pivot={0,1.462f,-.012f};
 
 // Expression deltas in bind space, calibrated to the scanned head: eye line at
 // y 1.636, brow ridge 1.662, nose tip 1.59, mouth line 1.553, chin 1.51.
-static F3 perform(F3 p,const Claims::Face &f,const FaceMap &m){
-    float dy=m.eye-1.636f,dz=m.front-.03f;
+static F3 perform(F3 p,const Claims::Face &f,const FaceMap &m,const Features &a){
+    float dy=a.eye*.001f-.033f,dz=m.front-.03f;
+    float mouth=1.6f+a.mouth*.001f-dy;
     p.y-=dy;p.z-=dz;
     if(p.y<1.47f||p.y>1.71f||p.z<.03f)return F3{p.x,p.y+dy,p.z+dz};
     auto band=[](float d){float a=std::max(0.f,1-d*d);return a*a;};
     auto ramp=[](float a,float b,float x){float t=std::clamp((x-a)/(b-a),0.f,1.f);return t*t*(3-2*t);};
-    float ax=std::abs(p.x);
+    float ax=std::abs(p.x-.001f*a.x);
     float mask=std::clamp((p.z-.03f)/.04f,0.f,1.f);
-    float eye=band((ax-.034f)/.026f)*mask;
+
     // Lids need a flat-topped weight so the whole aperture closes, not just its middle.
     // The upper lid plateau ends at the crease (1.646) so the brow skin is never dragged down.
-    float lid=(p.y>1.633f?1-ramp(1.644f,1.652f,p.y):ramp(1.619f,1.626f,p.y))
-             *(1-ramp(.55f,1.f,std::abs(ax-.034f)/.026f))*mask;
+    float lid=(p.y>1.633f?1-ramp(1.642f,1.649f,p.y):ramp(1.619f,1.626f,p.y))
+             *(1-ramp(.55f,1.f,std::abs(ax-a.spacing*.001f)/.026f))*mask;
     float brow=band((p.y-1.662f)/.02f)*band((ax-.032f)/.04f)*mask;
     float inner=band((p.y-1.656f)/.016f)*band((ax-.012f)/.016f)*mask;
     float cheek=band((p.y-1.607f)/.022f)*band((ax-.045f)/.028f)*mask;
-    float lip=band((p.y-1.553f)/.022f)*band(ax/.034f)*mask;
-    float corner=band((p.y-1.553f)/.014f)*band((ax-.027f)/.014f)*mask;
+    float lip=band((p.y-mouth)/.022f)*band(ax/.034f)*mask;
+    float corner=band((p.y-mouth)/.014f)*band((ax-.027f)/.014f)*mask;
     // Everything below the mouth line rides the jaw; the hinge sits behind the cheek.
-    float jaw=(1-ramp(1.538f,1.556f,p.y))*band(p.x/.075f)*ramp(.0f,.05f,p.z);
+    float jaw=(1-ramp(mouth-.006f,mouth+.002f,p.y))*band(p.x/.075f)*ramp(.0f,.05f,p.z);
     float tense=f.tense,shock=f.shock,squint=f.squint,pain=f.pain,blink=f.blink,open=f.jaw;
     // Brows lift in shock, knit and drop when bracing or hurting.
     p.y+=brow*(.013f*shock-.0035f*tense-.004f*pain)-inner*.0045f*(tense+pain);
@@ -57,6 +59,8 @@ static F3 perform(F3 p,const Claims::Face &f,const FaceMap &m){
     float bunch=std::max(squint*.8f,pain);
     p.y+=cheek*.005f*bunch;p.z+=cheek*.0025f*bunch;
     // Jaw drops and swings back; the lips stretch into a grimace and corners pull wide.
+    p.y+=brow*.0045f*float(f.lookBack)*(p.x>0?1:-1);
+    p.y+=corner*.003f*float(f.lookBack)*(p.x>0?-1:1);
     p.y-=jaw*.019f*open;p.z-=jaw*.006f*open;
     p.x+=p.x*lip*(.30f*tense+.22f*pain-.12f*shock);
     p.y+=corner*.003f*(tense-.8f*pain);p.z-=corner*.004f*(tense+pain);
@@ -126,7 +130,10 @@ static bool prepare(){
 static void dress(){
     static SCNMaterial *dressed;
     if(cast==look&&dressed==ownDress&&(ownDress||independent(look)||skin.diffuse.contents==fabric.diffuse.contents))return;
-    cast=look;dressed=ownDress;skin=independent(look)?(ownDress?:ownBody[look].material):[fabric copy];
+    cast=look;dressed=ownDress;skin=[(independent(look)?(ownDress?:ownBody[look].material):fabric) copy];
+    NSString *cloth=skin.shaderModifiers[SCNShaderModifierEntryPointSurface]?:@"";
+    skin.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[reactionShader() stringByAppendingString:
+        [cloth stringByReplacingOccurrencesOfString:@"#pragma body" withString:@""]]};
     // costume() places head props from rig[17]; author them once in bind space.
     auto orientation=rig[17].simdOrientation;auto position=rig[17].simdPosition;
     rig[17].simdOrientation=simd_quaternion(0.f,F3{0,1,0});
@@ -154,6 +161,17 @@ static void pose(float injury){
     auto head=simd_mul(simd_quaternion(float(f.yaw),F3{0,1,0}),
               simd_mul(simd_quaternion(float(f.pitch),F3{1,0,0}),simd_quaternion(float(f.roll),F3{0,0,1})));
     neck.simdOrientation=head;
+    const auto &a=landmarks();
+    auto parameter=[](NSString *name,float x,float y,float z,float w){
+        [skin setValue:[NSValue valueWithSCNVector4:SCNVector4Make(x,y,z,w)] forKey:name];
+    };
+    auto inv=simd_inverse(head).vector;
+    parameter(@"inverseHead",inv.x,inv.y,inv.z,inv.w);
+    double closure=std::max({f.blink,std::min(1.,1.3*f.squint),.55*f.pain,.32*f.tense});
+    parameter(@"eyeLine",a.x,a.eye,a.spacing,a.height);
+    parameter(@"eyeMotion",f.gazeX,f.gazeY,(1-closure)*(1+.32*f.shock),a.blue);
+    parameter(@"lipLine",a.mouth,a.width*(1+.06*f.pain-.1*f.shock),f.jaw,
+              (independent(look)?ownBody[look].map:runnerMap).front*1000+9);
     // Precompute partial neck rotations so the skin bends instead of shearing.
     constexpr int steps=24;
     simd_quatf partial[steps+1];
@@ -170,7 +188,7 @@ static void pose(float injury){
     auto color=(simd_float4*)colors.mutableBytes;
     for(int i=0;i<keptCount;i++){
         const float *v=src+13*c.kept[i];
-        F3 n={v[3],v[4],v[5]},rest=build(v,bulk),p=perform(rest,f,map);
+        F3 n={v[3],v[4],v[5]},rest=build(v,bulk),p=perform(rest,f,map,a);
         if(color)color[i]=simd_make_float4(tint(rest,map,injury),1);
         // Chest and shoulders rise slightly with each breath.
         float chest=1-c.neck[i];
@@ -190,16 +208,19 @@ static void pose(float injury){
 }
 // Advance the face on the given clock (simulation seconds), or on wall time when
 // the caller has none. A clock that runs backwards (replay restart) resets it.
-static NSImage *image(double stress,double clock,bool reduced,double injury=0){
+static NSImage *image(double stress,double clock,bool reduced,double injury=0,double hitAge=-1){
     if(!prepare())return nil;
     double now=CACurrentMediaTime();
     double dt;
     if(clock<0){dt=lastWall>0?now-lastWall:0;}
     else{
         if(clock<lastClock-1e-6||lastClock<0||now-shownAt>.5){
-            face.reset(0x5eed0000u+look);face.input=face.level=stress;
-        }
-        dt=lastClock<0||clock<lastClock?0:clock-lastClock;lastClock=clock;
+            face.reset(0x5eed0000u+look);
+            // A popup can be the first rendered frame of a collision.
+            if(hitAge>=0)dt=std::max(hitAge,1./120);
+            else{face.input=face.level=stress;dt=0;}
+        }else dt=clock-lastClock;
+        lastClock=clock;
     }
     if(clock<0)lastClock=-1;
     lastWall=now;shownAt=now;

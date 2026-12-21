@@ -23,6 +23,11 @@ static void rules(){
         renter.injury=30;assert(!renter.rest()&&renter.residence()<0);
         District d;d.distance=86;d.enter();d.step(-1,1,10);
         assert(d.atBed()&&d.distance==86&&d.roomX>=-1.18&&d.roomZ>=-1.55);
+        d.enter(true);d.step(0,1,3);d.step(1,0,3);
+        assert(d.roomZ<-2.4&&d.roomX>2.9&&!d.atBed());
+        d.step(0,-1,3);assert(d.roomZ<=-.74);
+        d.step(-1,0,3);assert(d.atBed());
+        d.enter();d.step(0,1,3);assert(d.roomZ>=-1.55);
     }
     // Treatment curve, popularity, resuscitation pricing and the failed-rescue branch.
     assert(Career::treatment(10)==230&&Career::treatment(40)==1280&&Career::treatment(100)==5000);

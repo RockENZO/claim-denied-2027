@@ -309,7 +309,7 @@ static bool resultVisible(){
     confirmBuy=false;jobs=false;notice=nil;
     district=District{};restFade=0;
     if(savedRoom>=0&&savedRoom==life.residence()&&!life.unconscious()){
-        district.distance=Career::blocks[savedRoom];district.enter();
+        district.distance=Career::blocks[savedRoom];district.enter(life.home);
     }
     savedRoom=-1;
     if(!neighborhood)makeTown();
@@ -635,7 +635,7 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
     if(argc>1&&!strcmp(argv[1],"--present"))return checkLaunch(app,window,view);
-    if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"));
+    if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"),argc>2&&!strcmp(argv[2],"face"));
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];
         bool video=argc>2&&!strcmp(argv[2],"video");
@@ -676,6 +676,31 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
+    if(argc>1&&!strcmp(argv[1],"--reaction")){
+        assert(!saveEnabled);
+        if(!FaceCam::prepare())return 1;
+        if(argc>2&&!strcmp(argv[2],"front")){
+            auto camera=FaceCam::lens;
+            camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=.1;
+            camera.position=xyz({0,1.6,.8});[camera lookAt:xyz({0,1.6,0})];
+        }
+        [NSFileManager.defaultManager createDirectoryAtPath:@".build/f02" withIntermediateDirectories:YES attributes:nil error:nil];
+        for(int who=0;who<4;who++){
+            life.cast=who;wardrobe();FaceCam::lastClock=-1;
+            for(int i=0;i<=144;i++)@autoreleasepool{
+                double t=i/60.,stress=i<18?.05:i<48?.05+.44*(i-18)/30.:i<88?1.:.04;
+                auto photo=FaceCam::image(stress,t,false);
+                if(!photo)return 2;
+                if(i==0||i==45||i==54||i==84||i==118||i==144||argc>2&&!strcmp(argv[2],"video")){
+                    auto rep=[NSBitmapImageRep imageRepWithData:photo.TIFFRepresentation];
+                    auto path=[NSString stringWithFormat:@".build/f02/%d-%03d.png",who,i];
+                    if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:path atomically:YES])return 3;
+                }
+            }
+        }
+        printf("%d frames, %.2f ms mean pose + snapshot\n",FaceCam::renders,FaceCam::renderMs/FaceCam::renders);
+        return 0;
+    }
     if(argc>1&&strcmp(argv[1],"--bruises")==0){
         assert(!saveEnabled);
         for(int who=0;who<4;who++){
@@ -697,8 +722,8 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&strcmp(argv[1],"--face")==0){
         // Scripted stress take for the live reaction window: idle, rope strain, impact, recovery.
         int who=argc>2?atoi(argv[2]):0;life.cast=who;wardrobe();
-        // Landmark calibration for a scanned head: FACE_EYE / FACE_MOUTH / FACE_FRONT override its FaceMap.
-        if(independent(who)){auto &m=ownBody[who].map;if(auto e=getenv("FACE_EYE"))m.eye=atof(e);if(auto e=getenv("FACE_MOUTH"))m.mouth=atof(e);if(auto e=getenv("FACE_FRONT"))m.front=atof(e);}
+        // Landmark calibration for a scanned head: FACE_EYE / FACE_FRONT override its FaceMap.
+        if(independent(who)){auto &m=ownBody[who].map;if(auto e=getenv("FACE_EYE"))m.eye=atof(e);if(auto e=getenv("FACE_FRONT"))m.front=atof(e);}
         auto stressAt=[](double t){
             if(t<1.2)return 0.;
             if(t<2.6)return (t-1.2)/1.4*.5;
@@ -938,7 +963,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 assert(life.rested&&life.injury==expected&&life.cash==cashBefore&&restFade==0);
                 shot(lot==Career::Flats?@"flat-rest":@"villa-rest");
                 auto save=record();life=Career{};loadLife(save);[view enterTown];
-                assert(district.indoors&&life.rested&&life.residence()==lot&&!life.rest());
+                assert(district.indoors&&district.villaRoom==(lot==Career::Villa)&&life.rested&&life.residence()==lot&&!life.rest());
                 tap(g.buttonB);assert(town&&!district.indoors&&district.nearby()==lot);
                 life.injury=80;padUI=false;townAction(49);assert(district.indoors&&!life.rest());
                 shot(@"home-critical");townAction(53);assert(!district.indoors);

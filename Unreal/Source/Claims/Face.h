@@ -11,17 +11,19 @@ struct Face {
     double tense=0,shock=0,squint=0,pain=0,blink=0,jaw=0;
     // Head motion in radians and the breath phase.
     double yaw=0,pitch=0,roll=0,breath=0;
+    // Eyes lead the head. The sideways check comes after the reflex, once the lids reopen.
+    double gazeX=0,gazeY=0,lookBack=0,glance=0,fixation=0,nextLook=.65;
     // Internal state.
     double level=0,speed=0,input=0,flinch=0,hurt=0,clock=0,nextBlink=1.7,blinkAge=9;
     double ache=0,jolt=0,joltAge=9,side=1,shakeYaw=0,shakePitch=0,shakeVy=0,shakeVp=0;
-    uint32_t seed=0x9e3779b9u;
+    uint32_t style=0,seed=0x9e3779b9u;
     bool reduced=false;
 
     static double smooth(double a,double b,double x){
         double t=std::clamp((x-a)/(b-a),0.,1.);return t*t*(3-2*t);
     }
     double random(){seed=seed*1664525u+1013904223u;return (seed>>8)/16777216.;}
-    void reset(uint32_t s=0x9e3779b9u){bool r=reduced;*this=Face();seed=s;reduced=r;}
+    void reset(uint32_t s=0x9e3779b9u){bool r=reduced;*this=Face();seed=s;style=s&3u;reduced=r;}
 
     // Advance by dt seconds toward a new stress sample.
     void step(double stress,double dt){
@@ -32,7 +34,7 @@ struct Face {
         // A sharp rise in stress is an impact: shut the eyes and recoil.
         double rise=stress-input;input=stress;
         if(rise>.22){
-            if(jolt<.3)side=random()<.5?-1:1;
+            if(jolt<.3)side=(random()<.5?-1:1)*(style%2?-1:1);
             jolt=std::max(jolt,std::min(1.,rise*1.6));joltAge=0;
             ache=std::min(1.,ache+rise*.9);
             if(!reduced){
@@ -54,6 +56,7 @@ struct Face {
         hurt+=(ache-hurt)*(1-std::exp(-dt/.09));
         // Head shake is a damped spring that never leaves the neck limits.
         auto spring=[&](double &x,double &v){double a=-110*x-13*v;v+=a*dt;x+=v*dt;x=std::clamp(x,-.42,.42);};
+        if(reduced)shakeYaw=shakePitch=shakeVy=shakeVp=0;
         spring(shakeYaw,shakeVy);spring(shakePitch,shakeVp);
         // Blinks: random intervals, faster under strain, held shut while flinching.
         blinkAge+=dt;
@@ -66,11 +69,25 @@ struct Face {
         tense=smooth(.10,.55,s)*(1-.65*shock);
         squint=std::max(flinch,.35*hurt);
         pain=std::max(hurt*(1-flinch),.0);
-        jaw=std::clamp(shock*.95+pain*.35+tense*.05,0.,1.);
+        double drop=style==3?.66:style==1?1.05:style==2?.86:1.;
+        jaw=std::clamp((shock*.95+pain*.35+tense*.05)*drop,0.,1.);
         breath+=dt*2*M_PI*(.24+.5*s);
         if(breath>2*M_PI)breath-=2*M_PI;
+        if(clock>=nextLook){
+            // Independent of the blink/recoil RNG so an eye movement cannot change a hit.
+            fixation=std::sin(nextLook*8.31+double(seed%41))*.42;
+            nextLook=clock+.8+.53*std::abs(fixation);
+        }
+        double beat=joltAge-(style==1?.035:style==2?-.055:style==3?.115:0.);
+        double check=smooth(.27,.51,beat)*(1-smooth(.71,1.14,beat))*std::min(1.,ache*2);
+        glance+=(check-glance)*(1-std::exp(-dt*17));
+        double glanceSide=glance*side;
+        double aim=fixation*(1-s)+.76*glanceSide;
+        gazeX+=((reduced?0:aim)-gazeX)*(1-std::exp(-dt*30));
+        gazeY+=((reduced?0:.20*shock-.33*pain+.07*fixation)-gazeY)*(1-std::exp(-dt*22));
+        lookBack+=(glanceSide-lookBack)*(1-std::exp(-dt*6));
         double drift=reduced?0:1;
-        yaw=drift*(.07*std::sin(clock*.53)+.03*std::sin(clock*1.31))+shakeYaw-.18*flinch*side*drift;
+        yaw=drift*(.07*std::sin(clock*.53)+.03*std::sin(clock*1.31))+shakeYaw-.18*flinch*side*drift+.115*lookBack*drift;
         pitch=drift*.025*std::sin(clock*.71)-.2*shock+.14*flinch+shakePitch;
         roll=drift*.03*std::sin(clock*.37)+.05*pain*drift;
     }

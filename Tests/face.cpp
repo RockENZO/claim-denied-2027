@@ -56,12 +56,22 @@ int main(){
     // Deterministic for identical input, so replays play the same face.
     Face a,b;
     for(int i=0;i<600;i++){double s=std::fmod(i*.037,1.);a.step(s,dt);b.step(s,dt);}
-    assert(a.yaw==b.yaw&&a.blink==b.blink&&a.jaw==b.jaw);
+    assert(a.yaw==b.yaw&&a.blink==b.blink&&a.jaw==b.jaw&&a.gazeX==b.gazeX&&a.gazeY==b.gazeY);
+
+    Face cast[4];
+    for(unsigned i=0;i<4;i++){
+        auto &actor=cast[i];actor.reset(0x5eed0000u+i);
+        for(int tick=0;tick<60;tick++)actor.step(1.,dt);
+        assert(std::abs(actor.gazeX)>std::abs(actor.lookBack));
+    }
+    assert(cast[2].glance>cast[0].glance&&cast[0].glance>cast[1].glance&&cast[1].glance>cast[3].glance);
+    assert(cast[3].jaw<cast[2].jaw&&cast[2].jaw<cast[0].jaw);
+    assert(cast[0].gazeX*cast[1].gazeX<0);
 
     // Reduced motion keeps the expression but drops head shake and drift.
     Face calm;calm.reduced=true;double sway=0;
     for(int i=0;i<480;i++){calm.step(i%120<10?1.:0.,dt);sway=std::max(sway,std::abs(calm.yaw));}
-    assert(sway<1e-9&&calm.squint>=0);
+    assert(sway<1e-9&&calm.squint>=0&&calm.gazeX==0&&calm.gazeY==0);
 
     // A 60 Hz display frame still changes each channel gradually.
     Face slow;double step60=0;

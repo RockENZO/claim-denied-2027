@@ -26,7 +26,7 @@
     }
 }
 @end
-static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tour=false){
+static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tour=false,bool faceTest=false){
     assert(!saveEnabled);
     [app finishLaunching];[window center];[window orderFront:nil];
     FrameProbe *probe=[FrameProbe new];view.delegate=probe;
@@ -54,14 +54,16 @@ static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tou
         }
         view.delegate=nil;return tow.won()?0:1;
     }
-    for(int mode:{18,19,20,21,23,22})@autoreleasepool{
+    for(int pass=0;pass<(faceTest?2:1);pass++)for(int mode:{18,19,20,21,23,22})@autoreleasepool{
+        if(faceTest&&mode!=23)continue;
+        if(faceTest){liveFaces=pass;helmet=false;}
         [view selectEvent:mode];
         if(mode<=19)game.phase=Game::Drive;
         if(outdoors)hill.press();
         if(street)tow.jump();
         if(bumper)matchCars.phase=Bumper::Driving;
         for(int frame=0;frame<=150;frame++)@autoreleasepool{
-            if(frame==30)[probe reset];
+            if(frame==30){[probe reset];FaceCam::renders=0;FaceCam::renderMs=0;}
             double begin=CACurrentMediaTime();
             for(int step=0;step<2;step++){
                 if(bumper)matchCars.step(0,1);
@@ -76,10 +78,12 @@ static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tou
             else if(outdoors)syncHill();
             else syncScene(game);
             view.hud.needsDisplay=YES;
+            if(faceTest)[view.hud displayIfNeeded];
             [SCNTransaction flush];
             double left=1./60-(CACurrentMediaTime()-begin);
             [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:std::max(.001,left)]];
         }
+        if(faceTest)printf("live %d visible %d renders %d mean %.2f ms\n",pass,!!(window.occlusionState&NSWindowOcclusionStateVisible),FaceCam::renders,FaceCam::renderMs/std::max(1,FaceCam::renders));
         if(![probe report:mode])return 1;
         // GPU readback happens after the sample, never inside it.
         auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
@@ -133,7 +137,7 @@ static int checkLaunch(NSApplication *app,NSWindow *window,Play *view){
     __block NSUInteger callbacks=0;
     __block std::vector<double> gpu;
     for(int frame=0;frame<=150;frame++)@autoreleasepool{
-        if(frame==30)[probe reset];
+        if(frame==30){[probe reset];FaceCam::renders=0;FaceCam::renderMs=0;}
         double start=CACurrentMediaTime();
         if(frame==40)hill.launch();
         hill.step(0,0);hill.step(0,0);syncHill();[SCNTransaction flush];

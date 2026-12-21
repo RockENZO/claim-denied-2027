@@ -186,7 +186,7 @@ static void drawHill(){
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
         if(age<.7)broadcastLayer(motion.envelope(age,.7,.055,.14),0,[&]{
-            headshot(28,411,182,motion.enabled?-7*std::max(0.,1.-age*3):0,std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.),h.time);
+            headshot(28,411,182,motion.enabled?-7*std::max(0.,1.-age*3):0,std::clamp(h.hitSpeed*.2*(1-age/.7),0.,1.),h.time,-1,age);
         });
         if(h.hitPart>=0&&age<1.7){
             double pop=motion.enabled?std::max(0.,1.-age*5):0;

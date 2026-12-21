@@ -166,7 +166,7 @@ static void drawArena(){
     if(b.phase==Bumper::Ready)banner(@"last car on the roof wins");
     if(b.phase==Bumper::Exit)banner(b.won()?@"last car standing":b.fell()?@"going down":b.bailed?@"bail out":@"time's up");
     if(b.phase==Bumper::Driving&&b.cars[0].teeter())banner(@"back away from the edge!",nil,redInk);
-    if(b.phase==Bumper::Driving&&b.time-b.last<.6)headshot(12,485,210,-5,std::max(0.,1.-(b.time-b.last)*1.7),b.time);
+    if(b.phase==Bumper::Driving&&b.time-b.last<.6)headshot(12,485,210,-5,std::max(0.,1.-(b.time-b.last)*1.7),b.time,-1,b.time-b.last);
     if(!replay&&b.phase<=Bumper::Driving){
         bool ready=b.phase==Bumper::Ready;
         controls({{@"bail out",padUI?@"RB":@"E"},{@"boost",padUI?@"X":@"F",charged?paper:0x9a978f},{@"reverse",padUI?@"LT":@"S"},{@"steer",padUI?@"LS":@"A D"},

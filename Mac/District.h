@@ -134,10 +134,12 @@ static void syncTown(){
         [localCamera lookAt:xyz({side*11,3.4,z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     if(d.indoors){
-        eye=roomOrigin()+V{0,3.45,6.2};
+        eye=roomOrigin()+V{(motion.enabled?.14*d.roomX:0)+(life.home?1.05:-.28),life.home?2.33:2.12,life.home?6.65:6.2};
         localCamera.position=xyz(eye);localCamera.camera.fieldOfView=44;
-        [localCamera lookAt:xyz(roomOrigin()+V{0,1,-.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        [localCamera lookAt:xyz(roomOrigin()+V{0,.91,-.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
+    panorama.scale=d.indoors?xyz({-.31,.31,.31}):sky.scale;
+    panorama.eulerAngles=d.indoors?xyz({0,life.home?1.61:2.35,0}):sky.eulerAngles;
     townSun.position=xyz(p+V{-12,12,-7});panorama.position=xyz(eye);
     [SCNTransaction commit];
 }
@@ -239,7 +241,7 @@ static void townAction(int k){
     if(k!=49&&k!=36)return;
     int near=district.nearby();if(near<0)return;
     if(near==life.residence()){
-        Sheet::close();notice=nil;district.enter();syncTown();saveLife();return;
+        Sheet::close();notice=nil;district.enter(life.home);syncTown();saveLife();return;
     }
     auto p=Career::Place(near);if(life.owned(p))return;
     if(!confirmBuy&&shortBy(p)){notice=@"Not enough. The hospital gets paid first.";return;}

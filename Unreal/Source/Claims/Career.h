@@ -131,10 +131,11 @@ struct District {
     double distance=14,x=0,travel=0,speed=0,heading=0;
     bool driving=false;
     // The street position stays parked outside. Indoor coordinates use the same controls.
-    bool indoors=false;
+    bool indoors=false,villaRoom=false;
     double roomX=0,roomZ=1.3,strideBlend=0;
     bool atBed()const{return indoors&&roomX<-.48&&roomZ<.36;}
-    void enter(){
+    void enter(bool villa=false){
+        villaRoom=villa;
         indoors=true;driving=false;speed=heading=strideBlend=0;roomX=0;roomZ=1.3;
     }
     int nearby()const{
@@ -146,8 +147,12 @@ struct District {
         if(mag>1){right/=mag;forward/=mag;}
         if(indoors){
             double a=roomX,b=roomZ;
-            roomX=std::clamp(a+right*seconds*2.45,-1.18,2.12);
-            roomZ=std::clamp(b-forward*seconds*2.45,-1.55,1.82);
+            // Clear the bedside table and the lounge pedestal. Slide along their
+            // edges, including on long diagonal steps from a controller.
+            roomX=std::clamp(a+right*seconds*2.45,villaRoom&&b<-1.55?-.38:-1.18,
+                             villaRoom?(b<-.74?2.94:1.99):2.12);
+            roomZ=std::clamp(b-forward*seconds*2.45,villaRoom&&roomX>=-.38?-2.42:-1.55,
+                             villaRoom&&roomX>1.99?-.74:1.82);
             if(mag>.01)heading=std::atan2(-right,forward);
             double moved=std::hypot(roomX-a,roomZ-b);
             strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);
