@@ -3,7 +3,7 @@
 namespace Sheet {
 struct Control{const char *label,*keyboard,*pad;};
 struct Page{const char *title,*gist;std::array<const char*,3> steps;std::vector<Control> controls;int job;const char *record;};
-enum Event {Checkout,Downhill,AirMail,RushHour,Riot,VersusEd};
+enum Event {Checkout,Downhill,AirMail,RushHour,Riot,Parole,VersusEd};
 static const Page &page(int event){
     static const std::vector<Control> roof={{"push / bail","SPACE","A"},{"steer","A D","LS"},{"brake / drag foot","S","LT"},{"hop on the cart","W","Y"}};
     static const Page pages[]={
@@ -17,6 +17,8 @@ static const Page &page(int event){
             {{"start / jump","SPACE","A"},{"steer","A D","LS"},{"let go","E","RB"},{"ride cam","C","LT"}},Career::Commute,"towBest"},
         {"roof riot","The exit is on every side.",{"Shove three rivals off in 90 seconds.","Vents pay. Guardrails were not in the budget.","Fall off and 85% arrive unconscious."},
             {{"start","SPACE","A"},{"accelerate","W","A"},{"steer","A D","LS"},{"boost","F","X"},{"reverse","S","LT"},{"bail out","E","RB"}},-1,nullptr},
+        {"parole in one","The club waives nothing.",{"Drive for 90 seconds or bail to finish.","Signs pay $350. Flags pay $550.","Jump for $750. Wade for $450."},
+            {{"start","SPACE","A"},{"accelerate","W","A"},{"steer","A D","LS"},{"reverse","S","LT"},{"bail & finish","E","RB"}},-1,nullptr},
         {"rooftop duel","Ed has a cart too. And a lawyer.",{"Three rounds, side by side.","Bail out and flatten more than Ed.","Under five boxes pays nothing. Parking counts."},
             roof,Career::Versus,nullptr},
     };

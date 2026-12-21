@@ -54,3 +54,5 @@ Grab3D models under [CC0 1.0](https://grab3d.com/license/), downloaded 2026-12-1
 ## Simulated radiographs
 
 Show/Films.png is an original AI-generated game texture atlas. The HUD selects seven views for eleven simulated contact points and mirrors limb views by side. These illustrations do not contain patient data or model injury severity.
+
+Show/Golf.jpg and the root Golf.jpg are native game captures from Parole in One. The course, insurance stamps, vehicle, flags and breakable signs are original procedural geometry. The course reuses the existing performer scans, tree_small_02, rooftop normal texture, grass and sky. No reference video frames are shipped.

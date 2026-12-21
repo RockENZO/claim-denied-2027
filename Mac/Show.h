@@ -1,14 +1,14 @@
 
 static void showMenu(){
-    static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour"),surface(@"Riot")];
-    NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot"];
-    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Mind the mail.",@"Four cars. One roof. No guardrails."];
+    static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour"),surface(@"Riot"),surface(@"Golf")];
+    NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot",@"parole in one"];
+    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Mind the mail.",@"Four cars. One roof. No guardrails.",@"Break the signs. Take the flags. Bail out."];
     panel(0,0,1280,720,blackInk);
     auto photo=[](NSImage *im,NSRect dst,double opacity=1){
         NSSize sz=im.size;
         bool roofCover=im==covers[0]&&dst.size.width>500;
-        double w=sz.width*(roofCover?.81:.60),h=w*dst.size.height/dst.size.width;
-        if(!roofCover&&h>sz.height*.66){h=sz.height*.66;w=h*dst.size.width/dst.size.height;}
+        double w=sz.width*(im==covers[5]?.95:roofCover?.81:.60),h=w*dst.size.height/dst.size.width;
+        if(!roofCover&&im!=covers[5]&&h>sz.height*.66){h=sz.height*.66;w=h*dst.size.width/dst.size.height;}
         [im drawInRect:dst fromRect:NSMakeRect((sz.width-w)*(roofCover?.34:dst.size.width>500?.13:.43),(sz.height-h)*(roofCover?.48:dst.size.width>500?.15:.40),w,h) operation:NSCompositingOperationSourceOver fraction:opacity respectFlipped:YES hints:nil];
     };
     // Normalize source-over weights so quick reversals never flash black.
@@ -55,15 +55,15 @@ static void showMenu(){
     for(int i=0;i<42;i++)panel(10+i*31,520,18,8,0xaca89e);
     for(int i=0;i<MenuMotion::count;i++){
         double lift=motion.weight(i,selection),height=105+40*lift;
-        rotatePrint(36+i*244,540-43*lift,-2*lift);
-        overlay(3,6,231,height,blackInk,.55*lift);
-        panel(0,0,231,height,0x605f5c);
-        overlay(0,0,231,height,paper,lift);
-        photo(covers[i],NSMakeRect(4,4,223,height-8));
-        overlay(4,4,223,height-8,blackInk,.43*(1-lift));
+        rotatePrint(36+i*203,540-43*lift,-2*lift);
+        overlay(3,6,191,height,blackInk,.55*lift);
+        panel(0,0,191,height,0x605f5c);
+        overlay(0,0,191,height,paper,lift);
+        photo(covers[i],NSMakeRect(4,4,183,height-8));
+        overlay(4,4,183,height-8,blackInk,.43*(1-lift));
         cut(0,2,54,34,lift>.5?redInk:blackInk);
         type([NSString stringWithFormat:@"0%d",i+1],13,4,22);
-        type(names[i],12,68+34*lift,22,paper,0,@"HelveticaNeue-Bold",true,209);
+        type(names[i],12,68+34*lift,22,paper,0,@"HelveticaNeue-Bold",true,171);
         [NSGraphicsContext restoreGraphicsState];
     }
     // Who is on the payroll, what they hold, and whether they can still work. Steps aside for the call sheet.

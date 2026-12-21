@@ -17,14 +17,14 @@ int main(){
     assert(m.envelope(.3,.56,.04,.1)==1);
     int current=1;
     for(int step:{1,1,1,-1,-1,1}){
-        double old[5];
-        for(int i=0;i<5;i++)old[i]=m.weight(i,current);
+        double old[MenuMotion::count];
+        for(int i=0;i<MenuMotion::count;i++)old[i]=m.weight(i,current);
         m.turn(current);
-        current=(current+step+5)%5;
-        for(int i=0;i<5;i++)assert(m.weight(i,current)==old[i]);
+        current=(current+step+MenuMotion::count)%MenuMotion::count;
+        for(int i=0;i<MenuMotion::count;i++)assert(m.weight(i,current)==old[i]);
         m.advance(.047,true);
         double sum=0;
-        for(int i=0;i<5;i++)sum+=m.weight(i,current);
+        for(int i=0;i<MenuMotion::count;i++)sum+=m.weight(i,current);
         assert(std::abs(sum-1)<1e-10);
     }
     m.cross(false);

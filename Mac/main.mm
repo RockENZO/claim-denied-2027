@@ -187,6 +187,7 @@ static void panel(double x,double y,double w,double h,int c){
 #include "Street.h"
 #include "District.h"
 #include "BumperScene.h"
+#include "GolfScene.h"
 static bool resultVisible();
 static size_t replayStart=0;
 static void toggleReplay(){
@@ -196,7 +197,7 @@ static void toggleReplay(){
 }
 static void drawPlayback(){
     size_t frame=street?streetTape.at:cursor;
-    size_t end=street?streetTape.beats.size():bumper?carTape.size():outdoors?hillTape.size():tape.size();
+    size_t end=street?streetTape.beats.size():golf?golfTape.size():bumper?carTape.size():outdoors?hillTape.size():tape.size();
     double fraction=double(frame-replayStart)/std::max<size_t>(1,end-replayStart-1);
     double reveal=motion.enabled?MenuMotion::ease((frame-replayStart+1)*2*dt/.18):1;
     // The tape is already at half speed. No live steering or fast-forward hints.
@@ -229,7 +230,8 @@ static void drawPlayback(){
         else {
             double reveal=resultVisible()&&motion.enabled?MenuMotion::ease(billAge/.24):1;
             broadcastLayer(reveal,0,[]{
-                if(bumper)drawArena();
+                if(golf)Links::hud();
+                else if(bumper)drawArena();
                 else if(street)drawTow();
                 else if(outdoors)drawHill();
                 else drawRoof(game);
@@ -251,14 +253,14 @@ static void drawPlayback(){
         [NSGraphicsContext restoreGraphicsState];
     }
     if(!menu&&outdoors&&!replay&&!Booth::paused&&hill.state==Canyon::Ready)Booth::drawSlate();
-    if(Booth::paused)Sheet::drawPause(match.enabled&&!outdoors&&!street&&!bumper?int(Sheet::VersusEd):selection);
+    if(Booth::paused)Sheet::drawPause(match.enabled&&!outdoors&&!street&&!golf&&!bumper?int(Sheet::VersusEd):selection);
 }
 @end
 @interface Play:SCNView
 @property HUD *hud;
 @end
 static bool resultVisible(){
-    return !menu&&!town&&!replay&&!life.unconscious()&&(bumper?matchCars.phase==Bumper::Done:
+    return !menu&&!town&&!replay&&!life.unconscious()&&(golf?roundGolf.phase==Golf::Done:bumper?matchCars.phase==Bumper::Done:
         street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game));
 }
 @implementation Play
@@ -271,17 +273,22 @@ static bool resultVisible(){
 }
 -(void)selectEvent:(int)key{
     Receipt::reset();Booth::clear();Sheet::close();
-    int nextCover=key==22?4:key==23?3:key>=20?key-19:0;
+    int nextCover=key==26?5:key==22?4:key==23?3:key>=20?key-19:0;
     if(menu){
         motion.cross(false);
         if(selection!=nextCover)motion.turn(selection);
     }
     replay=false;cursor=0;menu=false;
     tape.clear();rivalTape.clear();hillTape.clear();
+    golfTape.clear();golf=key==26;
     carTape.clear();bumper=key==22;streetTape.clear();street=key==23;
     outdoors=key==20||key==21;
     selection=nextCover;
-    if(bumper){
+    if(golf){
+        roundGolf=Golf{};roundGolf.man.stature=life.performer().stature();roundGolf.seat();
+        if(!Links::scene)Links::make();
+        self.scene=Links::scene;self.pointOfView=Links::lens;Links::sync();
+    }else if(bumper){
         matchCars=freshCars();
         if(!arena)makeArena();else for(int i=0;i<4;i++)seatDriver(i);
         self.scene=arena;self.pointOfView=boom;syncArena();
@@ -304,8 +311,8 @@ static bool resultVisible(){
 }
 -(void)enterTown{
     Receipt::reset();Booth::clear();Sheet::close();
-    resumeDuel=!menu&&!bumper&&!street&&!outdoors&&match.enabled&&match.settled&&match.round<3;
-    menu=false;town=true;replay=false;bumper=street=outdoors=false;
+    resumeDuel=!menu&&!golf&&!bumper&&!street&&!outdoors&&match.enabled&&match.settled&&match.round<3;
+    menu=false;town=true;replay=false;golf=bumper=street=outdoors=false;
     confirmBuy=false;jobs=false;notice=nil;
     district=District{};restFade=0;
     if(savedRoom>=0&&savedRoom==life.residence()&&!life.unconscious()){
@@ -355,17 +362,26 @@ static bool resultVisible(){
         return;
     }
     // A fall has already committed the take. Finish its short cutaway before accepting navigation.
-    if(!menu&&bumper&&!replay&&matchCars.phase==Bumper::Exit)return;
+    if(!menu&&!replay&&((bumper&&matchCars.phase==Bumper::Exit)||(golf&&roundGolf.phase==Golf::Bail)))return;
     if(k==48){[self enterTown];return;}
 
     if(k==35||k==15||k==53||(k==49&&resultVisible()))[Booth::host stop];
     if(k==53){if(!menu)motion.cross(true);menu=true;replay=false;return;}
-    if(life.grounded()&&(k==49||k==36||k==15||(k>=18&&k<=22)||k==23)){[self enterTown];return;}
-    if((k>=18&&k<=22)||k==23){[self selectEvent:k];return;}
+    if(life.grounded()&&(k==49||k==36||k==15||(k>=18&&k<=22)||k==23||k==26)){[self enterTown];return;}
+    if((k>=18&&k<=22)||k==23||k==26){[self selectEvent:k];return;}
     if(menu){
-        if(k==126||k==13||k==123||k==0){motion.turn(selection);selection=(selection+4)%5;}
-        if(k==125||k==1||k==124||k==2){motion.turn(selection);selection=(selection+1)%5;}
-        if(k==49||k==36)[self selectEvent:selection==4?22:selection==3?23:selection==0?18:selection+19];
+        if(k==126||k==13||k==123||k==0){motion.turn(selection);selection=(selection+MenuMotion::count-1)%MenuMotion::count;}
+        if(k==125||k==1||k==124||k==2){motion.turn(selection);selection=(selection+1)%MenuMotion::count;}
+        if(k==49||k==36)[self selectEvent:selection==5?26:selection==4?22:selection==3?23:selection==0?18:selection+19];
+        return;
+    }
+    if(golf){
+        if(k==35&&roundGolf.phase==Golf::Done&&!golfTape.empty())toggleReplay();
+        else if(!replay){
+            if(k==49&&roundGolf.phase==Golf::Done){[self selectEvent:26];return;}
+            if(k==49&&roundGolf.phase==Golf::Ready)roundGolf.phase=Golf::Count;
+            if(k==14)roundGolf.bail();
+        }
         return;
     }
     if(bumper){
@@ -444,10 +460,10 @@ static bool resultVisible(){
     else if(next.a&&!old.a)[self action:49];
     else if(next.xButton&&!old.xButton)[self action:menu&&!Booth::paused?19:15];
     else if(next.yButton&&!old.yButton){
-        bool rolling=!Booth::paused&&!menu&&!town&&!bumper&&!street&&!outdoors&&!replay&&game.phase==Game::Drive;
+        bool rolling=!Booth::paused&&!menu&&!town&&!golf&&!bumper&&!street&&!outdoors&&!replay&&game.phase==Game::Drive;
         [self action:rolling?13:35];if(rolling)keys[13]=false;
     }
-    else if(next.release&&!old.release&&!menu&&(street||bumper)){[self action:14];keys[14]=false;}
+    else if(next.release&&!old.release&&!menu&&(street||bumper||golf)){[self action:14];keys[14]=false;}
     if(!next.a&&old.a)[self releaseKey:49];
 }
 -(void)tick:(NSTimer*)timer{
@@ -469,7 +485,7 @@ static bool resultVisible(){
     if(outdoors&&!menu&&!town&&!replay&&hill.sling&&hill.state==Canyon::Flying&&hill.touchdown>=0)
         acc+=frameTime*(keys[14]||pad.release?1.5:keys[12]||pad.districtButton?-.65:0);
     acc=[self simulate:std::max(0.,acc)];
-    bool onRoof=!menu&&!town&&!bumper&&!street&&!outdoors&&!life.unconscious();
+    bool onRoof=!menu&&!town&&!golf&&!bumper&&!street&&!outdoors&&!life.unconscious();
     bool onStreet=!menu&&!town&&street&&!life.unconscious();
     const Tow *skater=onStreet?&currentTow():nullptr;
     float skid=skater&&skater->phase==Tow::Ride?float(skater->slide*.5):0;
@@ -500,6 +516,24 @@ static bool resultVisible(){
         return acc;
     }
     if(menu){acc=0;return acc;}
+    if(golf){
+        if(!replay&&(roundGolf.phase==Golf::Ready||roundGolf.phase==Golf::Done))return 0;
+        while(acc>=dt){
+            if(replay){
+                if(acc<2*dt)break;
+                acc-=2*dt;
+                if(++cursor>=golfTape.size()){replay=false;break;}
+            }else{
+                acc-=dt;
+                roundGolf.step(horizontal(),pad.brake?-1.:pad.a?1.:vertical());
+                golfTape.push_back(roundGolf);
+                if(roundGolf.phase==Golf::Done){
+                    payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0);break;
+                }
+            }
+        }
+        Links::sync();self.hud.needsDisplay=YES;return acc;
+    }
     if(bumper){
         if(!replay&&(matchCars.phase==Bumper::Ready||matchCars.phase==Bumper::Done))return 0;
         while(acc>=dt){
@@ -635,6 +669,38 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
     if(argc>1&&!strcmp(argv[1],"--present"))return checkLaunch(app,window,view);
+    if(argc>1&&!strcmp(argv[1],"--golf")){
+        assert(!saveEnabled);motion.enabled=false;motion.reveal=0;
+        auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
+        [view poll:g];
+        auto tap=[&](GCControllerButtonInput *key){[key setValue:1];[view poll:g];[key setValue:0];[view poll:g];};
+        selection=0;[view action:123];[view releaseKey:123];assert(selection==5);
+        tap(g.buttonA);assert(golf&&roundGolf.phase==Golf::Ready);
+        auto shot=[&](int frame,bool clean=false){
+            [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
+            if(!clean){[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];}
+            auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+            if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/golf%04d.jpg",frame] atomically:YES])abort();
+        };
+        (void)view.snapshot;shot(0);tap(g.buttonA);[view simulate:1.25];shot(1);
+        [view simulate:1.76];assert(roundGolf.phase==Golf::Drive);
+        [g.buttonA setValue:1];[view poll:g];
+        bool video=argc>2&&!strcmp(argv[2],"video");
+        int takes=life.takes;
+        for(int i=0;i<=225;i++)@autoreleasepool{
+            if(i==132)tap(g.rightShoulder);
+            [view simulate:5*dt];
+            if(video||i==52||i==88||i==112||i==131||i==137||i==149||i==163||i==224)shot(i+10);
+            if(i==70||i==94||i==117)shot(900+i,true);
+        }
+        assert(roundGolf.age>3&&roundGolf.phase==Golf::Done&&life.takes==takes+1);
+        [g.buttonA setValue:0];[view poll:g];auto paid=record();
+        tap(g.rightTrigger);assert(Receipt::open);[view simulate:.5];shot(920);tap(g.rightTrigger);
+        tap(g.buttonY);assert(replay);
+        [view simulate:35];assert(!replay&&[paid isEqual:record()]);
+        tap(g.buttonA);assert(roundGolf.phase==Golf::Ready);
+        printf("Golf pad, settlement, replay and retry passed\n");return 0;
+    }
     if(argc>1&&!strcmp(argv[1],"--lighting"))return lightingCheck(app,window,view,argc>2&&!strcmp(argv[2],"street"),argc>2&&!strcmp(argv[2],"face"));
     if(argc>1&&strcmp(argv[1],"--arena")==0){
         [view selectEvent:22];

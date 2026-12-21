@@ -2,7 +2,7 @@
 #include <algorithm>
 // The selected event changes immediately. Only its presentation interpolates.
 struct MenuMotion {
-    static constexpr int count=5;
+    static constexpr int count=6;
     double from[count]{}, elapsed=.26, reveal=1;
 
     bool enabled=false;

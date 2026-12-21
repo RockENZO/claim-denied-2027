@@ -56,11 +56,11 @@ static int screenCheck(Play *view,bool cuts=false){
         puts("Take transitions passed");return 0;
     }
     assert([cash(0) isEqual:@"$0"]&&[cash(999) isEqual:@"$999"]&&[cash(1000) isEqual:@"$1,000"]&&[cash(-1234567) isEqual:@"-$1,234,567"]);
-    const int events[]={18,20,21,23,22};
+    const int events[]={18,20,21,23,22,26};
 
     // Menu: every event, its call sheet, and the three states of the payroll strip.
     padUI=false;life=Career{};life.cash=1234567;life.takes=12;
-    for(int i=0;i<5;i++){
+    for(int i=0;i<6;i++){
         selection=i;shot([NSString stringWithFormat:@"menu%d",i]);
         press(34);assert(Sheet::open&&menu);shot([NSString stringWithFormat:@"sheet%d",i]);
         press(53);assert(!Sheet::open&&menu);
@@ -84,8 +84,8 @@ static int screenCheck(Play *view,bool cuts=false){
     tap(g.buttonB);assert(!Booth::paused&&menu);
 
     // Every event: opening screen and pause page.
-    for(int i=0;i<6;i++){
-        int key=i<5?events[i]:19;
+    for(int i=0;i<7;i++){
+        int key=i<6?events[i]:19;
         [view selectEvent:key];padUI=false;shot([NSString stringWithFormat:@"ready%d",i]);
         press(36);assert(Booth::paused&&!menu);padUI=i%2;shot([NSString stringWithFormat:@"pause%d",i]);
         if(i==0){tap(g.buttonY);assert(calm&&!game.mounted&&game.phase==Game::Ready);tap(g.buttonY);motion.enabled=false;}

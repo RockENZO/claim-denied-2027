@@ -74,7 +74,7 @@
 
 [查看实机测试截图](District.jpg) · 图片由独立测试场景生成，余额和资产来自不同测试样例。
 
-## 五个项目，六种玩法
+## 六个项目，七种玩法
 
 | 项目 | 玩法 | 键盘直达 |
 | --- | --- | --- |
@@ -83,6 +83,13 @@
 | Air mail | 上下调角度，按住蓄力再松手，空中左右修正，穿过至少两个环 | 4 |
 | Rush hour | 汽车牵引滑行。穿过九段街道、八个路口，在黄线处起跳，约 82 秒滑完 940 米。沿人行道可撞 30 个邮箱 | 5 |
 | Roof riot | 楼顶碰碰车，90 秒内将三辆对手车撞出场地并留在楼顶 | 6 |
+| Parole in One | 高尔夫车自由驾驶，撞安全牌、收旗、飞跃和涉水，主动跳车结束 | 7 |
+
+### [Parole in One 实机图](Golf.jpg)
+
+第六张卡或键盘 **7** 进入。空格 / Xbox A 开拍，倒数结束后有 90 秒。W / A 加速，S / LT 制动和倒车，A、D / 左摇杆转向。E / RB 从驾驶侧跳车，镜头跟随演员，空车继续滑行。等落地镜头播完后按 I / RT 看收据、P / Y 看半速回放。倒计时结束也会结算。
+
+直走撞第一块安全牌，保持车速可以借坡冲过小溪。向右偏到红旗附近可以绕开坡道涉水。每块牌 $350，每面旗 $550，腾空超过 0.24 秒加 $750，累计涉水超过 0.12 秒加 $450，两个特技各算一次。跳车时锁定基础片酬，受伤和治疗仍按生涯规则结算。
 
 [五种玩法实机对照，左为改动前，右为改动后](Realism.jpg)。上下依次为单人推车、电脑对决、下山、弹弓和滑板。各行使用相同的模拟步数，接触与蓄力变化会改变人物落点。
 
@@ -146,6 +153,9 @@ open "Claim Denied 2027 - Rooftop.app"
 ```sh
 app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --pad-test
+"$app" --golf          # Simulated pad, bail, receipt, replay, retry
+"$app" --golf video    # 24 Hz offline frames starting at .build/golf0010.jpg
+ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf scale=1280:-2 -c:v libx264 -pix_fmt yuv420p -crf 17 .build/Golf.mp4
 "$app" --district
 "$app" --homes
 "$app" --economy
