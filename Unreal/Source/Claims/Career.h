@@ -54,6 +54,18 @@ struct Career {
     bool bankrupt()const{return coma?!rescueOk||funds()<cost():cash<cost();}
     bool unconscious()const{return coma||cash<cost();}
     bool grounded()const{return injury>=critical;}
+    // A nap is an extra benefit, independent of automatic recovery at settlement.
+    bool rested=false;
+    int residence()const{return home?Villa:lease>0?Flats:-1;}
+    int restPoints()const{
+        if(rested||residence()<0||grounded()||unconscious())return 0;
+        return std::min(injury,int(std::lround((home?6:3)*performer().recovery)));
+    }
+    int rest(){
+        int healed=restPoints();
+        if(healed){injury-=healed;rested=true;}
+        return healed;
+    }
     int price(Place p)const{return p==Hospital?cost():prices[p];}
     bool owned(Place p)const{
         return p==Hospital?injury==0:p==Dealer?car:p==Flats?lease>0||home:home;
@@ -86,7 +98,7 @@ struct Career {
         cash+=earned;
         last={std::max(0,payout),fee,pain,bonus,earned,takes,m,clean};
         hype=hype*(hurt<boredBelow?boredDecay:decay)+std::pow(hurt,1.5)/3.5+(job>=0?10:0)+std::min(4.,worth()/250000.);
-        ++takes;
+        ++takes;rested=false;
         if(job>=0&&job<JobCount)completed|=1<<job;
         return earned;
     }
@@ -118,6 +130,13 @@ struct Career {
 struct District {
     double distance=14,x=0,travel=0,speed=0,heading=0;
     bool driving=false;
+    // The street position stays parked outside. Indoor coordinates use the same controls.
+    bool indoors=false;
+    double roomX=0,roomZ=1.3,strideBlend=0;
+    bool atBed()const{return indoors&&roomX<-.48&&roomZ<.36;}
+    void enter(){
+        indoors=true;driving=false;speed=heading=strideBlend=0;roomX=0;roomZ=1.3;
+    }
     int nearby()const{
         for(int i=0;i<4;i++)if(std::abs(distance-Career::blocks[i])<6)return i;
         return -1;
@@ -125,6 +144,15 @@ struct District {
     void step(double right,double forward,double seconds){
         double mag=std::hypot(right,forward);
         if(mag>1){right/=mag;forward/=mag;}
+        if(indoors){
+            double a=roomX,b=roomZ;
+            roomX=std::clamp(a+right*seconds*2.45,-1.18,2.12);
+            roomZ=std::clamp(b-forward*seconds*2.45,-1.55,1.82);
+            if(mag>.01)heading=std::atan2(-right,forward);
+            double moved=std::hypot(roomX-a,roomZ-b);
+            strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);
+            travel+=moved;return;
+        }
         double start=distance,old=x;
         if(driving){
             speed+=std::clamp(forward*16-speed,-14*seconds,9*seconds);

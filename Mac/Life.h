@@ -5,6 +5,8 @@ static Career life;
 static double careerInjury(){return life.injury;}
 static District district;
 static bool jobs=false;
+static int savedRoom=-1;
+static double restFade=0;
 static bool resumeDuel=false,town=false,confirmBuy=false,saveEnabled=false;
 static double blackout=0;
 static NSString *notice=nil;
@@ -31,7 +33,7 @@ static NSString *fans(){
     return [NSString stringWithFormat:@"fans %d  (x%.1f next take)",int(life.hype),Career::multiplier(life.hype)];
 }
 static NSDictionary *record(){
-    return @{@"forcedRestart":@(life.forcedRestart),@"coma":@(life.coma),@"completed":@(life.completed),@"paid":@(life.paid),@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),
+    return @{@"room":@(town&&district.indoors?life.residence():-1),@"rested":@(life.rested),@"forcedRestart":@(life.forcedRestart),@"coma":@(life.coma),@"completed":@(life.completed),@"paid":@(life.paid),@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),
              @"cast":@(life.cast),@"salt":@(life.salt),@"takes":@(life.takes),@"car":@(life.car),@"villa":@(life.home),
              @"hype":@(life.hype),@"rescues":@(life.rescues),@"rescueOk":@(life.rescueOk)};
 }
@@ -69,6 +71,9 @@ static void loadLife(NSDictionary *d){
     life.coma=[d[@"coma"] boolValue]&&life.grounded();
     life.lease=std::clamp([d[@"lease"] intValue],0,6);
     life.takes=[d[@"takes"] intValue];life.car=[d[@"car"] boolValue];life.home=[d[@"villa"] boolValue];
+    if(life.home)life.lease=0;
+    life.rested=[d[@"rested"] boolValue];
+    savedRoom=d[@"room"]&&!life.unconscious()&&[d[@"room"] intValue]==life.residence()?life.residence():-1;
     life.hype=std::max(0.,[d[@"hype"] doubleValue]);
     life.rescues=std::max(0,[d[@"rescues"] intValue]);
     life.rescueOk=d[@"rescueOk"]?[d[@"rescueOk"] boolValue]:true;

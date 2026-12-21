@@ -6,6 +6,24 @@
 using namespace Roof;
 
 static void rules(){
+    {
+        Career guest;guest.cash=400000;guest.injury=45;
+        assert(!guest.rest()&&guest.buy(Career::Flats));
+        auto cash=guest.cash;
+        int restored=guest.rest();assert(restored>0&&guest.injury==45-restored);
+        assert(!guest.rest()&&guest.cash==cash&&guest.lease==6&&!guest.takes);
+        assert(guest.buy(Career::Villa)&&guest.residence()==Career::Villa&&!guest.lease&&!guest.rest());
+        guest.settle(500,10,2);assert(guest.rest()>restored);
+        guest.settle(500,10,2);guest.injury=Career::critical;assert(!guest.rest()&&guest.grounded());
+        guest.injury=1;assert(guest.rest()==1&&guest.injury==0);
+        guest.roofFall(0,0,99);assert(!guest.rest());guest.wake();
+        assert(!guest.rested&&guest.residence()<0&&!guest.cash&&!guest.home&&!guest.lease);
+        Career renter;renter.cash=20000;assert(renter.buy(Career::Flats));
+        for(int i=0;i<6;i++)renter.settle(100,0,0);
+        renter.injury=30;assert(!renter.rest()&&renter.residence()<0);
+        District d;d.distance=86;d.enter();d.step(-1,1,10);
+        assert(d.atBed()&&d.distance==86&&d.roomX>=-1.18&&d.roomZ>=-1.55);
+    }
     // Treatment curve, popularity, resuscitation pricing and the failed-rescue branch.
     assert(Career::treatment(10)==230&&Career::treatment(40)==1280&&Career::treatment(100)==5000);
     assert(Career::damage(0,0)==0&&Career::damage(0,11)==10&&Career::damage(9,40)==32);

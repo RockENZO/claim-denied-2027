@@ -5,6 +5,7 @@ static NSArray *places=@[@"Mercy Hospital",@"Repo Motors",@"Sunset Flats",@"The 
 static NSArray *benefits=@[@"Clear all injuries",@"Own a sedan   /   drive anywhere on this road",
                            @"Recover 6 per take for 6 takes",@"Recover 12 per take forever. Replaces rental."];
 static int colors[]={0xae1733,0xc86b20,0x196663,0x403058};
+#include "Home.h"
 static void makeTown(){
     neighborhood=[SCNScene scene];auto stage=neighborhood.rootNode;
     localCamera=node(stage,nil,{},0);localCamera.camera=showLens();localCamera.camera.zFar=190;
@@ -96,13 +97,17 @@ static void syncTown(){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     auto &d=district;
     V p={d.x,std::abs(d.x)>5.5?.06:0.,-d.distance};
+    if(d.indoors){
+        dressRoom();p=roomOrigin()+V{d.roomX,.02,d.roomZ};
+    }
+    for(int i=0;i<2;i++)if(suite[i])suite[i].hidden=!d.indoors||i!=int(life.home);
     resident.hidden=footShadow.hidden=d.driving;ride.hidden=!d.driving;
     if(d.driving){
         ride.position=xyz(p);ride.eulerAngles=xyz({0,d.heading,0});
         spinWheels(ride,d.travel/trim(SedanB).radius);
     }else{
         Game walker;walker.phase=Game::Fall;
-        double swing=sin(d.travel*2.75);
+        double gait=d.indoors?d.strideBlend:1,swing=gait*sin(d.travel*2.75);
         for(int i=0;i<11;i++)walker.body[i]=pose[i]-V{0,0,1.26};
         walker.body[1]={0,1.31,-.025};walker.body[2]={0,1.57,-.04};
         for(int s=0;s<2;s++){
@@ -110,7 +115,7 @@ static void syncTown(){
             walker.body[3+2*s]={sign*.245,1.12,-.12*step};
             walker.body[4+2*s]={sign*.245,.88,-.22*step-.1};
             walker.body[7+2*s]={sign*.12,.51,.14*step-.09};
-            walker.body[8+2*s]={sign*.13,.15+.12*std::max(0.,sign*cos(d.travel*2.75)),.32*step};
+            walker.body[8+2*s]={sign*.13,.15+.12*gait*std::max(0.,sign*cos(d.travel*2.75)),.32*step};
         }
         walker.stature=life.performer().stature();
         for(auto &q:walker.body)q=q*walker.stature;
@@ -127,6 +132,11 @@ static void syncTown(){
         eye={side*1.2,2.3,z+5.6};
         localCamera.position=xyz(eye);
         [localCamera lookAt:xyz({side*11,3.4,z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    }
+    if(d.indoors){
+        eye=roomOrigin()+V{0,3.45,6.2};
+        localCamera.position=xyz(eye);localCamera.camera.fieldOfView=44;
+        [localCamera lookAt:xyz(roomOrigin()+V{0,1,-.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     townSun.position=xyz(p+V{-12,12,-7});panorama.position=xyz(eye);
     [SCNTransaction commit];
@@ -154,6 +164,7 @@ static long long shortBy(Career::Place p){
     return std::max(0LL,(long long)(life.price(p)+(p==Career::Hospital?0:life.cost())-life.cash));
 }
 static void drawTown(){
+    if(district.indoors){drawHome();return;}
     if(jobs){jobBoard();return;}
     double filed=MenuMotion::ease(Sheet::progress);
     cut(25,22,1230-700*filed,62,blackInk);
@@ -178,8 +189,9 @@ static void drawTown(){
         double top=owned?565:489;
         cut(36,top,567,670-top,blackInk);
         type(places[near],64,top+15,33,paper,0,@"HelveticaNeue-Bold",false);
-        type(owned?near==0?@"No injuries. A clerical miracle.":p==Career::Flats&&!life.home?[NSString stringWithFormat:@"Yours for %d more takes. Mind the neighbours.",life.lease]:@"Already yours. The deposit is not.":benefits[near],
+        type(near==Career::Flats&&life.home?@"Lease ended. Your keys fit the villa.":near==Career::Villa&&life.home?@"Paid in full. Taxes sold separately.":owned?near==0?@"No injuries. A clerical miracle.":p==Career::Flats&&!life.home?[NSString stringWithFormat:@"Yours for %d more takes. Mind the neighbours.",life.lease]:@"Already yours. The deposit is not.":benefits[near],
              64,top+60,21,paper,0,@"HelveticaNeue-Bold",false,510);
+        if(near==life.residence())prompt(@"enter",padUI?@"A":@"SPACE",top+17,572);
         if(!owned){
             // Price, then what it does to the wallet, before anything is agreed.
             type([NSString stringWithFormat:@"%@%@",confirmBuy?@"Pay ":@"",cash(life.price(p))],64,586,34,0xffcc64,0,@"HelveticaNeue-Bold",false);
@@ -198,6 +210,17 @@ static void drawTown(){
     controls(keys);
 }
 static void townAction(int k){
+    if(district.indoors){
+        if(k==53||k==48){
+            district.indoors=false;district.heading=0;restFade=0;notice=nil;syncTown();saveLife();
+        }else if((k==49||k==36)&&district.atBed()){
+            if(int points=life.rest()){
+                notice=[NSString stringWithFormat:@"Slept off %d. Still on payroll.",points];
+                restFade=motion.enabled?1:0;saveLife();
+            }
+        }
+        return;
+    }
     if(!jobs&&!confirmBuy&&(k==34||(k==53&&Sheet::open))){Sheet::toggle();return;}
     if(jobs){
         if(k==53||k==35||k==48)jobs=false;
@@ -215,6 +238,9 @@ static void townAction(int k){
     }
     if(k!=49&&k!=36)return;
     int near=district.nearby();if(near<0)return;
+    if(near==life.residence()){
+        Sheet::close();notice=nil;district.enter();syncTown();saveLife();return;
+    }
     auto p=Career::Place(near);if(life.owned(p))return;
     if(!confirmBuy&&shortBy(p)){notice=@"Not enough. The hospital gets paid first.";return;}
     if(!confirmBuy){confirmBuy=true;Sheet::close();notice=nil;syncTown();return;}

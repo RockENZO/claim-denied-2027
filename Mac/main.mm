@@ -307,7 +307,11 @@ static bool resultVisible(){
     resumeDuel=!menu&&!bumper&&!street&&!outdoors&&match.enabled&&match.settled&&match.round<3;
     menu=false;town=true;replay=false;bumper=street=outdoors=false;
     confirmBuy=false;jobs=false;notice=nil;
-    district=District{};
+    district=District{};restFade=0;
+    if(savedRoom>=0&&savedRoom==life.residence()&&!life.unconscious()){
+        district.distance=Career::blocks[savedRoom];district.enter();
+    }
+    savedRoom=-1;
     if(!neighborhood)makeTown();
     self.scene=neighborhood;self.pointOfView=localCamera;syncTown();
     self.hud.needsDisplay=YES;
@@ -343,7 +347,7 @@ static bool resultVisible(){
     }
     if(town){
         townAction(k);
-        if(!town||jobs||confirmBuy)[Booth::host stop];
+        if(!town||jobs||confirmBuy||district.indoors)[Booth::host stop];
         if(!town&&resumeDuel){
             menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);
         }
@@ -483,10 +487,15 @@ static bool resultVisible(){
         return acc;
     }
     if(town){
+        if(restFade>0){
+            restFade=motion.enabled?std::max(0.,restFade-acc/.62):0;
+            self.hud.needsDisplay=YES;
+        }
         if(!confirmBuy&&!jobs){
-            double start=district.travel;
+            double start=district.travel,gait=district.strideBlend;
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
-            if(district.travel!=start){notice=nil;syncTown();self.hud.needsDisplay=YES;}
+            if(district.travel!=start)notice=nil;
+            if(district.travel!=start||district.strideBlend!=gait){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }
@@ -899,7 +908,7 @@ int main(int argc,char**argv){@autoreleasepool{
         puts("Native GameController snapshot test passed");
         return 0;
     }
-    if(argc>1&&(!strcmp(argv[1],"--district")||!strcmp(argv[1],"--economy"))){
+    if(argc>1&&(!strcmp(argv[1],"--homes")||!strcmp(argv[1],"--district")||!strcmp(argv[1],"--economy"))){
         assert(!saveEnabled);
         auto shot=[&](NSString *name){
             [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
@@ -908,6 +917,39 @@ int main(int argc,char**argv){@autoreleasepool{
             NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
             if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
         };
+        if(!strcmp(argv[1],"--homes")){
+            Booth::level=0;
+            auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
+            [view poll:g];
+            auto tap=[&](GCControllerButtonInput *key){[key setValue:1];[view poll:g];[key setValue:0];[view poll:g];};
+            [view enterTown];
+            for(int lot:{Career::Flats,Career::Villa}){
+                life=Career{};life.cash=310000;life.injury=42;life.salt=721;
+                district=District{};district.distance=Career::blocks[lot];syncTown();
+                townAction(49);townAction(49);assert(life.owned(Career::Place(lot)));
+                padUI=true;notice=nil;syncTown();shot(lot==Career::Flats?@"flat-door":@"villa-door");
+                tap(g.buttonA);assert(district.indoors&&!district.driving);
+                shot(lot==Career::Flats?@"flat-inside":@"villa-inside");
+                [g.leftThumbstick setValueForXAxis:-1 yAxis:1];[view poll:g];[view simulate:.82];
+                [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
+                [view simulate:.2];assert(district.atBed()&&district.strideBlend==0);shot(lot==Career::Flats?@"flat-bed":@"villa-bed");
+                auto cashBefore=life.cash;int expected=42-life.restPoints();
+                motion.enabled=true;tap(g.buttonA);assert(restFade>0);[view simulate:.8];
+                assert(life.rested&&life.injury==expected&&life.cash==cashBefore&&restFade==0);
+                shot(lot==Career::Flats?@"flat-rest":@"villa-rest");
+                auto save=record();life=Career{};loadLife(save);[view enterTown];
+                assert(district.indoors&&life.rested&&life.residence()==lot&&!life.rest());
+                tap(g.buttonB);assert(town&&!district.indoors&&district.nearby()==lot);
+                life.injury=80;padUI=false;townAction(49);assert(district.indoors&&!life.rest());
+                shot(@"home-critical");townAction(53);assert(!district.indoors);
+                NSMutableDictionary *legacy=[save mutableCopy];[legacy removeObjectForKey:@"room"];[legacy removeObjectForKey:@"rested"];
+                loadLife(legacy);assert(savedRoom<0&&!life.rested);
+                legacy[@"room"]=@(lot);legacy[@"lease"]=@0;legacy[@"villa"]=@NO;
+                loadLife(legacy);assert(savedRoom<0);
+                puts("Home entry, walk, rest, treatment gate, exit and saves passed");
+            }
+            return 0;
+        }
         // Export the native HUD over one frozen SceneKit frame per sequence.
         auto reel=[&](int frames,NSString *prefix,auto setTime){
             if(argc<3||strcmp(argv[2],"video"))return;
@@ -1416,6 +1458,7 @@ int main(int argc,char**argv){@autoreleasepool{
     Booth::level=std::clamp(int([NSUserDefaults.standardUserDefaults integerForKey:@"commentary.level"]),0,2);
     loadLife([NSUserDefaults.standardUserDefaults dictionaryForKey:@"district.v1"]);
     if(life.unconscious())blackout=0;
+    else if(savedRoom>=0)[view enterTown];
     [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:view];[app activateIgnoringOtherApps:YES];
     calm=[NSUserDefaults.standardUserDefaults boolForKey:@"motion.reduced"];Sheet::settleMotion();
     [NSTimer scheduledTimerWithTimeInterval:1./60 target:view selector:@selector(tick:) userInfo:nil repeats:YES];
