@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 TOW-05（Claude，见 git log）。看 [Traffic.jpg](Traffic.jpg)。车辆刚体在 Unreal/Source/Claims/Vehicle.h 的 Chassis（p、yaw、slip、w、spread，impulse()/move()/tyres()）和 crash()/overlap()；Tow 与 Yard 都用它，所有状态在对象内，回放逐位一致。改 shape() 必须同步 Motor.h trim() 与 vehicles.py。Tow::heading(i) 现在是成员函数（各车实际朝向），静态车道方向用 laneHeading()。行人起身在 Tow::stir()/rise()，复用 People::recover()。新砖楼 walkup()、棚屋 shed() 在 Mac/Suburb.h，地块逻辑在 Street.h block()，山坡 rollingHills() 每帧跟随镜头。`--street rise` 固定机位看老太太倒地起身，`--street sights 9` 沿街侧视。剩余见 TOW-06。
+- 最新实现 `2595968`（Codex，TOW-06）。[同机位裙摆对比](Drape.jpg) 上旧下新。Drape.h 以角色本地坐标沿髋、膝、小腿生成网格，Mac/KerbScene.h 更新法线。--street rise video 导出连续画面，命令见 README。下一条 GOLF-01，剩余街道问题见 TOW-07。
+- 较早实现 TOW-05（Claude，见 git log）。看 [Traffic.jpg](Traffic.jpg)。车辆刚体在 Unreal/Source/Claims/Vehicle.h 的 Chassis（p、yaw、slip、w、spread，impulse()/move()/tyres()）和 crash()/overlap()；Tow 与 Yard 都用它，所有状态在对象内，回放逐位一致。改 shape() 必须同步 Motor.h trim() 与 vehicles.py。Tow::heading(i) 现在是成员函数（各车实际朝向），静态车道方向用 laneHeading()。行人起身在 Tow::stir()/rise()，复用 People::recover()。新砖楼 walkup()、棚屋 shed() 在 Mac/Suburb.h，地块逻辑在 Street.h block()，山坡 rollingHills() 每帧跟随镜头。`--street rise` 固定机位看老太太倒地起身，`--street sights 9` 沿街侧视。剩余见 TOW-06。
 - 较早实现 `fd7cbc9`（Codex，BODY-04）。[住宅实机](Interiors.jpg) 前两行左旧右新，末行为厨房与阅读座。别墅床在右，阅读灯在左，A / 空格控灯，X / R 坐下和起身。公寓床左厨右。Mac/Interior.h 生成材质和别墅，Mac/Home.h 管公寓和室内 HUD，Career.h 管走道，Mac/District.h 管坐姿和镜头。--homes 可复测。[表情对照](Acting.jpg) 第一列是上版峰值，两种模型的标定共用 Mac/Landmarks.h。BODY-05 接续未完成的载具与服装接触检查。
 - 较早实现 `8fb7a22`（Codex，FACE-02）。[反应窗](Expressions.jpg) 第一列为旧版峰值。[住宅改造](Windows.jpg) 左旧右新。四人标定现已移到 Mac/Landmarks.h，单位毫米，原点在 y=1.6 米。Mac/FaceCam.h 驱动网格和着色器，Face.h 的视线先于头部。--reaction video 复测。--lighting face 窗口不可见时仅供排查开销。室内朝向在 Mac/District.h，房间几何在 Mac/Home.h，改布局须同步 Career.h 的走道，进门和读档均传 life.home。--homes 验证两种户型。
 - 较早实现 `49bdee1`（Codex，LIFE-01）。[住所实机图](Homes.jpg)。Mac/Home.h 绘制公寓与别墅，Mac/District.h 管进出与床边操作，Career::restPoints() 统一预览和实际恢复。住宅资格请用 residence()，owned(Flats) 也会在已买别墅时返回 true。district.v1 新增 room 和 rested，重载定位室内入口。--homes 可复测，原档不变。
@@ -35,7 +36,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 GOLF-01（只借原版高尔夫车玩法，球场用本作设计）。TOW-05 余项见 TOW-06。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 GOLF-01（只借原版高尔夫车玩法，球场用本作设计）。TOW-06 余项见 TOW-07。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
