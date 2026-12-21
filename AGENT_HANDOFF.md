@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `1cc22a0`（Claude，AIR-05）。看 [Recovery.jpg](Recovery.jpg)，左旧右新。爬起动作在 Unreal/Source/Claims/People.h 的 Recovery、key()、recover()，由 Yard::stir() 决定何时起身，状态随回放逐拍复制。落水、压在物件上、四周没有空位或演员在 1.1 米内时会继续躺着。shrubs[] 只产生阻力和托举，不是硬物；野餐桌加在散件数组末尾，以后也只能往末尾加。路人换扫描脸靠 Mac/Runner.h 的 extra，调用 animateRunner 前设置，之后必须清空。玩家正在用的扫描不会出现在路人身上。clearView() 让镜头绕开泳池小屋、修车铺和工棚，改这三处建筑尺寸时同步改 houses[]。`--block yards|people|rise [0-4]|lens` 用固定机位复测。
+- 最新实现 `49bdee1`（Codex，LIFE-01）。[住所实机图](Homes.jpg)。Mac/Home.h 绘制公寓与别墅，Mac/District.h 管进出与床边操作，Career::restPoints() 统一预览和实际恢复。住宅资格请用 residence()，owned(Flats) 也会在已买别墅时返回 true。district.v1 新增 room 和 rested，重载定位室内入口。--homes 可复测，原档不变。
+- 较早实现 `1cc22a0`（Claude，AIR-05）。看 [Recovery.jpg](Recovery.jpg)，左旧右新。爬起动作在 Unreal/Source/Claims/People.h 的 Recovery、key()、recover()，由 Yard::stir() 决定何时起身，状态随回放逐拍复制。落水、压在物件上、四周没有空位或演员在 1.1 米内时会继续躺着。shrubs[] 只产生阻力和托举，不是硬物；野餐桌加在散件数组末尾，以后也只能往末尾加。路人换扫描脸靠 Mac/Runner.h 的 extra，调用 animateRunner 前设置，之后必须清空。玩家正在用的扫描不会出现在路人身上。clearView() 让镜头绕开泳池小屋、修车铺和工棚，改这三处建筑尺寸时同步改 houses[]。`--block yards|people|rise [0-4]|lens` 用固定机位复测。
 - 较早实现 `b5a3366`（Codex，UX-01）。[转场对照](TakeCuts.jpg) 左旧右新。Mac/main.mm 的 toggleReplay 在输入当拍清除收据，drawPlayback 只读取录像，回放不能重新发钱或触发解说。牵引的进度从实际重建的检查点开始。结算整层渐入 0.24 秒，立即展开明细会跳过渐入。--cuts 复测，导出方法见 README。
 - 较早实现 `06ac7fa`（Claude，VO-03）。35 句结局台词已补录，存在 Assets/Booth。重录单句用 scripts/booth.py render 句名，命令见脚本开头，模型在本机 ~/.cache/huggingface，不进仓库。录完跑 scripts/booth.py check 和 `--booth`，后者走真实播放路径但在出声前停止。
 - 较早实现 `3d6fec5`（Claude，UX-03）。看 [Menus.jpg](Menus.jpg)。Mac/Sheet.h 放通告单、演员档案、设置与暂停页，玩法步骤和按键只在 page() 里改。HUD 公共部件在 Mac/Broadcast.h：tile() 与 tileX() 画目标图标行，earnings() 画右上角收入，banner() 是唯一的提示条，controls() 画对局右下角按键（主操作放最后一行），footer() 画整页底部按键，金额一律用 cash()。新界面请复用，不要再写固定坐标。减少动态效果的偏好存为 motion.reduced，系统设置优先。`--screens` 用模拟手柄和键盘走一遍菜单、设置、暂停和街区，截图存到 .build/screen-*.jpg。
@@ -31,7 +32,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 LIFE-01。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 FACE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
