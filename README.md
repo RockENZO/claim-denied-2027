@@ -156,6 +156,9 @@ app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --golf          # Simulated pad, bail, receipt, replay, retry
 "$app" --golf video    # 24 Hz offline frames starting at .build/golf0010.jpg
 ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf scale=1280:-2 -c:v libx264 -pix_fmt yuv420p -crf 17 .build/Golf.mp4
+"$app" --golf keeper   # fixed lens: groundskeeper braces and is carried on the bonnet, .build/golf-keeper-000.jpg on
+"$app" --golf roll     # side impact into a tree tips the cart and throws the driver
+"$app" --golf statue   # the giant ball bursts, shell pieces land on the fairway
 "$app" --district
 "$app" --homes
 "$app" --economy

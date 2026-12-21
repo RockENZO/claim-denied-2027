@@ -1,5 +1,6 @@
 #pragma once
-#include "Stunt.h"
+#include "People.h"
+#include <vector>
 namespace Roof {
 struct Golf {
     enum Phase {Ready,Count,Drive,Bail,Done} phase=Ready;
@@ -9,6 +10,16 @@ struct Golf {
     static constexpr V signs[]={{0,0,16},{-18,0,19},{16,0,5},{-31,0,-16},{24,0,-35},{0,0,-49},{-41,0,35},{46,0,37},{36,0,-9}};
     static constexpr V holes[]={{9,0,25},{-17,0,-13},{32,0,21},{-38,0,-36},{6,0,-37}};
     static constexpr V bunkers[]={{-10,0,29},{14,0,14},{-27,0,-25},{33,0,34},{10,0,-32},{-42,0,11}};
+    // Giant fibreglass balls on tees, the course's own landmarks. One stands in the creek.
+    static constexpr V statues[]={{-5,0,35},{21,0,23},{-22,0,-6}};
+    static constexpr double ballRadius=1.15,teeHeight=.95;
+    // Five groundskeepers to flatten, as the original counts them, and two members who only get in the way.
+    // brace: plant the feet and hold both palms out at the cart. The others jump aside.
+    struct Post {double x,z;bool staff,brace;People::Role role;double reaction,legs;};
+    static constexpr int crowd=7;
+    static constexpr Post posts[crowd]={{.6,34,true,true,People::Cap,.30,2.2},{7.4,28.2,true,false,People::Cap,.26,2.6},{-14.6,-9.6,true,true,People::Cap,.32,2.2},
+        {29.4,17.6,true,false,People::Cap,.24,2.7},{3.6,-33.4,true,true,People::Cap,.30,2.2},{-35.2,-31.8,false,false,People::Magenta,.36,2.3},{10.8,10.2,false,false,People::Magenta,.40,2.0}};
+    static constexpr double track=.66,mass=430,personMass=75;
     static double creek(double x){return -4+4*sin(.12*x);}
     static double smooth(double x){x=std::clamp(x,0.,1.);return x*x*(3-2*x);}
     static double sand(V p){
@@ -31,16 +42,39 @@ struct Golf {
         V x={.1,0,0},z={0,0,.1};
         return unit({height(p-x)-height(p+x),.2,height(p-z)-height(p+z)});
     }
+    static V facing(double yaw){return {std::sin(yaw),0,-std::cos(yaw)};}
+    static V ballCentre(int i){V c=statues[i];c.y=height(c)+teeHeight+ballRadius;return c;}
     V pos={0,0,48},vel{};
     double yaw=0,steer=0,spin=0,bank=0,pitch=0,turn=0,cam=0,clock=0,time=0,air=0,longest=0,wet=0,travel=0,age=0,peak=0,hit=-9;
-    unsigned broken=0,flags=0;
-    double struck[9]{};
+    // Rolling over onto the wheels of one side: angle about that side's tyres and its rate. Positive lifts the right.
+    double roll=0,rollRate=0,tippedAt=-9;
+    unsigned broken=0,flags=0,smashed=0,paidStatues=0,staffHit=0,membersHit=0;
+    double struck[9]{},cracked[3]{};
+    // Loose pieces: sign boards and statue shells. Thrown along the blow, they bounce, slide and float.
+    struct Chip {V p,v,e,w;double rest=0;};
+    Chip chips[9][6]{},shells[3][8]{};
+    struct Splash {V at;double time=-9,size=0;};
+    std::array<Splash,6> splashes{};int splashCount=0;
+    struct Person:People::Walker {double yaw=0,walk=0,rest=0,grudge=0;V home;People::Recovery up;};
+    std::array<Person,crowd> people{};
     int ticks=0;
     Game man;
-    Golf(){pos.y=height(pos);seat();}
+    Golf(){
+        pos.y=height(pos);seat();
+        for(int i=0;i<crowd;i++){
+            auto &w=people[i];w.home=w.p={posts[i].x,0,posts[i].z};
+            // Facing back down the fairway toward the first tee.
+            V d=V{0,0,48}-w.p;w.yaw=std::atan2(d.x,-d.z);w.phase=i*1.9;stand(i);
+        }
+    }
     V forward()const{return {sin(yaw),0,-cos(yaw)};}
     V right()const{return {cos(yaw),0,sin(yaw)};}
     V world(V q)const{
+        if(roll!=0){
+            // Pivot on the tyres that stay down.
+            double px=roll>0?-track:track,x=q.x-px,y=q.y;
+            q.x=px+x*cos(roll)-y*sin(roll);q.y=y*cos(roll)+x*sin(roll);
+        }
         double x=q.x*cos(bank)-q.y*sin(bank),y=q.y*cos(bank)+q.x*sin(bank);
         return pos+right()*x+V{0,y*cos(pitch)-q.z*sin(pitch),0}-forward()*(q.z*cos(pitch)+y*sin(pitch));
     }
@@ -51,30 +85,296 @@ struct Golf {
             points[3+2*s]={.26*k,1.14,-.16};points[4+2*s]={.18*k,1.16,-.45};
             points[7+2*s]={.16*k,.86,-.36};points[8+2*s]={.17*k,.44,-.59};
         }
-        man.phase=Game::Fall;man.side=right()*cos(bank)+V{0,sin(bank),0};
+        man.phase=Game::Fall;man.side=right()*cos(bank+roll)+V{0,sin(bank+roll),0};
         for(int i=0;i<11;i++){
             V q=points[i];if(i!=4&&i!=6&&i!=8&&i!=10)q=points[0]+(q-points[0])*man.stature;
             q.x-=.29;man.body[i]=world(q);
         }
     }
-    void bail(){
+    // thrown: the cart went over and the seat flung the driver, rather than a jump to the left.
+    void bail(bool thrown=false){
         if(phase!=Drive)return;
         phase=Bail;age=0;longest=std::max(longest,air);
+        double px=roll>0?-track:track;
         for(int i=0;i<11;i++){
             V q=man.body[i]-pos;
-            V v=vel+V{-q.z,0,q.x}*turn-right()*(3.8+q.y*.85)+forward()*(q.y*.9)+V{0,2.65+.35*q.x,0};
+            V v=vel+V{-q.z,0,q.x}*turn;
+            if(thrown){
+                // Each joint keeps the speed it had swinging round the tyres, plus a little lift off the seat.
+                double lx=dot(q,right())-px,ly=q.y;
+                v=v+right()*(-rollRate*ly)+V{0,rollRate*lx,0}+V{0,1.2,0};
+            }else v=v-right()*(3.8+q.y*.85)+forward()*(q.y*.9)+V{0,2.65+.35*q.x,0};
             man.prev[i]=man.body[i]-v*dt;
+        }
+    }
+    void ripple(V at,double size){
+        if(size<1.2)return;
+        for(auto &s:splashes)if(clock-s.time<.15&&(s.at-at).len()<1.5){s.size=std::max(s.size,std::min(size,14.));return;}
+        auto &s=splashes[splashCount++%splashes.size()];s={at,clock,std::min(size,14.)};
+    }
+    // Trees, the DENIED stamps and standing statues, for any body part of radius r. Returns how hard it struck.
+    double scenery(V &p,V &old,double r){
+        double worst=0;
+        auto post=[&](V at,double radius,double top){
+            if(p.y>height(at)+top)return;
+            V d=p-at;d.y=0;double gap=d.len(),reach=radius+r;if(gap>=reach)return;
+            V n=gap>1e-6?d*(1/gap):V{1,0,0},v=(p-old)*(1/dt);
+            worst=std::max(worst,-dot(v,n));
+            p=p+n*(reach-gap);old=p-groundImpact(v,n,.12,.5)*dt;
+        };
+        for(auto t:trees)post(t,.3,3.4);
+        for(auto s:stamps)post(s,2.6,1.6);
+        for(auto s:stamps)post(s,.55,5.6);
+        for(int i=0;i<3;i++){
+            post(statues[i],.32,teeHeight);
+            if(smashed&(1u<<i))continue;
+            V c=ballCentre(i),d=p-c;double gap=d.len(),reach=ballRadius+r;if(gap>=reach)continue;
+            V n=gap>1e-6?d*(1/gap):V{0,1,0},v=(p-old)*(1/dt);
+            worst=std::max(worst,-dot(v,n));
+            p=c+n*reach;old=p-groundImpact(v,n,.2,.4)*dt;
+        }
+        return worst;
+    }
+    // The cart for loose bodies: the tub to bonnet height, the seat back and the roof. Above the bonnet the front is open,
+    // so a body that is hit folds onto it and over instead of being shoved along upright.
+    bool cartBox(V &p,V &old,double r){
+        if(std::abs(roll)>.5)return false;
+        struct Part {double z,hx,hz,y0,y1;};
+        static constexpr Part parts[]={{0,.79,1.29,0,.97},{-.36,.72,.1,.97,1.26},{0,.89,1.26,1.93,2.07}};
+        V d=p-pos;double up=p.y-pos.y,x=dot(d,right()),z=dot(d,forward());bool any=false;
+        for(auto &q:parts){
+            double ox=q.hx+r-std::abs(x),oz=q.hz+r-std::abs(z-q.z),top=q.y1+r-up,bottom=up-(q.y0-r);
+            if(ox<=0||oz<=0||top<=0||bottom<=0)continue;
+            V v=(p-old)*(1/dt);V n;double depth;
+            double least=std::min({ox,oz,top,bottom});
+            if(least==top){n={0,1,0};depth=top;}
+            else if(least==bottom){n={0,-1,0};depth=bottom;}
+            else if(least==ox){n=right()*(x<0?-1:1);depth=ox;}else{n=forward()*(z-q.z<0?-1:1);depth=oz;}
+            p=p+n*depth;
+            // Whatever the cart is doing at that face is what the body now has to do; a little grip on top.
+            double gain=std::max(0.,dot(vel-v,n));V after=v+n*gain;
+            if(n.y>.5){V slip=after-vel;slip.y=0;after=after-slip*std::min(1.,dt*6);}
+            old=p-after*dt;any=true;x=dot(p-pos,right());z=dot(p-pos,forward());up=p.y-pos.y;
+        }
+        return any;
+    }
+    void fly(Chip &c,double size,double now){
+        if(c.rest>.6)return;
+        c.v.y-=gravity*dt;c.p=c.p+c.v*dt;c.e=c.e+c.w*dt;
+        double floor=height(c.p);bool wet=floor<0;
+        double base=(wet?-.03:floor)+size*.08;
+        if(c.p.y<base){
+            V n=wet?V{0,1,0}:normal(c.p);
+            double in=-dot(c.v,n);
+            if(in>2.5&&wet)ripple({c.p.x,0,c.p.z},in*.6);
+            if(in>0)c.v=c.v+n*(in*(wet?.95:1.3));
+            V slide=c.v-n*dot(c.v,n);double l=slide.len();
+            double lose=std::min(l,(wet?1.2:6.5)*dt);
+            if(l>1e-9)c.v=c.v-slide*(lose/l);
+            if(wet)c.v=c.v+V{(.35-c.v.x)*dt*.6,0,0};   // the creek carries it a little
+            c.p.y=base;c.w=c.w*(1-dt*(wet?3:9));
+            // Settle flat: face up or face down, whichever is nearer.
+            double flatX=std::round((c.e.x-M_PI_2)/M_PI)*M_PI+M_PI_2,flatZ=std::round(c.e.z/M_PI)*M_PI;
+            c.e.x+=(flatX-c.e.x)*std::min(1.,dt*7);c.e.z+=(flatZ-c.e.z)*std::min(1.,dt*7);
+            c.rest=c.v.len()<.12&&!wet?c.rest+dt:0;
+        }
+        (void)now;
+    }
+    void burst(Chip *set,int count,V at,V hit,double size,double lift,int seed){
+        V side=unit(V{hit.z,0,-hit.x}+V{1e-6,0,0}),dir=unit(V{hit.x,0,hit.z}+V{0,0,1e-6});
+        double speed=std::hypot(hit.x,hit.z);
+        for(int j=0;j<count;j++){
+            double a=sin(j*2.7+seed*1.3),b=cos(j*1.9+seed*.7);
+            auto &c=set[j];c.rest=0;
+            c.p=at+side*(a*size*.9)+V{0,lift+.25*b,0};
+            // Mostly where the cart was going, fanned out, with some of its speed and a hop.
+            c.v=dir*(speed*(.62+.22*b))+side*(a*(1+speed*.18))+V{0,2.1+1.3*std::abs(b)+.08*speed,0};
+            c.e={a*.4,j*1.1,b*.3};c.w={(4+2*a)*(speed*.25+1),3*b,(2+3*std::abs(a))*(j%2?1:-1)};
+        }
+    }
+    int props()const{return __builtin_popcount(broken);}
+    int pins()const{return __builtin_popcount(flags);}
+    int staff()const{return __builtin_popcount(staffHit);}
+    int members()const{return __builtin_popcount(membersHit);}
+    int statuesBroken()const{return __builtin_popcount(paidStatues);}
+    int stunts()const{return (longest>.24?750:0)+(wet>.12?450:0);}
+    int score()const{return std::max(0,props()*350+pins()*550+staff()*300+statuesBroken()*600+stunts()-members()*120);}
+    static constexpr double fume=2.4;
+    bool clear(double x,double z)const{
+        if(std::abs(x)>edge-1||std::abs(z)>edge-1)return false;
+        for(auto t:trees)if(std::hypot(x-t.x,z-t.z)<.75)return false;
+        for(auto s:stamps)if(std::hypot(x-s.x,z-s.z)<3.1)return false;
+        for(auto s:statues)if(std::hypot(x-s.x,z-s.z)<(smashed?.6:1.5))return false;
+        V d={x-pos.x,0,z-pos.z};if(std::abs(dot(d,right()))<1.3&&std::abs(dot(d,forward()))<1.8)return false;
+        return true;
+    }
+    void stand(int i){
+        auto &w=people[i];auto &post=posts[i];
+        w.p.y=height(w.p);
+        People::balance(w,post.role,facing(w.yaw),w.walk>.5);
+        if(post.brace)People::halt(w,w.alarm);
+        if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock);
+    }
+    // What is coming at a spot: the cart, or the performer once thrown. Time until closest, and how close.
+    bool coming(V at,double &when,double &miss,V &line)const{
+        auto test=[&](V from,V v){
+            V flat={v.x,0,v.z};double pace=flat.len();if(pace<1.5)return;
+            V d=at-from;d.y=0;double t=dot(d,flat)/(pace*pace);if(t<0||t>3)return;
+            double m=(d-flat*t).len();if(t<when){when=t;miss=m;line=flat*(1/pace);}
+        };
+        when=99;miss=99;
+        test(pos,vel);
+        if(phase==Bail){V v{};for(int k=0;k<11;k++)v=v+(man.body[k]-man.prev[k])*(1/(11*dt));test(man.body[0],v);}
+        return when<99;
+    }
+    void stroll(int i){
+        auto &w=people[i];auto &post=posts[i];V before=w.p;
+        double when,miss;V line;bool seen=coming(w.p,when,miss,line);
+        bool danger=seen&&miss<1.9&&when<(posts[i].brace?1.3:.78);
+        w.noticed=danger?w.noticed+dt:std::max(0.,w.noticed-dt*.3);
+        bool alarmed=danger&&w.noticed>post.reaction;
+        double want=w.yaw;w.walk=0;
+        if(alarmed&&!post.brace&&w.state==Person::Stroll){
+            V across={-line.z,0,line.x};
+            V from=phase==Bail?man.body[0]:pos;
+            w.sense=dot(w.p-from,across)<0?-1:1;
+            if(!clear(w.p.x+across.x*w.sense*.9,w.p.z+across.z*w.sense*.9))w.sense*=-1;
+            w.escape=across*w.sense;w.state=Person::Dodge;
+        }
+        if(w.state==Person::Dodge){
+            V step=People::evade(w,alarmed?post.legs:0.);
+            if(clear(w.p.x+step.x,w.p.z+step.z))w.p=w.p+step;else w.drift={};
+            if(!alarmed&&w.drift.len()<.05&&w.alarm<.05)w.state=Person::Stroll;
+        }
+        w.alarm+=((alarmed?1.:0.)-w.alarm)*std::min(1.,dt*(alarmed?10:2));
+        if(alarmed){V d=(phase==Bail?man.body[0]:pos)-w.p;want=std::atan2(d.x,-d.z);}
+        else if(w.grudge>0){
+            V d=(phase==Bail?man.body[0]:pos)-w.p;want=std::atan2(d.x,-d.z);w.grudge=std::max(0.,w.grudge-dt);
+        }else if(w.alarm<.1&&w.state==Person::Stroll){
+            V d=w.home-w.p;d.y=0;
+            if(d.len()>.1){
+                V go=unit(d)*(1.15*dt);
+                if(!clear(w.p.x+go.x,w.p.z+go.z)){V aside={-go.z,0,go.x};go=clear(w.p.x+aside.x,w.p.z+aside.z)?aside:V{};}
+                if(go.len()>0){w.p=w.p+go;w.walk=1;want=std::atan2(go.x,-go.z);}
+            }else{V d0=V{0,0,48}-w.home;want=std::atan2(d0.x,-d0.z);}
+        }
+        double rate=w.grudge>0?3:post.brace&&alarmed?9:7;
+        double turn=std::remainder(want-w.yaw,2*M_PI);w.yaw+=std::clamp(turn,-rate*dt,rate*dt);
+        w.phase+=dt*(w.walk>.5?6.4:w.alarm>.3?4:1.6);
+        stand(i);w.v=(w.p-before)*(1/dt);w.v.y=0;
+    }
+    // The cart reaches someone still on their feet: they go over the bonnet with its speed.
+    void runDown(int i){
+        auto &w=people[i];
+        V rel=vel-w.v;rel.y=0;double pace=rel.len();if(pace<1.2)return;
+        bool touch=false;double side=0;
+        for(auto &b:w.body){
+            V d=b-pos;double up=b.y-pos.y,x=dot(d,right()),z=dot(d,forward());
+            if(std::abs(roll)<.5&&up>-.1&&up<2.05&&std::abs(x)<.84&&std::abs(z)<1.34){touch=true;side+=x;}
+            else if(std::abs(roll)>=.5&&(b-world({0,.7,0})).len()<1.3){touch=true;side+=x;}
+        }
+        if(!touch)return;
+        People::release(w,true);w.rest=w.grudge=0;
+        V lateral=right()*(side<0?-1:1);
+        for(int k=0;k<11;k++){
+            double h=w.body[k].y-w.p.y;
+            // Legs are taken out from under them; the upper body folds onto the bonnet and over.
+            V v=w.v+rel*(h<.8?1.05:.82)+lateral*(.35+.06*pace)+V{0,.6+.16*pace*std::clamp(h,0.,1.6),0};
+            w.prev[k]=w.body[k]-v*dt;
+        }
+        w.impact=std::max(w.impact,pace);
+        // A cart with nobody aboard is an accident, not a take.
+        unsigned bit=1u<<i;
+        if(phase==Drive){if(posts[i].staff)staffHit|=bit;else membersHit|=bit;}
+        // Momentum shared with the person, most of it lost to the crumpling of a body on fibreglass.
+        vel=vel-rel*(personMass*.55/(mass+personMass));
+        hit=clock;peak=std::max(peak,pace*.45);
+        rollRate+=dot(rel,right())*-.04;
+    }
+    // A knocked-down groundskeeper falls by the same rules as the performer: ground, water, trees, the cart.
+    void topple(Person &w){
+        V hip=w.body[0];
+        if(w.still>.7&&!cartBox(hip,hip,.2))return;
+        static thread_local Game m;
+        m.body=w.body;m.prev=w.prev;m.side=w.side;m.stature=1;m.phase=Game::Fall;m.impact=0;
+        for(int i=0;i<11;i++){
+            V p=m.body[i],v=p-m.prev[i];
+            bool water=p.y<0&&height(p)<0;
+            v=v*(water?1-dt*2.6:.9995);
+            m.prev[i]=p;m.body[i]=p+v+V{0,-gravity*(water&&p.y<-.12?.55:1)*dt*dt,0};
+            if(water&&m.prev[i].y>=0&&v.len()/dt>2)ripple({p.x,0,p.z},v.len()/dt);
+        }
+        double worst=0;
+        for(int pass=0;pass<6;pass++){
+            for(auto j:bones)m.constrain(j,1);
+            for(auto j:braces)m.constrain(j,.21);
+            m.jointLimits();if(!pass)m.torsoContacts();
+            for(int i=0;i<11;i++){
+                V &p=m.body[i];double r=i==2?.15:i<2?.15:.08;
+                double floor=height(p)+r;
+                if(p.y<floor){
+                    V v=(p-m.prev[i])*(1/dt),n=normal(p);worst=std::max(worst,-dot(v,n));
+                    p.y=floor;m.prev[i]=p-groundImpact(v,n,.18,.46)*dt;
+                }
+                worst=std::max(worst,scenery(p,m.prev[i],r));
+                cartBox(p,m.prev[i],r);
+            }
+        }
+        m.trackRoll();
+        double pace=0;for(int i=0;i<11;i++)pace+=(m.body[i]-m.prev[i]).len()/dt/11;
+        w.body=m.body;w.prev=m.prev;w.side=m.side;w.impact=std::max(w.impact,worst);
+        w.p={m.body[0].x,height(m.body[0]),m.body[0].z};w.still=pace<.45?w.still+dt:0;
+    }
+    void stir(Person &w){
+        w.rest=w.still>.7?w.rest+dt:0;if(w.rest<.3+std::min(1.2,w.impact*.06))return;
+        w.rest=0;
+        V hip=w.body[0],spine=unit(w.body[1]-hip),chest={spine.y*w.side.z-spine.z*w.side.y,spine.z*w.side.x-spine.x*w.side.z,spine.x*w.side.y-spine.y*w.side.x};
+        if(hip.y-height(hip)>.5||height(hip)<-.3)return;   // on the cart, or lying in the deep middle of the creek
+        bool prone=chest.y<0;V along={spine.x,0,spine.z},front={chest.x,0,chest.z};
+        V face=along.len()>.35?along*(prone?1.:-1.):front.len()>.1?front:V{0,0,1};face=unit(face);
+        for(double turn:{0.,.5,-.5,1.,-1.,1.5,-1.5,2.2,-2.2}){
+            double c=std::cos(turn),n=std::sin(turn);V way={face.x*c-face.z*n,0,face.x*n+face.z*c},base=V{hip.x,0,hip.z}+way*.42;
+            if(!clear(base.x,base.z))continue;
+            if(phase==Bail&&(V{man.body[0].x,0,man.body[0].z}-base).len()<1.1)continue;
+            base.y=height(base);
+            w.up={w.body,w.side,base,way,0,1+.5*std::min(1.,w.impact/14),prone};w.state=Person::Rise;return;
+        }
+    }
+    void rise(int i){
+        auto &w=people[i];
+        if(People::recover(w,w.up,posts[i].role,[](double x,double z){return height({x,0,z});}))return;
+        w.yaw=std::atan2(w.up.face.x,-w.up.face.z);w.walk=0;w.grudge=fume;
+    }
+    void crowdStep(){
+        for(int i=0;i<crowd;i++){
+            auto &w=people[i];
+            if(w.state==Person::Down){topple(w);stir(w);}
+            else if(w.state==Person::Rise)rise(i);
+            else{stroll(i);runDown(i);}
         }
     }
     void tumble(){
         age+=dt;man.fall=age;
         for(int i=0;i<11;i++){
-            V p=man.body[i];
-            man.body[i]=p+(p-man.prev[i])*(p.y<0?.92:.999)+V{0,-gravity*dt*dt,0};
+            V p=man.body[i],v=p-man.prev[i];
+            bool water=p.y<0&&height(p)<0;
+            if(water&&man.prev[i].y>=0)ripple({p.x,0,p.z},v.len()/dt);
+            man.body[i]=p+v*(water?1-dt*2.6:p.y<0?.92:.999)+V{0,-gravity*(water&&p.y<-.12?.55:1)*dt*dt,0};
             man.prev[i]=p;
         }
+        // Somebody in the way: bone against bone, and they go down.
+        for(int k=0;k<crowd;k++){
+            auto &w=people[k];if((w.body[0]-man.body[0]).len()>2.6)continue;
+            if(w.state!=Person::Down){
+                if(!People::meets(man,w))continue;
+                People::release(w,true);w.rest=w.grudge=0;
+                if(posts[k].staff)staffHit|=1u<<k;else membersHit|=1u<<k;
+            }
+            auto blow=People::tangle(man,personMass/11,w,70./11);
+            if(blow.speed>man.impact){man.impact=blow.speed;man.worst=blow.part;}
+        }
         // Use the moving canopy's own plane so the edge also follows body roll.
-        V roofUp=world({0,1,0})-pos,roofSide=world({1,0,0})-pos,roofBack=world({0,0,1})-pos;
+        V roofUp=world({0,1,0})-world({}),roofSide=world({1,0,0})-world({}),roofBack=world({0,0,1})-world({});
         for(int pass=0;pass<7;pass++){
             for(auto j:bones)man.constrain(j,1);
             for(auto j:braces)man.constrain(j,.22);
@@ -88,6 +388,9 @@ struct Golf {
                     if(speed>man.impact){man.impact=speed;man.worst=i;}
                     p.y=floor;man.prev[i]=p-groundImpact(v,n,.18,.46)*dt;
                 }
+                double struck=scenery(p,man.prev[i],r);
+                if(struck>man.impact){man.impact=struck;man.worst=i;}
+                if(std::abs(roll)>.5)continue;
                 V local=p-pos;
                 double headroom=1.947-dot(local,roofUp);
                 if(age<.35&&headroom<r&&std::abs(dot(local,roofSide))<.89&&std::abs(dot(local,roofBack))<1.26){
@@ -110,10 +413,37 @@ struct Golf {
         man.trackRoll();
         if(age>=3.6)phase=Done;
     }
-    int props()const{return __builtin_popcount(broken);}
-    int pins()const{return __builtin_popcount(flags);}
-    int stunts()const{return (longest>.24?750:0)+(wet>.12?450:0);}
-    int score()const{return props()*350+pins()*550+stunts();}
+    // Weight on one side's tyres. Per unit mass, about the tyres that stay down.
+    static double tipping(double r,double ax,double ay){
+        constexpr double h=.68;
+        double rx=track*cos(r)-h*sin(r),ry=track*sin(r)+h*cos(r);
+        return (rx*ay-ry*ax)/(.3+track*track+h*h);
+    }
+    void rollOver(bool ground,double lateral,V n){
+        if(ground){
+            V s=right();double tilt=-atan2(dot(n,s),n.y);
+            double ax=-lateral-gravity*sin(tilt),ay=-gravity*cos(tilt);
+            double alpha=roll>0?tipping(roll,ax,ay):roll<0?-tipping(-roll,-ax,ay):0;
+            if(roll==0){
+                double up=tipping(0,ax,ay),down=-tipping(0,-ax,ay);
+                alpha=up>0?up:down<0?down:0;
+                if(alpha==0&&std::abs(rollRate)<1e-9)return;
+            }
+            rollRate=rollRate*(1-dt*.9)+alpha*dt;
+        }
+        double was=roll;roll+=rollRate*dt;
+        if(was!=0&&(roll==0||(roll>0)!=(was>0))){
+            // Back on four wheels.
+            if(std::abs(rollRate)>1.4){hit=clock;peak=std::max(peak,std::abs(rollRate)*track);}
+            roll=0;rollRate=0;
+        }else if(was==0&&roll!=0&&!ground)roll=was;
+        if(std::abs(roll)>=M_PI_2){
+            if(std::abs(rollRate)>.6){hit=clock;peak=std::max(peak,std::abs(rollRate)*1.4);}
+            roll=std::copysign(M_PI_2,roll);
+            if(roll*rollRate>0)rollRate*=-.18;
+            if(tippedAt<0)tippedAt=clock;
+        }
+    }
     void step(double steerInput,double gas){
         if(phase==Ready||phase==Done)return;
         clock+=dt;
@@ -125,35 +455,53 @@ struct Golf {
         V f=forward(),s=right(),n=normal(pos);
         double speed=dot(vel,f),lateral=dot(vel,s),sandiness=sand(pos);
         bool ground=pos.y<=height(pos)+.035&&vel.y<.6+dot(vel-V{0,vel.y,0},n)*(-1/n.y);
-        bool water=pos.y<0;
+        bool water=pos.y<0,wheels=std::abs(roll)<.35,side=std::abs(roll)>1.;
         if(driving&&water)wet+=dt;
+        if(!wheels)gas=0;
         double grip=water?3.5:8-3*sandiness;
+        double cornering=0;
         if(ground){
             double drive=gas*speed<0?12.:gas<0?4.:7.7;
             double resistance=(water?1.45:.09+sandiness*.59)+.021*std::abs(speed);
             double pull=gas*drive-speed*resistance+gravity*dot(n,f);
-            double next=speed+pull*dt;
-            if(!gas||speed*gas<0)next-=std::clamp(next,-dt*1.4,dt*1.4);
-            double sideForce=std::clamp(-lateral*10.,-grip,grip)+gravity*dot(n,s);
-            vel=vel+f*(std::max(-6.,next)-speed)+s*(sideForce*dt);
-            double rate=steer*speed*.32/(1+.016*speed*speed);
-            turn+=(rate-turn)*(1-exp(-dt*7));
-            bank+=(-atan2(dot(n,s),n.y)+.014*turn*speed-bank)*(1-exp(-dt*8));
+            if(side){
+                // On its side the cart is a sledge.
+                V flat=vel-n*dot(vel,n);double l=flat.len();
+                if(l>1e-9)vel=vel-flat*(std::min(l,(water?3.:5.5)*dt)/l);
+                vel=vel+(V{0,-gravity,0}-n*dot(V{0,-gravity,0},n))*dt;
+                turn*=1-dt*4;
+            }else{
+                double next=speed+pull*dt;
+                if(!gas||speed*gas<0)next-=std::clamp(next,-dt*1.4,dt*1.4);
+                // The tyres in the air hold nothing.
+                double load=std::max(0.,1-std::abs(roll)*2.2);
+                double sideForce=std::clamp(-lateral*10.,-grip,grip)*load+gravity*dot(n,s);
+                vel=vel+f*(std::max(-6.,next)-speed)+s*(sideForce*dt);
+                double rate=steer*speed*.32/(1+.016*speed*speed)*load;
+                turn+=(rate-turn)*(1-exp(-dt*7));
+                cornering=std::clamp(turn*speed,-grip,grip)*load;
+            }
+            bank+=(-atan2(dot(n,s),n.y)+.014*turn*speed*(wheels?1:0)-bank)*(1-exp(-dt*8));
             pitch+=(-atan2(dot(n,f),n.y)+.009*pull-pitch)*(1-exp(-dt*9));
         }else{air+=dt;pitch-=.34*dt;}
+        rollOver(ground,cornering,n);
         bank=std::clamp(bank,-.52,.52);pitch=std::clamp(pitch,-.68,.68);
         yaw+=turn*dt;cam+=(yaw-cam)*(1-exp(-dt*5));
-        spin+=speed*dt/.275;
+        if(wheels)spin+=speed*dt/.275;
+        bool dry=pos.y>=0;
         vel.y-=gravity*dt;pos=pos+vel*dt;
         double floor=height(pos);
         if(pos.y<=floor){
             n=normal(pos);double landing=std::max(0.,-dot(vel,n));
             if(driving&&air>.08){longest=std::max(longest,air);if(landing>peak)peak=landing;if(landing>3)hit=clock;}
+            // Landing on one side's wheels starts it rolling.
+            if(air>.08&&std::abs(bank)>.25)rollRate+=bank*landing*.12;
             air=0;pos.y=floor;
             double limit=vel.len();
             vel.y=-(vel.x*n.x+vel.z*n.z)/n.y;
             if(vel.len()>limit&&limit>0)vel=unit(vel)*limit;
         }
+        if(dry&&pos.y<0&&floor<0)ripple({pos.x,0,pos.z},vel.len()*1.4);
         if(!ground&&pos.y-floor<.035&&vel.y<=0)air=0;
         if(driving)longest=std::max(air,longest);
         if(driving)travel+=std::hypot(vel.x,vel.z)*dt;
@@ -168,26 +516,80 @@ struct Golf {
             pos=pos+away*(radius-gap);
             double speed=-dot(vel,away);
             if(speed>0){
+                V before=vel;
                 vel=vel+away*(1.27*speed);
+                // A blow from the side, below the centre of mass, trips the cart toward whatever it hit.
+                if(std::abs(roll)<1)rollRate+=dot(vel-before,right())*.45;
                 if(driving){peak=std::max(peak,speed);hit=clock;}
             }
         };
         for(auto tree:trees)obstacle(tree,1.23);
         for(auto stamp:stamps)obstacle(stamp,3.46);
+        for(int i=0;i<3;i++){
+            if(smashed&(1u<<i)){obstacle(statues[i],.62);continue;}
+            V d=pos-statues[i];d.y=0;
+            if(d.len()<1.62&&-dot(vel,unit(d))>2.4&&pos.y<height(statues[i])+2.6){
+                // Fibreglass gives way: the shell bursts and the cart drives through the middle.
+                smashed|=1u<<i;cracked[i]=clock;if(driving)paidStatues|=1u<<i;
+                V c=ballCentre(i);burst(shells[i],8,c-V{0,ballRadius*.4,0},vel*.8,ballRadius*1.2,.4,i+20);
+                for(int j=0;j<8;j++){double a=j*M_PI/4;shells[i][j].p=c+V{cos(a)*ballRadius*.7,sin(j*1.7)*.6,sin(a)*ballRadius*.7};}
+                vel=vel*.7;hit=clock;peak=std::max(peak,vel.len()*.6);
+                if(c.y<.6&&height(statues[i])<0)ripple({c.x,0,c.z},9);
+            }else obstacle(statues[i],1.62);
+        }
         if(driving){
             auto targets=[&](const auto &list,unsigned &bits,double radius){
                 int i=0;for(V at:list){
                     unsigned bit=1u<<i++;
                     if(!(bits&bit)&&std::hypot(at.x-pos.x,at.z-pos.z)<radius&&pos.y<height(at)+2.3){
-                        if(&bits==&broken)struck[i-1]=clock;
+                        if(&bits==&broken){
+                            struck[i-1]=clock;
+                            V base=at;base.y=height(at);burst(chips[i-1],6,base,vel,1.1,1.3,i);
+                        }
                         bits|=bit;vel=vel*.84;hit=clock;
                     }
                 }
             };
             targets(signs,broken,1.54);targets(holes,flags,1.06);
+        }else{
+            // Pins and boards the empty cart runs into still fall, but nobody is paid for them.
+        }
+        for(auto &set:chips)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,1.09,clock);
+        for(auto &set:shells)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,ballRadius,clock);
+        crowdStep();
+        if(driving){
             seat();
-            if(ticks>=10800)phase=Done;
+            if(std::abs(roll)>1.)bail(true);
+            else if(ticks>=10800)phase=Done;
         }else tumble();
+    }
+};
+// Ninety seconds tick by tick would need hundreds of megabytes once the crowd and the pieces are in.
+// Keep the inputs and a full copy every four seconds, and play back by running the same steps again.
+struct GolfTape {
+    static constexpr size_t every=480;
+    struct Beat {float steer,gas;uint8_t bail;};
+    std::vector<Beat> beats;
+    std::vector<Golf> marks;
+    Golf shown;
+    size_t at=0;
+    bool pending=false;
+    bool empty()const{return beats.empty();}
+    size_t size()const{return beats.size();}
+    void clear(){beats.clear();marks.clear();pending=false;at=0;}
+    void bail(Golf &g){g.bail();if(g.phase==Golf::Bail)pending=true;}
+    void step(Golf &g,double steer,double gas){
+        bool mark=beats.size()%every==0;
+        if(mark)marks.push_back(g);
+        beats.push_back({float(steer),float(gas),uint8_t(mark?0:pending)});pending=false;
+        g.step(float(steer),float(gas));
+    }
+    void rewind(){if(marks.empty())return;shown=marks[0];at=0;}
+    bool advance(){
+        if(at>=beats.size())return false;
+        const Beat &b=beats[at++];
+        if(b.bail)shown.bail();
+        shown.step(b.steer,b.gas);return at<beats.size();
     }
 };
 }

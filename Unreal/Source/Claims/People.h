@@ -200,6 +200,23 @@ struct People {
         V fist=o[1]+right*.30+front*.24+up*(.36+.05*std::sin(time*19));
         o[6]=o[6]+(fist-o[6])*weight;o[5]=hinge(o[1],o[6],segment(1,3),segment(3,4),hint);
     }
+    // Knees bent, weight down, both palms out at whatever is coming: a groundskeeper trying to stop a cart.
+    // Weight 0 leaves the pose exactly as it was.
+    static void halt(Walker &w,double weight){
+        if(weight<=0)return;
+        auto &o=w.body;V right=w.side,front={right.z,0,-right.x},up={0,1,0};
+        V drop=up*(-.13*weight)+front*(-.04*weight);
+        for(int k:{0,1,2,3,4,5,6})o[k]=o[k]+drop;
+        o[1]=o[1]+front*(.06*weight);o[2]=o[2]+front*(.08*weight);
+        for(int k=0;k<2;k++){
+            double sign=k?1:-1;
+            V hip=o[0]+right*(sign*.1)-up*.09;
+            o[7+2*k]=hinge(hip,o[8+2*k],.395,.395,unit(front+right*(sign*.35)));
+            V palm=o[1]+right*(sign*.27)+front*.5+up*.12;
+            o[4+2*k]=o[4+2*k]+(palm-o[4+2*k])*weight;
+            o[3+2*k]=hinge(o[1],o[4+2*k],segment(1,3),segment(3,4),unit(right*sign-up*.8));
+        }
+    }
     struct Bone {int a,b;double r;};
     static constexpr Bone limbs[]={{0,1,.15},{1,2,.12},{7,8,.06},{9,10,.06},{0,7,.08},{0,9,.08},{3,4,.045},{5,6,.045},{1,3,.05},{1,5,.05}};
     struct Near {double s,t,gap;V n;};

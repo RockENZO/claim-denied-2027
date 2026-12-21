@@ -1,13 +1,17 @@
 #include "../Unreal/Source/Claims/Golf.h"
 static bool golf=false;
 static Golf roundGolf;
-static std::vector<Golf> golfTape;
+static GolfTape golfTape;
 namespace Links {
 static SCNScene *scene;
 static SCNNode *patches[4],*lake;
-static SCNNode *splinters[9][6];
+static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][10],*keepers[Golf::crowd],*caps[Golf::crowd];
+static SCNMaterial *keeperCloth[Golf::crowd];
+static WalkerShade keeperShade[Golf::crowd];
 static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*wheels[4],*boards[9],*pins[5],*shadow,*splash[16];
-static const Golf &current(){return replay?golfTape[cursor]:roundGolf;}
+// Offline captures can hold the lens on a spot instead of chasing the cart.
+static bool fixedLens=false;static V fixedEye,fixedAt;
+static const Golf &current(){return replay?golfTape.shown:roundGolf;}
 static V surfaceAt(V p){p.y=Golf::height(p);return p;}
 static void landscape(SCNNode *root){
     constexpr int cells=360;
@@ -148,6 +152,39 @@ static void make(){
         auto sign=node(n,[SCNPlane planeWithWidth:2.13 height:1.08],{0,1.45,.064},white);
         sign.geometry.firstMaterial.diffuse.contents=drawn(640,320,^{wash(0,0,640,320,0xffefcc);print(@"PLEASE",320,23,98,0x231e1d);print(@"DRIVE SAFELY",320,147,81,0xbe1c30);});
     }
+    // Giant fibreglass balls on red tees. The shell pieces are curved plates of the same white.
+    for(int k=0;k<3;k++){
+        V base=surfaceAt(Golf::statues[k]);
+        pipe3(root,base+V{0,-.4,0},base+V{0,Golf::teeHeight-.05,0},.3,0xc22b33);
+        node(root,[SCNCone coneWithTopRadius:.62 bottomRadius:.3 height:.26],base+V{0,Golf::teeHeight-.08,0},0xc22b33);
+        auto ball=balls[k]=node(root,[SCNSphere sphereWithRadius:Golf::ballRadius],Golf::ballCentre(k),0xf4f1ea);
+        auto m=ball.geometry.firstMaterial;m.lightingModelName=SCNLightingModelPhysicallyBased;m.roughness.contents=@.32;
+        m.normal.contents=drawn(256,128,^{wash(0,0,256,128,0x8080ff);for(int y=0;y<8;y++)for(int x=0;x<16;x++){double cx=x*16+8+(y%2)*8,cy=y*16+8;
+            [[NSColor colorWithRed:.42 green:.42 blue:1 alpha:.8] setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(cx-5,cy-5,10,10)] fill];}});
+        m.diffuse.contents=drawn(1024,512,^{wash(0,0,1024,512,0xf4f1ea);print(@"NOT COVERED",256,206,64,0xb41c32);print(@"NOT COVERED",768,206,64,0xb41c32);});
+        for(int j=0;j<8;j++){
+            auto piece=shellNodes[k][j]=node(root,[SCNSphere sphereWithRadius:.5],{},0xf4f1ea);
+            piece.scale=xyz({.95+.25*sin(j*2.1),.16,.75+.2*cos(j*1.3)});piece.hidden=YES;
+        }
+    }
+    for(int k=0;k<6;k++){
+        rings[k]=node(root,[SCNTorus torusWithRingRadius:1 pipeRadius:.035],{},0xe6f6f6);rings[k].hidden=YES;rings[k].castsShadow=NO;
+        for(int j=0;j<10;j++){spray[k][j]=oval(root,{},{.05,.09,.05},0xd8eeef);spray[k][j].hidden=YES;spray[k][j].castsShadow=NO;}
+    }
+    // Groundskeepers in blue with caps, members in polo shirts.
+    static const float shirts[Golf::crowd][3]={{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.93f,.80f,.30f},{.80f,.27f,.33f}};
+    static constexpr int pants[]={0,0,0,0,0,2,3};
+    static constexpr float grey[]={.6f,.59f,.57f},dark[]={.16f,.12f,.1f},fair[]={.62f,.46f,.25f};
+    for(int k=0;k<Golf::crowd;k++){
+        auto m=keeperCloth[k]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;
+        m.diffuse.contents=dyed(shirts[k],pants[k],k%2,k==5?grey:k==2?fair:dark);
+        keeperShade[k].build(root);keepers[k]=node(root,nil,{},0);caps[k]=nil;
+        if(!Golf::posts[k].staff)continue;
+        auto hat=caps[k]=node(keepers[k],nil,{},0);int tone=0x1d3470;
+        auto crown=node(hat,[SCNSphere sphereWithRadius:.114],{.004,.700,.030},tone);crown.scale=xyz({1,1.05,1.18});((SCNSphere*)crown.geometry).geodesic=NO;
+        crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);"};
+        node(hat,[SCNCylinder cylinderWithRadius:.10 height:.011],{.004,.706,.136},tone).scale=xyz({.94,1,1.1});
+    }
     i=0;
     for(auto at:Golf::holes){
         auto n=pins[i++]=node(root,nil,surfaceAt(at),0);
@@ -163,7 +200,7 @@ static void sync(){
     auto &g=current();
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     V p=g.pos;
-    car.position=xyz(p);car.eulerAngles=xyz({g.pitch,-g.yaw,g.bank});
+    car.position=xyz(g.world({}));car.eulerAngles=xyz({g.pitch,-g.yaw,g.bank+g.roll});
     lake.geometry.firstMaterial.diffuse.contentsTransform=SCNMatrix4Translate(SCNMatrix4MakeScale(16,3,1),.003*g.clock,0,0);
     for(int i=0;i<4;i++){
         double x=i%2?.66:-.66,z=i<2?-.84:.81;
@@ -180,15 +217,25 @@ static void sync(){
     shadow.opacity=.31/(1+2*std::max(0.,p.y-Golf::height(p)));
     for(int i=0;i<9;i++){
         bool broken=g.broken&(1<<i);boards[i].hidden=broken;
-        double age=g.clock-g.struck[i];
         for(int j=0;j<6;j++){
             auto chip=splinters[i][j];chip.hidden=!broken;
             if(!broken)continue;
-            double t=std::min(1.3,age);
-            V pos=surfaceAt(Golf::signs[i])+V{(j-2.5)*(.35+.84*t),1.49+(2.4+.52*j)*t-4.905*t*t,-(2+3*std::abs(sin(j)))*t};
-            double floor=Golf::height(pos)+.06;
-            chip.eulerAngles=xyz({pos.y<floor?M_PI_2:t*(j+3),t*j,0});
-            pos.y=std::max(floor,pos.y);chip.position=xyz(pos);
+            auto &c=g.chips[i][j];chip.position=xyz(c.p);chip.eulerAngles=xyz(c.e);
+        }
+    }
+    for(int k=0;k<3;k++){
+        bool gone=g.smashed&(1u<<k);balls[k].hidden=gone;
+        for(int j=0;j<8;j++){auto n=shellNodes[k][j];n.hidden=!gone;if(gone){auto &c=g.shells[k][j];n.position=xyz(c.p);n.eulerAngles=xyz(c.e);}}
+    }
+    // Each splash: a ring that spreads and fades, and a crown of drops thrown up and falling back.
+    for(int k=0;k<6;k++){
+        auto &s=g.splashes[k];double age=g.clock-s.time;bool on=s.time>0&&age>=0&&age<1.6;
+        rings[k].hidden=!on;
+        if(on){double r=.25+age*(.9+.05*s.size);rings[k].position=xyz({s.at.x,.015,s.at.z});rings[k].scale=xyz({r,1,r});rings[k].opacity=.65*(1-age/1.6);}
+        for(int j=0;j<10;j++){
+            auto n=spray[k][j];double a=j*.628+k,out=(.2+.07*s.size)*(.7+.3*sin(j*3.1)),lift=1.2+.32*s.size*(.6+.4*cos(j*2.3));
+            V q={s.at.x+cos(a)*out*age*2.2,lift*age-4.9*age*age,s.at.z+sin(a)*out*age*2.2};
+            n.hidden=!on||q.y<-.02;if(!n.hidden){n.position=xyz(q);double z=.8+.05*s.size;n.scale=xyz({z,z,z});}
         }
     }
     for(int i=0;i<5;i++){
@@ -199,6 +246,24 @@ static void sync(){
         auto n=splash[i];double t=fmod(i*.183+g.clock*2.7,1.);
         n.hidden=p.y>=0||g.vel.len()<1;
         n.position=xyz(p+g.right()*((i%2?1:-1)*(.77+t*.54))-g.vel*(t*.22)+V{0,.38+2.3*t*(1-t),0});
+    }
+    static Game cameo;
+    for(int k=0;k<Golf::crowd;k++){
+        auto &w=g.people[k];auto n=keepers[k];bool down=w.state==Golf::Person::Down,rising=w.state==Golf::Person::Rise;
+        double away=(w.body[0]-p).len();
+        keeperShade[k].sync(w,away,[](V q){return std::max(0.,Golf::height(q));});
+        n.position=xyz(w.p);
+        // Skinning is the cost: every frame up close, every third further off, never once they lie still or are lost in the fog.
+        static double posed[Golf::crowd]={-9,-9,-9,-9,-9,-9,-9};static unsigned beat=0;if(!k)beat++;
+        bool jumped=std::abs(g.clock-posed[k])>.2;
+        if(!jumped&&(away>70||(down&&w.still>.7)||(away>14&&(beat+k)%3)))continue;
+        posed[k]=g.clock;
+        cameo.phase=Game::Fall;cameo.released=false;cameo.stature=1;cameo.side=w.side;cameo.time=g.clock+k*.7;cameo.fall=cameo.impact=0;
+        for(int j=0;j<11;j++)cameo.body[j]=w.body[j]-w.p;
+        extra={-1,k%3,keeperCloth[k]};
+        double risen=w.up.time/w.up.slow;for(int j=0;j<2;j++)extra.flat[j]=down?0:rising?float(easeIn((risen-(!j?2.4:w.up.prone?1.8:.3))/.45)):1;
+        animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
+        if(auto hat=caps[k]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
     auto actor=g.man;actor.time=g.clock;animateRunner(actor,driver,fabric,nullptr,std::min(1.,g.age*3+std::max(0.,1-(g.clock-g.hit)*2)));
     double follow=Game::ease(g.age/.48);
@@ -212,10 +277,18 @@ static void sync(){
     };
     for(auto at:Golf::trees)avoid(at,1.08);
     for(auto at:Golf::stamps)avoid(at,2.94);
+    for(int k=0;k<3;k++)if(!(g.smashed&(1u<<k)))avoid(Golf::statues[k],1.3);
     V eye=target-front*distance+V{0,2.68-.72*follow,0};
     eye.y=std::max(eye.y,Golf::height(eye)+1.56);
     lens.position=xyz(eye);lens.camera.fieldOfView=53;
+    // A giant ball between the lens and the action turns to a ghost instead of filling the frame.
+    for(int k=0;k<3;k++){
+        V c=Golf::ballCentre(k),line=target-eye;double t=std::clamp(dot(c-eye,line)/std::max(1e-6,dot(line,line)),0.,1.);
+        balls[k].opacity=(eye+line*t-c).len()<Golf::ballRadius+.35?.22:1;
+    }
     [lens lookAt:xyz(target+front*(1-follow)*4.42) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;
+        for(int k=0;k<3;k++)balls[k].opacity=1;}
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});
     sun.position=xyz(target+V{-12,12,-7});[sun lookAt:xyz(target)];
     [SCNTransaction commit];
@@ -225,14 +298,16 @@ static void hud(){
     if(g.phase==Golf::Done){
         settlement(g.man.worst,g.man.impact,g.age?@"early checkout":@"club closed",
             g.age?@"The cart kept your deposit.":@"Your membership lasted ninety seconds.",
-            @[@[@"safety signs",cash(350*g.props())],@[@"flags",cash(550*g.pins())],@[@"air & water",cash(g.stunts())]],cash(g.score()));
+            g.members()?@[@[@"signs & statues",cash(350*g.props()+600*g.statuesBroken())],@[@"flags",cash(550*g.pins())],@[@"groundskeepers",cash(300*g.staff())],@[@"air & water",cash(g.stunts())],@[@"members' complaints",cash(-120*g.members())]]:
+                @[@[@"signs & statues",cash(350*g.props()+600*g.statuesBroken())],@[@"flags",cash(550*g.pins())],@[@"groundskeepers",cash(300*g.staff())],@[@"air & water",cash(g.stunts())]],cash(g.score()));
         resultPortrait(g.age?.82:.3);return;
     }
     clockBug(90-g.time,@"parole in one");
-    objective(tileX(0,4),Chain,[NSString stringWithFormat:@"%d/9 signs",g.props()],g.props()==9);
-    objective(tileX(1,4),Finish,[NSString stringWithFormat:@"%d/5 pins",g.pins()],g.pins()==5);
-    objective(tileX(2,4),Jump,@"air",g.longest>.24);
-    objective(tileX(3,4),Ring,@"creek",g.wet>.12);
+    objective(tileX(0,5),Chain,[NSString stringWithFormat:@"%d/9 signs",g.props()],g.props()==9);
+    objective(tileX(1,5),Finish,[NSString stringWithFormat:@"%d/5 pins",g.pins()],g.pins()==5);
+    objective(tileX(2,5),Staff,[NSString stringWithFormat:@"%d/5 staff",g.staff()],g.staff()==5);
+    objective(tileX(3,5),Jump,@"air",g.longest>.24);
+    objective(tileX(4,5),Ring,@"creek",g.wet>.12);
     earnings(g.score());
     if(g.phase==Golf::Ready)banner(@"break the signs. take the flags.");
     if(g.phase==Golf::Count)type([NSString stringWithFormat:@"%d",std::max(1,3-int(g.clock))],640,224,154,paper,.5,@"Impact");

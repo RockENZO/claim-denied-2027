@@ -194,9 +194,10 @@ static void toggleReplay(){
     replay=!replay;cursor=0;replayStart=0;
     Receipt::reset();billAge=motion.enabled?0:1;
     if(street&&replay){streetTape.rewind(16);replayStart=streetTape.at;}
+    if(golf&&replay)golfTape.rewind();
 }
 static void drawPlayback(){
-    size_t frame=street?streetTape.at:cursor;
+    size_t frame=street?streetTape.at:golf?golfTape.at:cursor;
     size_t end=street?streetTape.beats.size():golf?golfTape.size():bumper?carTape.size():outdoors?hillTape.size():tape.size();
     double fraction=double(frame-replayStart)/std::max<size_t>(1,end-replayStart-1);
     double reveal=motion.enabled?MenuMotion::ease((frame-replayStart+1)*2*dt/.18):1;
@@ -380,7 +381,7 @@ static bool resultVisible(){
         else if(!replay){
             if(k==49&&roundGolf.phase==Golf::Done){[self selectEvent:26];return;}
             if(k==49&&roundGolf.phase==Golf::Ready)roundGolf.phase=Golf::Count;
-            if(k==14)roundGolf.bail();
+            if(k==14)golfTape.bail(roundGolf);
         }
         return;
     }
@@ -522,11 +523,10 @@ static bool resultVisible(){
             if(replay){
                 if(acc<2*dt)break;
                 acc-=2*dt;
-                if(++cursor>=golfTape.size()){replay=false;break;}
+                if(!golfTape.advance()){replay=false;break;}
             }else{
                 acc-=dt;
-                roundGolf.step(horizontal(),pad.brake?-1.:pad.a?1.:vertical());
-                golfTape.push_back(roundGolf);
+                golfTape.step(roundGolf,horizontal(),pad.brake?-1.:pad.a?1.:vertical());
                 if(roundGolf.phase==Golf::Done){
                     payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0);break;
                 }
@@ -684,6 +684,24 @@ int main(int argc,char**argv){@autoreleasepool{
         };
         (void)view.snapshot;shot(0);tap(g.buttonA);[view simulate:1.25];shot(1);
         [view simulate:1.76];assert(roundGolf.phase==Golf::Drive);
+        // Close-ups for the change log: a fixed lens on one event, frames every three ticks.
+        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue"))){
+            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue");
+            auto place=[&](V p,V v){roundGolf.pos=p;roundGolf.pos.y=Golf::height(p);roundGolf.vel=v;roundGolf.yaw=roundGolf.cam=0;roundGolf.seat();};
+            V look;
+            if(roll){V t=Golf::trees[2];place({t.x-1.7,0,t.z},{6,0,0});look=t+V{-1.2,1,0};Links::fixedEye=look+V{-1.5,2.2,8.5};}
+            else if(statue){V t=Golf::statues[0];place({t.x,0,t.z+12},{0,0,-9});look=t+V{0,1.6,0};Links::fixedEye=t+V{8.5,3.2,3.5};}
+            else{V t={Golf::posts[0].x,0,Golf::posts[0].z};place({0,0,t.z+15},{0,0,-8});look=t+V{0,1,-1.5};Links::fixedEye=t+V{5.2,1.4,-1.8};}
+            look.y+=Golf::height(look)-look.y+1;Links::fixedEye.y+=Golf::height(Links::fixedEye);Links::fixedAt=look;Links::fixedLens=true;
+            if(!roll)[g.buttonA setValue:1];else [g.buttonA setValue:0];[view poll:g];
+            for(int i=0;i<72;i++)@autoreleasepool{
+                [view simulate:3*dt];
+                [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}] writeToFile:[NSString stringWithFormat:@".build/golf-%s-%03d.jpg",mode,i] atomically:YES];
+            }
+            printf("Golf %s: staff %d statues %d roll %.2f phase %d\n",mode,roundGolf.staff(),roundGolf.statuesBroken(),roundGolf.roll,int(roundGolf.phase));return 0;
+        }
         [g.buttonA setValue:1];[view poll:g];
         bool video=argc>2&&!strcmp(argv[2],"video");
         int takes=life.takes;
