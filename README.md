@@ -35,6 +35,8 @@
 
 ![四车对抗](RoofRiot.jpg)
 
+车身有敞开的座舱、包边和高尾罩，尾罩上写着各自的车名，冲刺时尾杆冒电弧。座椅会按演员的腿长、衣服和背包调整。[座舱、滑板与推车的接触对照](Seats.jpg)，每两列左旧右新。
+
 按 **6** 或选中第五张卡片进入。空格或 Xbox A 发车。键盘用 W 加速、S 倒车、A / D 转向、F 冲刺、E 弃车。Xbox 用 A 加速、LT 倒车、左摇杆转向、X 冲刺、RB 弃车。冲刺冷却 2.8 秒。结算后按 P / Y 回放，空格 / A 重试。弃车会结束这一局，医药费按人落在哪里计算。
 
 新参考 Memory Card 片段展示四车混战、俯拍坠落、倒计时和最后幸存提示。试玩版自行设定每辆出局的对手 $350，玩家撞坏每台通风机 $70，获胜另加 $1,800。其他车辆被淘汰也会计入出局数。时间耗尽而对手尚在即未获胜。
@@ -178,6 +180,10 @@ mkdir -p .build/derby
 "$app" --arena video
 ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -crf 17 -pix_fmt yuv420p -movflags +faststart Roof-Riot.mp4
 "$app" --covers
+# Seats.jpg: how deep ten bodies sink into the cart, bumper car and lid, frame by frame. Exit 1 past the limits.
+"$app" --contact               # about 100 s; add cart, car or lid for one of them
+mkdir -p .build/contact
+"$app" --contact shots car     # fixed-lens stills, .build/contact/
 "$app" --portrait
 "$app" --events
 # Settlement, pad/keyboard replay switches, impact film and reduced motion. No career writes.

@@ -1,5 +1,6 @@
 // Import the bundled Grab3D runner's interleaved mesh, joints and run take.
 #include "Landmarks.h"
+#include <functional>
 using F3=simd_float3;
 using Mat=simd_float4x4;
 static SCNNode *rig[24];
@@ -421,6 +422,38 @@ static void loadRunner(){
     loadPerformer(3,@"Vic",FaceMap{1.642f,-.032f});
 }
 static bool releaseBlend=true;
+// A figure held in a pose (pushing, riding, sitting) rather than tumbling. Its limbs keep the scan's own
+// bone lengths, and soles rest on whatever `under` describes: depth of a point below the footing.
+struct Held {bool on=false;F3 up={0,1,0};std::function<double(F3)> under;};
+static Held held;
+// Lowest points of each scan's shoe and trouser hem in bind space, with their share of shin, foot and toe bone.
+struct Tip {F3 p;float shin,foot,toe;};
+static const std::vector<Tip>& shoeOf(int style,int side){
+    static std::vector<Tip> shoes[5][2];auto &shoe=shoes[style+1][side];
+    if(!shoe.empty())return shoe;
+    int a=side?7:3;NSData *mesh=style<0?sourceData:ownBody[style].data;
+    std::vector<Tip> all[3];auto v=(const float*)mesh.bytes;
+    for(size_t i=0;i<mesh.length/52;i++,v+=13){
+        auto ids=(const unsigned char*)(v+8);float w[3]={};
+        for(int j=0;j<4;j++)for(int k=0;k<3;k++)if(ids[j]==a-1+k)w[k]+=v[9+j];
+        float sum=w[0]+w[1]+w[2];if(sum<.6f||v[1]>.12f)continue;
+        all[std::max_element(w,w+3)-w].push_back({F3{v[0],v[1],v[2]},w[0]/sum,w[1]/sum,w[2]/sum});
+    }
+    for(auto &part:all)for(int i=0;i<12&&!part.empty();i++)for(float down:{.25f,1.f,3.f}){
+        float t=float(i*M_PI/6);F3 d={std::cos(t),-down,std::sin(t)};
+        shoe.push_back(*std::max_element(part.begin(),part.end(),[&](const Tip &p,const Tip &q){return simd_dot(p.p,d)<simd_dot(q.p,d);}));
+    }
+    if(shoe.empty())shoe.push_back({restPos[a],0,1,0});
+    return shoe;
+}
+// Middle joint of a two-bone limb, bending toward `pole`. Pulls the far end in if it is out of reach.
+static F3 hinge(F3 root,F3 &end,float upper,float lower,F3 pole){
+    F3 d=end-root;float reach=std::max(1e-4f,simd_length(d)),limit=(upper+lower)*.9995f;F3 axis=d/reach;
+    if(reach>limit){reach=limit;end=root+axis*reach;}
+    float along=(upper*upper-lower*lower+reach*reach)/(2*reach);
+    F3 out=pole-axis*simd_dot(pole,axis);float n=simd_length(out);
+    return root+axis*along+(n>1e-5f?out/n:F3{0,0,0})*std::sqrt(std::max(0.f,upper*upper-along*along));
+}
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};
@@ -472,6 +505,11 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         }
     }
     if(!loose)for(int i=16;i<=19;i++)set(i,hip+simd_act(lean,rest[16]-rest[0])+simd_act(turn,rest[i]-rest[16]),turn);
+    bool stranger=extra.dress!=nil;
+    int style=stranger?(extra.body>=0?extra.body:extra.head):cast>=0?cast:material==fabric?look:1;
+    bool performer=stranger?extra.body>=0:material==fabric||cast>=0;
+    // How firmly the pose holds: fully while posed, fading out as a released body takes over.
+    const float hold=held.on||!loose?1:letting?1-go:0;
     for(int s=0;s<2;s++){
         int a=1+4*s,b=13+8*s;
         float sign=s?1:-1;
@@ -499,8 +537,45 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             toe=simd_mix(toe,ankle+size*(F3{0,-.115f,0}+.1f*front),extra.flat[s]);
         }
         if(extra.turf)toe.y=std::max(toe.y,.035f);
-        link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);
-        auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
+        F3 ball=toe;
+        if(hold>0){
+            float upper=simd_distance(rest[a],rest[a+1]),lower=simd_distance(rest[a+1],rest[a+2]);
+            auto &shoe=shoeOf(performer&&independent(style)?style:-1,s);
+            F3 dir=simd_normalize(toe-ankle)*simd_distance(rest[a+2],rest[a+3]);
+            auto level=simd_mul(simd_quaternion(simd_normalize(simd_act(trunk,rest[a+3]-rest[a+2])),simd_normalize(dir)),trunk);
+            F3 up=held.on?held.up:F3{0,1,0},across=simd_cross(dir,up);across=simd_length(across)>1e-5f?simd_normalize(across):F3{1,0,0};
+            auto depth=[&](F3 p){return held.on?held.under?float(held.under(p)):-1.f:float(g.below({p.x,p.y,p.z}));};
+            // Roll up onto the ball of the foot by `lift`, then stand the shoe on its footing.
+            auto stand=[&](float lift,F3 &heel,F3 &front){
+                auto roll=simd_quaternion(-lift,across);
+                front=ankle+dir;heel=front-simd_act(roll,dir);
+                auto tilted=simd_mul(roll,level);float sunk=0;
+                auto shin=simd_mul(simd_quaternion(simd_normalize(simd_act(trunk,rest[a+2]-rest[a+1])),simd_normalize(heel-knee)),trunk);
+                for(auto &t:shoe)sunk=std::max(sunk,depth(heel*(t.shin+t.foot)+front*t.toe+simd_act(shin,t.p*size-rest[a+2])*t.shin
+                    +simd_act(tilted,t.p*size-rest[a+2])*t.foot+simd_act(level,t.p*size-rest[a+3])*t.toe));
+                heel+=up*sunk;front+=up*sunk;
+            };
+            F3 heel,front;stand(0,heel,front);
+            float limit=(upper+lower)*.997f;
+            if(simd_distance(thigh,heel)>limit){
+                // The leg is out of length: the heel comes up instead of the bones stretching.
+                float low=0,high=.95f;
+                for(int k=0;k<9;k++){float mid=(low+high)/2;stand(mid,heel,front);(simd_distance(thigh,heel)>limit?low:high)=mid;}
+                stand(high,heel,front);
+            }
+            F3 before=heel,pole=knee-(thigh+ankle)*.5f,mid=hinge(thigh,heel,upper,lower,pole);front+=heel-before;
+            // Stepping up behind the cart: the knee swings out past the wire instead of through it.
+            if(!held.on)for(int k=0;k<8&&g.wire({mid.x,mid.y,mid.z})<.095*size;k++){
+                pole=simd_normalize(pole)+F3{sign*.22f,0,0};mid=hinge(thigh,heel,upper,lower,pole);
+            }
+            knee=simd_mix(knee,mid,hold);ball=simd_mix(toe,front,hold);ankle=simd_mix(ankle,heel,hold);
+            auto shoeTurn=simd_slerp(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(toe-ankle)),simd_quaternion(0.f,up),hold);
+            link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);link(a+2,a+3,ankle,ball);
+            set(a+3,ball,simd_mul(shoeTurn,level));
+        }else{
+            link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);
+            auto foot=link(a+2,a+3,ankle,toe);set(a+3,toe,foot);
+        }
         F3 shoulder=hip+simd_act(lean,rest[b]-rest[0]);
         F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.245f,1.06f,.65f};
         F3 elbow=point(g.body[3+s*2]),free=elbow;
@@ -516,8 +591,14 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             elbow=shoulder+axis*along+simd_normalize(pole-axis*simd_dot(pole,axis))*bend;
             if(loose)elbow=simd_mix(elbow,free,go);
         }
+        if(held.on)elbow=hinge(shoulder,wrist,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);
+        if(!loose){
+            // Palms lie over the push bar; the fingers do not hang down through the basket.
+            F3 d=simd_normalize(wrist-elbow);constexpr float dip=-.30f;
+            if(d.y<dip){F3 flat=simd_normalize(F3{d.x,0,d.z})*std::sqrt(1-dip*dip);flat.y=dip;lower=simd_mul(simd_quaternion(d,flat),lower);}
+        }
         if(extra.turf){
             // A palm pressed on the ground bends back at the wrist.
             F3 d=simd_normalize(wrist-elbow);float floor=std::clamp((.035f-wrist.y)/.19f,-1.f,0.f);
@@ -528,11 +609,8 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         }
         set(b+2,wrist,lower);
     }
-    bool stranger=extra.dress!=nil;
-    int style=stranger?(extra.body>=0?extra.body:extra.head):cast>=0?cast:material==fabric?look:1;
     float strain=stress>=0?stress:std::min(1.,g.fall*3+g.impact*.08);
     float blink=std::max(0.,1.-std::abs(std::fmod(g.time+style*.49,3.2)-1.8)/.085);
-    bool performer=stranger?extra.body>=0:material==fabric||cast>=0;
     deform(target,material,strain,blink,style,performer,size);
     if(performer&&!stranger)costume(target,independent(style)?0:style);
 }

@@ -1,4 +1,5 @@
 #include "../Unreal/Source/Claims/Bumper.h"
+#include "Dodgem.h"
 static bool bumper=false;
 static Bumper matchCars;
 static std::vector<Bumper> carTape;
@@ -6,26 +7,46 @@ static SCNScene *arena;
 static SCNNode *boom,*dodgems[4],*drivers[4],*vents[24],*arenaSky,*ejected,*arenaKey;
 static const Bumper& derby(){return replay?carTape[cursor]:matchCars;}
 static void seatDriver(int i){
-    Game seated;seated.phase=Game::Fall;
-    auto &p=seated.body;
-    p[0]={0,.61,.21};p[1]={0,.99,.12};p[2]={0,1.25,.07};
-    for(int s=0;s<2;s++){
-        double x=s?1:-1;
-        p[3+s*2]={x*.26,.88,-.09};p[4+s*2]={x*.18,.91,-.34};
-        p[7+s*2]={x*.17,.63,-.22};p[8+s*2]={x*.16,.28,-.46};
-    }
     // Inertia: the upper body keeps going when the car is knocked from under it.
     auto &c=derby().cars[i];V f=c.nose(),side={-f.z,0,f.x};
     V toss={dot(c.sway,side),0,-dot(c.sway,f)};
-    p[1]=p[1]+toss*.35;p[2]=p[2]+toss*.95;
-    if(!i){
-        // Torso and bent joints scale from the seat; hands stay on the wheel and feet on the pedals.
-        seated.stature=derby().rider.stature;
-        for(int k:{1,2,3,5,7,9})p[k]=p[0]+(p[k]-p[0])*seated.stature;
-    }
-    seated.time=derby().time;
+    int who=(look+i)%4;double size=i?1:derby().rider.stature;float girth=i?0:bulk;
     float hit=i?0:std::clamp(1.-(derby().time-derby().last)*2.8,0.,1.);
-    animateRunner(seated,drivers[i],i?rivalFabric:fabric,nullptr,hit,(look+i)%4);
+    auto &seat=Dodgem::seats[i];
+    auto sit=[&](V toss){
+        Game seated=Dodgem::pose(size,seat.hip,seat.lift,toss);seated.time=derby().time;
+        V shoe{0,-.085,-.126};   // heel down, sole on the pedal
+        held.on=true;held.under=[](F3 p){return Dodgem::under({p.x,p.y,p.z});};
+        animateRunner(seated,drivers[i],i?rivalFabric:fabric,&shoe,hit,who);held={};
+    };
+    if(seat.who!=who||seat.girth!=girth||seat.size!=size){
+        seat.who=who;seat.girth=girth;seat.size=size;
+        // Slide the seat for the legs, then pack it out to this body's own back and thighs.
+        double leg=.70*size,drop=(.39+.09*size-.094*size)-(Dodgem::floorY+.149*size);
+        seat.hip=-.42+std::sqrt(leg*leg-drop*drop);
+        seat.lift=0;
+        for(int pass=0;pass<4;pass++){
+            sit({});double back=-1,low=9;
+            auto src=[drivers[i].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+            auto at=(const char*)src.data.bytes+src.dataOffset;
+            for(NSInteger k=0;k<src.vectorCount;k++){
+                auto p=(const float*)(at+k*src.dataStride);
+                if(std::abs(p[0])<.27&&p[1]>.44&&p[1]<1.04)back=std::max(back,p[2]-(p[1]-.76)*std::tan(Dodgem::recline));
+                if(std::abs(p[0])<.27&&p[2]>seat.hip-.22)low=std::min(low,double(p[1]));
+            }
+            seat.back=back-.008;seat.top=low+.02;   // upholstery gives this much
+            // Long coats hang lower than hips: keep a pad's thickness between them and the floor pan.
+            double thin=Dodgem::floorY+.06-low;if(thin>.001)seat.lift+=thin;
+            if(seat.back<=Dodgem::backMax&&thin<=.001)break;
+            if(seat.back>Dodgem::backMax)seat.hip-=seat.back-Dodgem::backMax+.004;   // a rucksack needs the room, so its owner perches forward
+        }
+        auto rest=(SCNBox*)seat.rest.geometry,pad=(SCNBox*)seat.cushion.geometry;
+        rest.length=std::max(.06,.715-seat.back);
+        seat.rest.position=xyz({0,.76-rest.length/2*std::sin(Dodgem::recline),seat.back+rest.length/2*std::cos(Dodgem::recline)});
+        pad.height=seat.top-Dodgem::floorY;pad.length=seat.back+.02-(seat.hip-.24);
+        seat.cushion.position=xyz({0,(seat.top+Dodgem::floorY)/2,seat.hip-.24+pad.length/2});
+    }
+    sit(toss);
 }
 static void makeArena(){
     arena=[SCNScene scene];auto stage=arena.rootNode;
@@ -80,19 +101,8 @@ static void makeArena(){
     int paint[]={0xf56a19,0x3984df,0xe24995,0x91ce31};
     for(int i=0;i<4;i++){
         auto car=dodgems[i]=node(stage,nil,{},0);
-        auto rubber=node(car,[SCNTorus torusWithRingRadius:.914 pipeRadius:.202],{0,.247,0},0x171719);
-        rubber.scale=xyz({.94,1,1.07});
-        auto shell=oval(car,{0,.48,0},{.93,.36,1.05},paint[i]);
-        shell.geometry.firstMaterial.lightingModelName=SCNLightingModelPhysicallyBased;
-        shell.geometry.firstMaterial.metalness.contents=@.33;shell.geometry.firstMaterial.roughness.contents=@.25;
-        oval(car,{0,.73,.13},{.53,.145,.60},0x23242b);
-        box(car,{0,.88,.54},{.79,.64,.22},0x292832,.095);
-        box(car,{0,.54,.98},{.48,.15,.05},0xa32514,.02);
-        for(double x:{-.48,.48})oval(car,{x,.58,-.84},{.145,.077,.067},0xffe7aa);
-        pipe3(car,{0,.66,-.36},{0,.92,-.34},.04,dark);
-        node(car,[SCNTorus torusWithRingRadius:.195 pipeRadius:.025],{0,.92,-.34},dark).eulerAngles=xyz({1.21,0,0});
-        pipe3(car,{.54,.6,.62},{.54,2.92,.62},.018,0x45464a);
-        box(car,{.70,2.76,.62},{.32,.24,.024},paint[i]);
+        static NSString *names[]={@"MY\nFAULT",@"NOT\nMINE",@"SUE\nME",@"UN\nINSURED"};
+        Dodgem::build(car,i,paint[i],names[i]);
         drivers[i]=node(car,nil,{},0);seatDriver(i);
     }
 }
@@ -114,6 +124,7 @@ static void syncArena(){
         if(i&&(moving||tossed[i]))seatDriver(i);
         tossed[i]=moving;
         dodgems[i].hidden=c.drop>3;
+        Dodgem::spark(i,std::clamp((c.cooldown-(i?3.45:2.25))/.35,0.,1.),b.time);
     }
     for(int k=0;k<24;k++){
         auto &n=b.vent[k];

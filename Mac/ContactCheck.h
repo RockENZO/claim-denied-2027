@@ -1,0 +1,181 @@
+// --contact: how far each performer's drawn skin goes into the cart, the dodgem and the lid,
+// tick by tick, plus close-ups from fixed cameras. Offline only; nothing here runs in play.
+#include <functional>
+namespace Contact {
+enum Part {Head,Torso,Pack,Arms,Legs,Feet,PartCount};
+static const char *partNames[]={"head","torso","pack","arms","legs","feet"};
+struct Reading {double deep[PartCount]={};int bad=0,frames=0;double stretch=0;const char *where[PartCount]={};
+    void add(Part p,double d,const char *what){if(d>deep[p]){deep[p]=d;where[p]=what;}}
+    double worst()const{return *std::max_element(deep,deep+PartCount);}
+};
+// Dominant bone decides the part; Kit's rucksack is whatever the spine carries well behind the back.
+static std::vector<uint8_t> parts(int style){
+    NSData *mesh=independent(style)?ownBody[style].data:sourceData;
+    std::vector<uint8_t> out(mesh.length/52);auto v=(const float*)mesh.bytes;
+    for(auto &p:out){
+        auto ids=(const unsigned char*)(v+8);int best=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+best])best=j;
+        int b=ids[best];
+        p=b>=16&&b<=19?Head:b==3||b==4||b==7||b==8?Feet:b>=1&&b<=8?Legs:(b>=13&&b<=15)||(b>=21&&b<=23)?Arms:Torso;
+        if(style==1&&(p==Torso||p==Head)&&v[2]<-.125f&&v[1]>1.f&&v[1]<1.75f&&!(v[1]>1.6f&&v[2]>-.16f))p=Pack;
+        v+=13;
+    }
+    return out;
+}
+static double bodySize=1;
+static void carSolid(Part part,V p,Reading &r){
+    r.add(part,Dodgem::buried(p),"shell");
+    auto &s=Dodgem::seats[0];
+    // Upholstery is meant to give 2 cm under the seat; only what goes past that counts.
+    if(std::abs(p.x)<.30&&p.y<s.top&&p.y>Dodgem::floorY&&p.z>s.hip-.24&&p.z<s.back)r.add(part,std::min(s.top-.02-p.y,p.z-(s.hip-.24)),"cushion");
+    double face=s.back+(p.y-.76)*std::tan(Dodgem::recline);
+    if(std::abs(p.x)<.28&&p.y>.50&&p.y<1.02&&p.z>face)r.add(part,std::min(p.z-face,1.02-p.y),"seat back");
+}
+using Solid=std::function<void(Part,V,Reading&)>;
+static void scan(SCNNode *body,SCNNode *space,const std::vector<uint8_t> &part,const Solid &solid,Reading &total){
+    auto src=[body.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    auto bytes=(const char*)src.data.bytes+src.dataOffset;
+    simd_float4x4 m=space?simd_mul(simd_inverse(space.simdWorldTransform),body.simdWorldTransform):body.simdWorldTransform;
+    Reading now;
+    for(NSInteger i=0;i<src.vectorCount;i++){
+        auto f=(const float*)(bytes+i*src.dataStride);
+        simd_float4 p=simd_mul(m,simd_make_float4(f[0],f[1],f[2],1));
+        solid(Part(part[i]),{p.x,p.y,p.z},now);
+    }
+    for(int k=0;k<PartCount;k++)total.add(Part(k),now.deep[k],now.where[k]);
+    total.frames++;total.bad+=now.worst()>.01;
+    // Bone targets further apart than the bones: the skin tears or thins at the joint.
+    for(int a:{1,2,5,6,13,14,21,22}){
+        auto at=[&](int j){return rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*bodySize);};
+        total.stretch=std::max(total.stretch,double(simd_distance(at(a),at(a+1))/(simd_distance(restPos[a],restPos[a+1])*bodySize)));
+    }
+}
+// Wire basket, lower rack, push bar and roof, in cart space. Figures read off Cart.mesh.
+static void cartSolid(Part part,V p,Reading &r){
+    double gate=.415+(p.y-.494)*.2;
+    double side=.265+(p.y-.494)*.08-std::abs(p.x);
+    if(p.y>.49&&p.y<.93&&p.z<gate&&p.z>-.5&&side>0)r.add(part,std::min({gate-p.z,.93-p.y,p.y-.49,side}),"basket");
+    if(p.y<.231&&p.y>.19&&p.z<.41&&p.z>-.35&&std::abs(p.x)<.24)r.add(part,std::min(.231-p.y,.41-p.z),"rack");
+    if(part!=Arms&&std::abs(p.y-1.012)<.03&&std::abs(p.x)<.3&&p.z<.585&&p.z>.2)r.add(part,.585-p.z,"bar");
+    if(p.y<0)r.add(part,-p.y,"roof");
+}
+static void lidSolid(Part part,V p,Reading &r){
+    double q=std::hypot(p.x,p.z);if(q>.47)return;
+    double top=Tow::lidTop(q);
+    if(p.y<top&&p.y>-.1)r.add(part,top-p.y,"lid");
+}
+struct Cast {int id;const char *why;};
+static std::vector<Cast> crowd(){
+    life.salt=0xC1A1D;
+    std::vector<Cast> all{{0,"Max"},{1,"Kit"},{2,"Sam"},{3,"Vic"}};
+    int wide[4]={4,4,4,4},low=4,high=4;double most[4]={-9,-9,-9,-9};
+    for(int c=4;c<400;c++){
+        auto p=Claims::Performer::make(c,life.salt);
+        if(p.girth>most[p.base]){most[p.base]=p.girth;wide[p.base]=c;}
+        if(p.height<Claims::Performer::make(low,life.salt).height)low=c;
+        if(p.height>Claims::Performer::make(high,life.salt).height)high=c;
+    }
+    static const char *names[]={"wide-runner","wide-hiker","wide-boxer","wide-fisher"};
+    for(int b=0;b<4;b++)all.push_back({wide[b],names[b]});
+    all.push_back({low,"shortest"});all.push_back({high,"tallest"});
+    return all;
+}
+struct Shot {const char *tag;V eye,at;double fov;};
+static void photograph(SCNScene *scene,SCNNode *space,const Shot &shot,NSString *file){
+    static SCNRenderer *r=[SCNRenderer rendererWithDevice:nil options:nil];
+    static SCNNode *lens=nil;if(!lens){lens=[SCNNode node];lens.camera=showLens();lens.camera.zNear=.02;lens.camera.zFar=175;}
+    [lens removeFromParentNode];[scene.rootNode addChildNode:lens];
+    auto at=[&](V p){auto q=simd_mul(space.simdWorldTransform,simd_make_float4(float(p.x),float(p.y),float(p.z),1));return SCNVector3Make(q.x,q.y,q.z);};
+    lens.position=at(shot.eye);lens.camera.fieldOfView=shot.fov;
+    [lens lookAt:at(shot.at) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    r.scene=scene;r.pointOfView=lens;[SCNTransaction flush];
+    (void)[r snapshotAtTime:0 withSize:CGSizeMake(480,480) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    auto image=[r snapshotAtTime:0 withSize:CGSizeMake(480,480) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    auto rep=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
+    if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}]writeToFile:file atomically:YES])abort();
+}
+static void report(const char *mode,const Cast &c,const Reading &r){
+    auto p=life.performer();
+    printf("%-11s %-12s %3.0f cm girth %+.2f | %4d/%4d frames >1 cm |",mode,c.why,p.height*100,p.girth,r.bad,r.frames);
+    for(int k=0;k<PartCount;k++)if(r.deep[k]>.0005)printf(" %s %.1f (%s)",partNames[k],r.deep[k]*100,r.where[k]);
+    printf(" | bone stretch %.3f\n",r.stretch);fflush(stdout);
+}
+static double spent=0;static int poses=0;
+template<class F> static void timed(F f){auto a=std::chrono::steady_clock::now();f();spent+=std::chrono::duration<double>(std::chrono::steady_clock::now()-a).count();poses++;}
+static int run(Play *view,bool shots,const char *only){
+    [NSFileManager.defaultManager createDirectoryAtPath:@".build/contact" withIntermediateDirectories:YES attributes:nil error:nil];
+    auto all=crowd();
+    view.scene=nil;   // a hidden view renders on its own queue and can deadlock with the offscreen renderer
+    Reading sum[3];
+    auto want=[&](const char *m){return !only||!strcmp(only,m);};
+    for(auto &c:all){
+        life.cast=c.id;wardrobe();bodySize=life.performer().stature();
+        auto part=parts(look);
+        if(want("cart")){
+            // push: run at full speed, weaving. skid: brake on foot. ride: hop on, coast, drag, step off.
+            const char *takes[]={"cart-push","cart-skid","cart-ride"};
+            for(int take=0;take<3;take++){
+                Reading r;match.reset(game,false);game.phase=Game::Drive;
+                for(int i=0;i<(take==2?720:take?500:516)&&game.phase==Game::Drive;i++)@autoreleasepool{
+                    double steer=take||i<120?0:i%180<60?.6:i%180<120?-.6:0;
+                    if(take==2&&i==220)game.mount();
+                    match.step(game,steer,(take==1&&i>=300)||(take==2&&i>=360));
+                    bool shot=shots&&((take==0&&(i==4||i==300||i==324))||(take==1&&i==345)||(take==2&&(i==300||i==450)));
+                    if(i%2&&!shot)continue;
+                    timed([&]{syncScene(game);});
+                    scan(actor,cart,part,cartSolid,r);
+                    if(shot)for(auto &s:{Shot{"side",{-2.6,1.05,.75},{0,.82,.62},38},Shot{"rear",{-1.0,1.5,2.9},{0,.85,.5},36}})
+                        photograph(roofScene,cart,s,[NSString stringWithFormat:@".build/contact/%s-%s-%d-%s.jpg",takes[take],c.why,i,s.tag]);
+                }
+                report(takes[take],c,r);
+                for(int k=0;k<PartCount;k++)sum[0].add(Part(k),r.deep[k],r.where[k]);sum[0].bad+=r.bad;sum[0].frames+=r.frames;sum[0].stretch=std::max(sum[0].stretch,r.stretch);
+            }
+        }
+        if(want("car")){
+            [view selectEvent:22];view.scene=nil;matchCars.phase=Bumper::Driving;Reading r;
+            for(int i=0;i<960;i++)@autoreleasepool{
+                if(i==130||i==510)matchCars.boost();
+                matchCars.step(i>175&&i<390?.48:0,i<240||i>390?1.:.35);
+                // The same four knocks for everybody: from ahead, behind and either side.
+                auto &mine=matchCars.cars[0];V nose=mine.nose(),flank={-nose.z,0,nose.x};int knock=i>=240&&i<480?(i-240)/60:-1;
+                if(knock>=0&&(i-240)%60==0)Bumper::rock(mine,(knock<2?nose:flank)*(knock%2?10.:-10.));
+                bool jolt=knock>=0&&(i-240)%60==12,shot=shots&&(i==60||jolt);
+                if(i%2&&!shot)continue;
+                if(matchCars.phase!=Bumper::Driving)break;
+                timed([&]{syncArena();});
+                scan(drivers[0],dodgems[0],part,carSolid,r);
+                if(shot)for(auto &s:{Shot{"side",{-3.1,1.55,-.35},{0,.85,.12},36},Shot{"rear",{-1.3,2.1,2.9},{0,.75,.05},36},Shot{"top",{.5,3.4,-1.6},{0,.7,.05},32}})
+                    photograph(arena,dodgems[0],s,[NSString stringWithFormat:@".build/contact/car-%s-%s-%s.jpg",c.why,i==60?"sit":knock==0?"ahead":knock==1?"behind":knock==2?"left":"right",s.tag]);
+            }
+            report("dodgem",c,r);
+            for(int k=0;k<PartCount;k++)sum[1].add(Part(k),r.deep[k],r.where[k]);sum[1].bad+=r.bad;sum[1].frames+=r.frames;sum[1].stretch=std::max(sum[1].stretch,r.stretch);
+        }
+        if(want("lid")){
+            [view selectEvent:23];view.scene=nil;Reading r;
+            for(int i=0;i<=1920;i++)@autoreleasepool{
+                if(i==1)tow.jump();
+                for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+                double curve=Route(tow.station).bend*.5;
+                tow.step(tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
+                if(i&&tow.phase!=Tow::Ride)break;
+                bool shot=shots&&(i==180||i==510||i==844);
+                if(i%2&&!shot)continue;
+                timed([&]{syncTow();});
+                scan(skater,boardNode,part,lidSolid,r);
+                if(shot)for(auto &s:{Shot{"side",{-2.7,1.2,-.4},{0,.8,-.1},38},Shot{"feet",{-1.0,.55,.75},{0,.2,0},36}})
+                    photograph(avenue,boardNode,s,[NSString stringWithFormat:@".build/contact/lid-%s-%d-%s.jpg",c.why,i,s.tag]);
+            }
+            report("lid",c,r);
+            for(int k=0;k<PartCount;k++)sum[2].add(Part(k),r.deep[k],r.where[k]);sum[2].bad+=r.bad;sum[2].frames+=r.frames;sum[2].stretch=std::max(sum[2].stretch,r.stretch);
+        }
+    }
+    static const char *modes[]={"TOTAL cart","TOTAL car","TOTAL lid"};
+    for(int m=0;m<3;m++)if(sum[m].frames){
+        printf("%s: %d of %d frames deeper than 1 cm;",modes[m],sum[m].bad,sum[m].frames);
+        for(int k=0;k<PartCount;k++)printf(" %s %.1f",partNames[k],sum[m].deep[k]*100);printf(" cm; bone stretch %.3f\n",sum[m].stretch);
+    }
+    printf("pose and skinning %.2f ms per frame over %d frames (offline CPU time, not a frame rate)\n",spent*1000/std::max(1,poses),poses);
+    // Upholstery, soles and wire: what is left must stay too small to see.
+    bool good=true;for(auto &r:sum)if(r.frames)good&=r.worst()<.025&&r.bad*50<=r.frames&&r.stretch<1.005;
+    return good?0:1;
+}
+}

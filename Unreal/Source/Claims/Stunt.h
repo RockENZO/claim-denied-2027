@@ -75,6 +75,17 @@ struct Game {
     V landing()const{return cart+V{.15*stature+vel.x*.05,.145*stature,pushHip()-kickAhead*stature};}
     // Drawn sole pitch: peels toe-down behind the hips, levels out before landing.
     double peel()const{double t=feet[1].swing;return feet[1].planted?0:-1.15*footing*ease(t/.2)*(1-ease((t-.45)/.45));}
+    // How far a point of a shoe is below the roof, or below the rack when it is over it. Drawing only.
+    double below(V p)const{
+        V q=p-cart;
+        bool over=std::abs(q.x)<.26&&q.z<.41&&q.z>-.35&&q.y>shelf-.07;
+        return (over?shelf:0)-q.y;
+    }
+    // Clearance behind the basket's sloping rear gate; large when level with neither end of it.
+    double wire(V p)const{
+        V q=p-cart;
+        return q.y<.45||q.y>.98||std::abs(q.x)>.36?9:q.z-(.415+(q.y-.494)*.2);
+    }
     void kick(){
         Foot &f=feet[1];
         if(f.planted){

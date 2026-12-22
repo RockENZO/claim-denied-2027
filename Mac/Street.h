@@ -418,8 +418,33 @@ static void syncTow(){
     V foot=t.deckPoint({0,-.115,-.1})-t.board;
     V shoe={dot(foot,route.right),foot.y,-dot(foot,route.forward)};
     local.time=t.time;
+    // Attitude of the lid against the road; the round lid digs in one edge through a turn.
+    auto attitude=simd_mul(simd_mul(simd_quaternion(float(-t.deckRoll()),F3{0,0,1}),simd_quaternion(float(t.deckPitch()),F3{1,0,0})),
+        simd_quaternion(float(t.deckYaw()),F3{0,1,0}));
+    // Drawn feet stand inside the rim and tip with the lid. The physics keeps its own ankles, so a
+    // spill crosses back to them over its first moments.
+    double planted=t.phase<=Tow::Ride?1:1-Game::ease(t.fall/.16);
+    if(planted>0)for(int s=0;s<2;s++){
+        F3 q=simd_act(attitude,F3{s?.10f:-.10f,.115f+.15f*float(local.stature),s?.235f:-.17f});
+        V &ankle=local.body[8+2*s];ankle=ankle*(1-planted)+V{q.x,q.y,q.z}*planted;
+    }
+    if(t.phase<=Tow::Ride){
+        F3 q=simd_act(attitude,F3{0,-.115f,-.1f});shoe={q.x,q.y,q.z};
+        auto level=simd_inverse(attitude);
+        held.on=true;held.up=simd_act(attitude,F3{0,1,0});
+        held.under=[level](F3 p){F3 q=simd_act(level,p);double r=std::hypot(q.x,q.z);return r>.485?-1.:Tow::lidTop(r)-q.y;};
+    }
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
         t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
+    held={};
+    // Where the drawn palms are, for the tow bar.
+    V palms[2];
+    for(int s=0;s<2;s++){
+        int j=15+8*s;F3 bone=rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*local.stature);
+        F3 reach=simd_act(rig[j].simdOrientation,simd_normalize(restPos[j]-restPos[j-1]));
+        F3 p=bone+reach*float(.085*local.stature)+F3{0,-.022f,0};
+        palms[s]=t.board+route.world({p.x,p.y,p.z});
+    }
     tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.52}));
     tug.eulerAngles=xyz({0,-tractor.angle,0});
     double groundY=Route::height(t.deck);
@@ -429,12 +454,7 @@ static void syncTow(){
         simd_quaternion(float(Route::ramp(t.deck)>0?atan(Route::rampSlope):0),F3{1,0,0}),
         simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
     boardNode.position=xyz(t.deck);
-    boardNode.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),simd_mul(
-        simd_quaternion(float(t.deckPitch()),F3{1,0,0}),
-        simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
-    // The round lid digs in one edge through a turn.
-    if(t.phase==Tow::Ride)boardNode.simdOrientation=simd_mul(simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),
-        simd_quaternion(float(-t.carve*.4),F3{0,0,1})),simd_mul(simd_quaternion(float(t.deckPitch()),F3{1,0,0}),simd_quaternion(float(t.deckYaw()),F3{0,1,0})));
+    boardNode.simdOrientation=simd_mul(simd_quaternion(float(-route.angle),F3{0,1,0}),attitude);
     for(int i=0;i<trafficCount;i++){
         auto &c=t.cars[i];V f=t.heading(i),spot=t.vehicle(i);
         // Nothing beyond the haze, and nobody waiting for their cue.
@@ -450,13 +470,9 @@ static void syncTow(){
     }
     spinWheels(tug,t.time*11.5/trim(Pickup).radius);
     for(int i=0;i<hurdleCount;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
-    V wrist=(t.man.body[4]+t.man.body[6])*.5,prev=wrist;
-    // The bar follows the hands, which turn with the shoulders toward the hitch.
-    V across=unit(t.man.body[6]-t.man.body[4]),ahead=unit({across.z,0,-across.x});
-    V hold=ahead*.055+V{0,-.034,0};
-    aim(handle,wrist-across*.255,wrist+across*.255);
-    handle.position=xyz(wrist+hold);handle.hidden=t.fall>0||t.phase==Tow::Spill;
-    prev=wrist=wrist+hold;
+    // The bar lies in the hands, which turn with the shoulders toward the hitch.
+    V wrist=(palms[0]+palms[1])*.5,prev=wrist,across=unit(palms[1]-palms[0]);
+    aim(handle,wrist-across*.255,wrist+across*.255);handle.hidden=t.fall>0||t.phase==Tow::Spill;
     for(int i=0;i<10;i++){
         double u=(i+1)*.1;
         V next=wrist+(t.hitch-wrist)*u;

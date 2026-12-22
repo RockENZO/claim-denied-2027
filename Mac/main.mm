@@ -676,6 +676,7 @@ static bool resultVisible(){
 #include "LightingCheck.h"
 #include "BoothCheck.h"
 #include "ScreenCheck.h"
+#include "ContactCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -692,6 +693,7 @@ int main(int argc,char**argv){@autoreleasepool{
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
+    if(argc>1&&!strcmp(argv[1],"--contact"))return Contact::run(view,argc>2&&!strcmp(argv[2],"shots"),argc>3?argv[3]:argc>2&&strcmp(argv[2],"shots")?argv[2]:nullptr);
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);

@@ -337,6 +337,14 @@ struct Tow {
     }
     double deckPitch()const{return Route::ramp(board)>0&&board.y<=Route::height(board)+.002?std::atan(Route::rampSlope):velocity.y*.042;}
     double deckYaw()const{return -sideways()*.052-carve*.75+fall*1.5;}
+    // Drawing only: the lid digs in one edge through a turn.
+    double deckRoll()const{return phase<=Ride?carve*.4:0;}
+    // Dished top of the lid at a distance from its middle.
+    static double lidTop(double r){
+        constexpr double at[][2]={{0,.1},{.16,.1},{.30,.102},{.38,.118},{.445,.15},{.47,.158}};
+        for(int i=1;i<6;i++)if(r<=at[i][0])return at[i-1][1]+(at[i][1]-at[i-1][1])*(r-at[i-1][0])/(at[i][0]-at[i-1][0]);
+        return .158;
+    }
     V deckPoint(V local)const{
         double angle=deckYaw();
         V turned={local.x*std::cos(angle)+local.z*std::sin(angle),local.y,local.z*std::cos(angle)-local.x*std::sin(angle)};
