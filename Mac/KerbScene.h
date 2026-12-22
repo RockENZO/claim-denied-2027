@@ -97,7 +97,15 @@ static SCNMaterial *pavement(double x,double y){
 }
 #include "../Unreal/Source/Claims/Drape.h"
 static void drape(SCNNode *skirt,const Game &g){
-    Drape cloth(&g.body[0],g.side);
+    // The shoe solver bends each knee relative to the scan's actual leg
+    // length. Wrap the cloth around those joints, not the uncorrected targets.
+    auto joints=g.body;
+    for(int k=0;k<4;k++){
+        int bone=2+4*(k/2)+k%2;
+        F3 q=rig[bone].simdPosition+simd_act(rig[bone].simdOrientation,restPos[bone]);
+        joints[7+k]={q.x,q.y,q.z};
+    }
+    Drape cloth(joints.data(),g.side);
     constexpr int cols=Drape::cols,rows=Drape::rows;
     SCNVector3 p[rows*cols],n[rows*cols];
     for(int r=0;r<rows;r++)for(int k=0;k<cols;k++){
@@ -195,7 +203,11 @@ static void makeKerb(SCNNode *stage){
         if(role==Kerb::Cane){
             auto skirt=folkSkirt[i]=node(n,nil,{},0);skirt.geometry=[SCNBox boxWithWidth:.01 height:.01 length:.01 chamferRadius:0];
             auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(0x592b36);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;
-            auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.43,0},{0,.43,0},.014,0x5d3a20);pipe3(gear,{0,.43,.05},{0,.43,-.07},.017,0x5d3a20);oval(gear,{0,-.43,0},{.018,.018,.018},0x1b1b1d);
+            auto gear=folkGear[i]=node(stage,nil,{},0);
+            pipe3(gear,{0,-.43,0},{0,.43,0},.014,0x5d3a20);
+            pipe3(gear,{0,-.415,0},{0,-.363,0},.016,0xac8c52);
+            pipe3(gear,{0,.395,0},{0,.432,0},.018,0xac8c52);
+            pipe3(gear,{0,.43,.05},{0,.43,-.07},.017,0x5d3a20);oval(gear,{0,-.43,0},{.018,.018,.018},0x1b1b1d);
         }else if(role==Kerb::Sweeper){
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.62,0},{0,.72,0},.015,0xc79a58);box(gear,{0,-.64,0},{.34,.07,.07},0x9b2d22,.01);
             for(int k=0;k<9;k++)box(gear,{-.15+.0375*k,-.73,0},{.03,.13,.05},k%2?0xd9b869:0xc7a352);
@@ -243,21 +255,28 @@ static void syncKerb(const Tow &t){
             // Getting up, the planted shoe settles first and the kneeling one last.
             for(int k=0;k<2;k++){double u=std::clamp((risen-(!k?2.4:up.prone?1.8:.3))/.45,0.,1.);extra.flat[k]=down?0:rising?float(u*u*(3-2*u)):1;}
             extra.turf=rising;
-            animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,t.kerb.grudge[i]>0?.5:0.)));extra={};folkDrawn++;
+            // Ease the loaded shoe onto the actual kerb, leaving the trailing
+            // shoe free until it has cleared the kneeling pose.
+            if(!down){
+                held.on=true;held.pavement=true;
+                held.under=[at=w.p](F3 q){return Route::height(at+V{q.x,0,q.z})-at.y-q.y;};
+            }
+            animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,t.kerb.grudge[i]>0?.5:0.)));extra={};held={};folkDrawn++;
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
             if(auto skirt=folkSkirt[i])drape(skirt,shown);
         }
         if(auto gear=folkGear[i]){
-            if(down||w.state==Kerb::Walker::Rise){V at=w.p;double turn=i*1.9;gear.position=xyz({Kerb::beats[i].x>0?at.x:at.x,at.y+.03,at.z});gear.simdOrientation=simd_mul(simd_quaternion(float(turn),F3{0,1,0}),simd_quaternion(float(M_PI_2),F3{1,0,0}));
-                Route r(w.s);V drop=r.p+r.right*w.x;gear.position=xyz({drop.x,Route::height(drop)+.03,drop.z});}
-            else{
-                V top=role==Kerb::Cane?w.body[6]:w.body[4]*.5+w.body[6]*.5;V ahead=unit({w.side.z,0,-w.side.x});
-                V foot=top+ahead*(role==Kerb::Cane?.12:.42);foot.y=w.p.y+(role==Kerb::Cane?.0:.08);
-                if(role==Kerb::Cane){
-                    double lift=w.alarm*w.alarm*(3-2*w.alarm);
-                    foot=foot*(1-lift)+(top+ahead*.68-V{0,.47,0})*lift;
-                }
-                V d=unit(top-foot);double middle=role==Kerb::Cane?.43:.80;aim(gear,foot+d*middle-d*.1,foot+d*middle+d*.1);
+            if(role==Kerb::Cane){
+                V grip=w.body[6],tip=t.kerb.sticks[i].tip;
+                aim(gear,grip+unit(tip-grip)*Kerb::Stick::length,grip);
+            }else if(down||w.state==Kerb::Walker::Rise){
+                Route r(w.s);V drop=r.p+r.right*w.x;
+                gear.position=xyz({drop.x,Route::height(drop)+.03,drop.z});
+                gear.simdOrientation=simd_mul(simd_quaternion(float(i*1.9),F3{0,1,0}),simd_quaternion(float(M_PI_2),F3{1,0,0}));
+            }else{
+                V top=(w.body[4]+w.body[6])*.5;
+                V foot=top+unit({w.side.z,0,-w.side.x})*.42;foot.y=w.p.y+.08;
+                V d=unit(top-foot);aim(gear,foot+d*.70,foot+d*.90);
             }
         }
     }

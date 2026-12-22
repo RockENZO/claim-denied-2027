@@ -228,6 +228,8 @@ int main(){
     // Knocked down on the pavement, each of them gets up again (AIR-05's stand-up) and walks back to their spot.
     {
         int draped=0;double gap=0;
+        double sunk=0,tipStep=0,transition=0,plantGap=0,freeFist=0;
+        int tracked=0,standing=0;
         int up=0,home=0,tried=0;double slowest=0,fastest=99,worst=0,fist=0;
         for(int j=0;j<Kerb::crowd;j++){
             Tow t;auto &w=t.kerb.people[j];Route r(w.s);
@@ -237,7 +239,21 @@ int main(){
             w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};t.kerb.topple(j,true);tried++;
             double rose=-1;
             for(int i=0;i<int(30/dt);i++){
+                auto prior=t.kerb.sticks[j].tip;auto state=w.state;
                 t.time+=dt;t.stepKerb();
+                if(Kerb::beats[j].role==Kerb::Cane){
+                    auto &stick=t.kerb.sticks[j];tracked++;
+                    assert(std::abs((stick.tip-w.body[6]).len()-Kerb::Stick::length)<1e-8);
+                    double step=(stick.tip-prior).len();
+                    tipStep=std::max(tipStep,step);
+                    if(state!=w.state)transition=std::max(transition,step);
+                    double clearance=stick.tip.y-Route::height(stick.tip)-Kerb::Stick::rubber;
+                    sunk=std::max(sunk,-clearance);
+                    if(t.kerb.grudge[j]>.45&&t.kerb.grudge[j]<1.4){
+                        standing++;freeFist=std::max(freeFist,w.body[4].y-w.body[2].y);
+                        plantGap=std::max(plantGap,clearance);
+                    }
+                }
                 if(Kerb::beats[j].role==Kerb::Cane&&i%5==0){
                     auto local=w.body;for(auto &p:local)p=p-w.p;
                     Drape cloth(local.data(),w.side);draped++;
@@ -262,6 +278,9 @@ int main(){
         }
         printf("drape: %d poses, furthest shin to hem %.3f m\n",draped,gap);
         assert(draped>0&&gap<.30);
+        printf("Cane: %d ticks, %d standing, sink %.5f m, max step %.4f m, transition %.4f m, plant gap %.4f m, fist %.3f m\n",tracked,standing,sunk,tipStep,transition,plantGap,freeFist);
+        assert(tracked==21600&&standing>0&&freeFist>0);
+        assert(sunk<.002&&tipStep<.08&&transition<.03&&plantGap<.01);
         printf("pedestrians knocked over: %d of %d get up in %.1f-%.1f s, %d back on their beat, bones within %.1f%% getting up, fist %.2f m above the head\n",up,tried,fastest,slowest,home,worst*100,fist);
         assert(up>=tried-2&&home>=up-2&&worst<.18&&fist>0);
     }
@@ -433,6 +452,10 @@ int main(){
             for(int k=0;k<11;k++)if((a.man.body[k]-t.man.body[k]).len()||(a.man.prev[k]-t.man.prev[k]).len())return false;
             for(int k=0;k<Kerb::count;k++)if((a.kerb.props[k].p-t.kerb.props[k].p).len())return false;
             for(int k=0;k<Kerb::crowd;k++)for(int j=0;j<11;j++)if((a.kerb.people[k].body[j]-t.kerb.people[k].body[j]).len())return false;
+            for(int k=0;k<Kerb::crowd;k++){
+                const auto &u=a.kerb.sticks[k],&v=t.kerb.sticks[k];
+                if((u.tip-v.tip).len()||(u.velocity-v.velocity).len())return false;
+            }
             for(int k=0;k<trafficCount;k++)if(a.cars[k].v!=t.cars[k].v||a.lost[k]!=t.lost[k])return false;
             return a.score()==t.score()&&a.phase==t.phase&&a.time==t.time;
         };

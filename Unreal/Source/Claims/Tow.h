@@ -311,7 +311,7 @@ struct Tow {
             else{
                 kerb.stroll(i,phase==Ride,board,velocity);
                 double &g=kerb.grudge[i];
-                if(g>0){g=std::max(0.,g-dt);People::complain(w,std::min({1.,g/.35,(Kerb::fume-g)/.35})*std::max(0.,1-3*w.alarm),time);}
+                if(g>0){g=std::max(0.,g-dt);People::complain(w,std::min({1.,g/.35,(Kerb::fume-g)/.35})*std::max(0.,1-3*w.alarm),time,Kerb::beats[i].role==Kerb::Cane);}
                 // Anybody upright in the road can be run down by a car.
                 if(std::abs(w.x)<5.2)for(int j=0;j<trafficCount;j++){
                     V d=w.p-spot[j],f=nose[j];const Shape &s=shape(traffic[j].model);
@@ -320,6 +320,7 @@ struct Tow {
                     }
                 }
             }
+            if(Kerb::beats[i].role==Kerb::Cane)kerb.sticks[i].step(w,kerb.up[i]);
         }
         for(int i=0;i<Kerb::count;i++){
             auto &o=kerb.props[i];if(!o.loose)continue;

@@ -1467,11 +1467,35 @@ int main(int argc,char**argv){@autoreleasepool{
         if(argc>2&&!strcmp(argv[2],"rise")){
             // A fixed camera on the woman with the cane: knocked over at the start, then back on her feet and on her beat.
             assert(!saveEnabled);int who=2;auto &w=tow.kerb.people[who];
+            int planted=0;double shoeGap=0,shoeSink=0;
+            // Scan the deformed sole itself after the stand-up, not the ankle target.
+            std::vector<size_t> sole[2];auto src=(const float*)sourceData.bytes;
+            for(size_t j=0;j<sourceData.length/52;j++,src+=13){
+                if(src[1]>.12)continue;
+                auto bones=(const unsigned char*)(src+8);
+                for(int side=0;side<2;side++){
+                    float weight=0;
+                    for(int k=0;k<4;k++)if(bones[k]>=2+4*side&&bones[k]<=4+4*side)weight+=src[9+k];
+                    if(weight>.6)sole[side].push_back(j);
+                }
+            }
             for(int i=0;i<=1440;i++)@autoreleasepool{
                 if(i==1){Route r(w.s);w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};tow.kerb.topple(who,true);}
                 if(i){tow.time+=dt;tow.driveTraffic();tow.stepKerb();}   // the street carries on while the rider waits at the start
                 if(i%(argc>3&&!strcmp(argv[3],"video")?5:60))continue;
-                Route r(78);V at=r.p+r.right*6.2;V kept=tow.board;tow.board=at+r.right*-9;syncTow();tow.board=kept;   // draw her as if the rider were near
+                Route r(78);V at=r.p+r.right*6.2;V kept=tow.board;tow.board=at+r.right*-9;syncTow();tow.board=kept;
+                if(tow.kerb.grudge[who]>0){
+                    auto geom=[folk[who].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+                    auto pts=(const simd_float4*)geom.data.bytes;
+                    for(auto &indices:sole){
+                        double gap=99;
+                        for(size_t j:indices){
+                            auto q=pts[2*j];V v=w.p+V{q.x,q.y,q.z};
+                            gap=std::min(gap,v.y-Route::height(v));
+                        }
+                        planted++;shoeGap=std::max(shoeGap,gap);shoeSink=std::max(shoeSink,-gap);
+                    }
+                }   // draw her as if the rider were near
                 [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
                 chase.position=xyz(at+r.right*-3.6+r.forward*3.2+V{0,1.5,0});chase.camera.fieldOfView=48;
                 [chase lookAt:xyz(at+V{0,.6,0}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
@@ -1481,6 +1505,8 @@ int main(int argc,char**argv){@autoreleasepool{
                 if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/rise%04d.jpg",i] atomically:YES])return 1;
                 printf("t %.1f state %d y %.2f phase %d\n",i*dt,int(w.state),w.body[0].y,int(tow.phase));
             }
+            printf("Shoe contact: %d samples, gap %.4f m, penetration %.4f m\n",planted,shoeGap,shoeSink);
+            assert(planted>0&&shoeGap<.012&&shoeSink<.012);
             return 0;
         }
         if(argc>2&&!strcmp(argv[2],"sights")){

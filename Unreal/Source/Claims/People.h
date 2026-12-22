@@ -193,12 +193,16 @@ struct People {
         w.drift=w.lean=w.leanRate={};w.body=stood;w.prev=stood;return false;
     }
     // A raised fist for whoever did this. Weight 0 leaves the pose exactly as it was.
-    static void complain(Walker &w,double weight,double time){
+    static void complain(Walker &w,double weight,double time,bool left=false){
         if(weight<=0)return;
         auto &o=w.body;V right=w.side,front={right.z,0,-right.x},up={0,1,0};
-        V hint=unit(o[5]-(o[1]+o[6])*.5)*(1-weight)+(right*.8-up*.7)*weight;
-        V fist=o[1]+right*.30+front*.24+up*(.36+.05*std::sin(time*19));
-        o[6]=o[6]+(fist-o[6])*weight;o[5]=hinge(o[1],o[6],segment(1,3),segment(3,4),hint);
+        // Keep the cane in the right hand, shake the free fist instead.
+        int elbow=left?3:5,hand=elbow+1;
+        V out=left?right*(-1):right;
+        V hint=unit(o[elbow]-(o[1]+o[hand])*.5)*(1-weight)+(out*.8-up*.7)*weight;
+        V fist=o[1]+out*.30+front*.24+up*(.36+.05*std::sin(time*19));
+        o[hand]=o[hand]+(fist-o[hand])*weight;
+        o[elbow]=hinge(o[1],o[hand],segment(1,3),segment(3,4),hint);
     }
     // Knees bent, weight down, both palms out at whatever is coming: a groundskeeper trying to stop a cart.
     // Weight 0 leaves the pose exactly as it was.

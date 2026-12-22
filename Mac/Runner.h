@@ -424,7 +424,7 @@ static void loadRunner(){
 static bool releaseBlend=true;
 // A figure held in a pose (pushing, riding, sitting) rather than tumbling. Its limbs keep the scan's own
 // bone lengths, and soles rest on whatever `under` describes: depth of a point below the footing.
-struct Held {bool on=false;F3 up={0,1,0};std::function<double(F3)> under;};
+struct Held {bool on=false,pavement=false;F3 up={0,1,0};std::function<double(F3)> under;};
 static Held held;
 // Lowest points of each scan's shoe and trouser hem in bind space, with their share of shin, foot and toe bone.
 struct Tip {F3 p;float shin,foot,toe;};
@@ -509,7 +509,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     int style=stranger?(extra.body>=0?extra.body:extra.head):cast>=0?cast:material==fabric?look:1;
     bool performer=stranger?extra.body>=0:material==fabric||cast>=0;
     // How firmly the pose holds: fully while posed, fading out as a released body takes over.
-    const float hold=held.on||!loose?1:letting?1-go:0;
+    const float fixedWeight=held.on||!loose?1:letting?1-go:0;
     for(int s=0;s<2;s++){
         int a=1+4*s,b=13+8*s;
         float sign=s?1:-1;
@@ -538,6 +538,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         }
         if(extra.turf)toe.y=std::max(toe.y,.035f);
         F3 ball=toe;
+        const float hold=held.pavement?extra.flat[s]:fixedWeight;
         if(hold>0){
             float upper=simd_distance(rest[a],rest[a+1]),lower=simd_distance(rest[a+1],rest[a+2]);
             auto &shoe=shoeOf(performer&&independent(style)?style:-1,s);
@@ -549,7 +550,10 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             auto stand=[&](float lift,F3 &heel,F3 &front){
                 auto roll=simd_quaternion(-lift,across);
                 front=ankle+dir;heel=front-simd_act(roll,dir);
-                auto tilted=simd_mul(roll,level);float sunk=0;
+                auto tilted=simd_mul(roll,level);
+                // A stance foot may lower onto the pavement. Preserve toe lift
+                // during a stride and the original one-way test on vehicles.
+                float sunk=held.pavement?-std::clamp(.165f-ankle.y,0.f,.035f):0.f;
                 auto shin=simd_mul(simd_quaternion(simd_normalize(simd_act(trunk,rest[a+2]-rest[a+1])),simd_normalize(heel-knee)),trunk);
                 for(auto &t:shoe)sunk=std::max(sunk,depth(heel*(t.shin+t.foot)+front*t.toe+simd_act(shin,t.p*size-rest[a+2])*t.shin
                     +simd_act(tilted,t.p*size-rest[a+2])*t.foot+simd_act(level,t.p*size-rest[a+3])*t.toe));
@@ -591,7 +595,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             elbow=shoulder+axis*along+simd_normalize(pole-axis*simd_dot(pole,axis))*bend;
             if(loose)elbow=simd_mix(elbow,free,go);
         }
-        if(held.on)elbow=hinge(shoulder,wrist,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
+        if(held.on&&!held.pavement)elbow=hinge(shoulder,wrist,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);
         if(!loose){
