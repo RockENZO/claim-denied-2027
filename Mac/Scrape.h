@@ -1,4 +1,13 @@
 #import <AVFoundation/AVFoundation.h>
+static NSData *monoLoop(const std::vector<float> &x,int count,int rate){
+    float peak=1e-6f;for(int i=0;i<count;i++)peak=std::max(peak,std::abs(x[i]));
+    NSMutableData *wav=[NSMutableData data];
+    auto u32=[&](uint32_t v){[wav appendBytes:&v length:4];};auto u16=[&](uint16_t v){[wav appendBytes:&v length:2];};
+    [wav appendBytes:"RIFF" length:4];u32(36+count*2);[wav appendBytes:"WAVEfmt " length:8];u32(16);u16(1);u16(1);u32(rate);u32(rate*2);u16(2);u16(16);
+    [wav appendBytes:"data" length:4];u32(count*2);
+    for(int i=0;i<count;i++)u16(uint16_t(int16_t(x[i]/peak*26000)));
+    return wav;
+}
 // Shoe-on-roof scrape, synthesised so no audio asset is needed: band-limited noise
 // with slow grain, looped, its volume following the sliding speed.
 static NSData *scrapeWave(){
@@ -14,13 +23,7 @@ static NSData *scrapeWave(){
     }
     // Cross-fade the tail into the head so the loop has no click.
     for(int i=0;i<fade;i++){float t=float(i)/fade;x[i]=x[i]*t+x[count+i]*(1-t);}
-    float peak=1e-6f;for(int i=0;i<count;i++)peak=std::max(peak,std::abs(x[i]));
-    NSMutableData *wav=[NSMutableData data];
-    auto u32=[&](uint32_t v){[wav appendBytes:&v length:4];};auto u16=[&](uint16_t v){[wav appendBytes:&v length:2];};
-    [wav appendBytes:"RIFF" length:4];u32(36+count*2);[wav appendBytes:"WAVEfmt " length:8];u32(16);u16(1);u16(1);u32(rate);u32(rate*2);u16(2);u16(16);
-    [wav appendBytes:"data" length:4];u32(count*2);
-    for(int i=0;i<count;i++)u16(uint16_t(int16_t(x[i]/peak*26000)));
-    return wav;
+    return monoLoop(x,count,rate);
 }
 static float scrapeLevel(const Game &g){
     if(g.phase!=Game::Drive)return 0;

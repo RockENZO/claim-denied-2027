@@ -6,6 +6,8 @@ Original English lines for Claim Denied 2027. The game ships mono 24 kHz PCM fil
 | --- | --- |
 | action, airbags, duel, parking and 17 ending lines | Ryan, enthusiastic game show delivery |
 | care, villa, pause, recast, saved and 18 ending lines | Aiden, dry commentary |
+| golf-bail, golf-roll | Ryan, ejection and rollover (seeds 2028 and 2031) |
+| golf-time | Aiden, expired membership (seed 2030) |
 | heart-lost, heart-saved | Original synthesized pulse pairs, monitor tones and bass, timed to Mac/FinalTake.h |
 
 No Chatterbox samples, model weights or source videos are bundled. Keep the voice and monitor levels independent. Cue on the live game event only, never from a draw call.

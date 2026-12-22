@@ -59,6 +59,8 @@ def master(source, target):
 
 
 def words(text):
+    # Whisper may spell the golf timer as digits.
+    text = re.sub(r"\b90\b", "ninety", text)
     return re.sub(r"[^a-z0-9 ]", "", text.lower().replace("’", "").replace("-", " ")).split()
 
 

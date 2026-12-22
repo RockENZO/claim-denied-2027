@@ -12,7 +12,8 @@ static int boothCheck(Play *view){
         if(![jpg writeToFile:[NSString stringWithFormat:@".build/booth-%@.jpg",name] atomically:YES])abort();
     };
     const char *names[]={"cart-won","cart-parked","cart-passenger","cart-lost","duel-won","duel-lost","duel-tied","round-won","round-lost","round-tied",
-        "hill-won","hill-gold","hill-lost","air-won","air-lost","public","tow-car","tow-won","tow-released","tow-lost","riot-fell","riot-won","riot-bailed","riot-time"};
+        "hill-won","hill-gold","hill-lost","air-won","air-lost","public","tow-car","tow-won","tow-released","tow-lost","riot-fell","riot-won","riot-bailed","riot-time","golf-bail","golf-time","golf-roll"};
+    static_assert(sizeof(names)/sizeof(*names)==S::MomentCount);
     int silent=0,voiced=0;
     for(int m=0;m<S::MomentCount;m++)@autoreleasepool{
         life=Career{};life.cash=20000;life.salt=721;wardrobe();
@@ -42,12 +43,16 @@ static int boothCheck(Play *view){
             [view selectEvent:23];tow.phase=Tow::Done;tow.station=m==S::TowWon?Tow::finish:300;tow.fall=m==S::TowWon?0:1;
             tow.strikes=m==S::TowCar;tow.released=m==S::TowReleased;
             payout(tow.score(),8,0);found=ending(tow);
-        }else{
+        }else if(m<=S::RiotTime){
             [view selectEvent:22];matchCars.phase=Bumper::Done;
             if(m==S::RiotWon)for(int i=1;i<4;i++)matchCars.cars[i].drop=1;
             if(m==S::RiotFell)matchCars.cars[0].drop=1;
             matchCars.bailed=m==S::RiotBailed;
             payout(matchCars.score(),8,0);found=ending(matchCars);
+        }else{
+            [view selectEvent:26];roundGolf.phase=Golf::Done;
+            roundGolf.age=m==S::GolfTime?0:4;roundGolf.ejected=m==S::GolfRoll;
+            payout(roundGolf.score(),8,0);found=Links::ending(roundGolf);
         }
         assert(found==m&&!life.unconscious());
         int turn=Booth::script.turn;

@@ -188,6 +188,7 @@ static void panel(double x,double y,double w,double h,int c){
 #include "District.h"
 #include "BumperScene.h"
 #include "GolfScene.h"
+#include "GolfAudio.h"
 static bool resultVisible();
 static size_t replayStart=0;
 static void toggleReplay(){
@@ -470,14 +471,14 @@ static bool resultVisible(){
 -(void)tick:(NSTimer*)timer{
     static double last=CACurrentMediaTime(),acc=0;
     double now=CACurrentMediaTime();double frameTime=std::min(.06,now-last);acc+=frameTime;last=now;
-    if(!NSApp.isActive||!self.window.isKeyWindow){[Booth::host stop];[Booth::monitor stop];acc=0;scrape(0);return;}
+    if(!NSApp.isActive||!self.window.isKeyWindow){[Booth::host stop];[Booth::monitor stop];acc=0;scrape(0);Links::sound(false);return;}
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     if(FaceCam::live())self.hud.needsDisplay=YES;
     if(Sheet::advance(frameTime))self.hud.needsDisplay=YES;
     [self poll:profile];
-    if(Booth::paused){acc=0;scrape(0);return;}
+    if(Booth::paused){acc=0;scrape(0);Links::sound(false);return;}
     if(!menu&&!town&&outdoors&&!replay&&hill.state==Canyon::Ready&&Booth::slate<2.8){
         Booth::roll(frameTime);
         self.hud.needsDisplay=YES;
@@ -486,6 +487,7 @@ static bool resultVisible(){
     if(outdoors&&!menu&&!town&&!replay&&hill.sling&&hill.state==Canyon::Flying&&hill.touchdown>=0)
         acc+=frameTime*(keys[14]||pad.release?1.5:keys[12]||pad.districtButton?-.65:0);
     acc=[self simulate:std::max(0.,acc)];
+    Links::sound(golf&&!menu&&!town&&!replay&&!life.unconscious());
     bool onRoof=!menu&&!town&&!golf&&!bumper&&!street&&!outdoors&&!life.unconscious();
     bool onStreet=!menu&&!town&&street&&!life.unconscious();
     const Tow *skater=onStreet?&currentTow():nullptr;
@@ -528,7 +530,8 @@ static bool resultVisible(){
                 acc-=dt;
                 golfTape.step(roundGolf,horizontal(),pad.brake?-1.:pad.a?1.:vertical());
                 if(roundGolf.phase==Golf::Done){
-                    payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0);break;
+                    payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0);
+                    Booth::verdict(Links::ending(roundGolf));break;
                 }
             }
         }
@@ -676,6 +679,19 @@ int main(int argc,char**argv){@autoreleasepool{
         auto tap=[&](GCControllerButtonInput *key){[key setValue:1];[view poll:g];[key setValue:0];[view poll:g];};
         selection=0;[view action:123];[view releaseKey:123];assert(selection==5);
         tap(g.buttonA);assert(golf&&roundGolf.phase==Golf::Ready);
+        for(int k=0;k<Links::Layers;k++){
+            auto wave=Links::wave(Links::Layer(k));
+            auto player=[[AVAudioPlayer alloc] initWithData:wave error:nil];
+            assert(player&&fabs(player.duration-2)<.001);
+            [wave writeToFile:[NSString stringWithFormat:@".build/golf-loop-%d.wav",k] atomically:YES];
+        }
+        Golf probe;probe.phase=Golf::Drive;probe.vel={0,0,-9};
+        auto turf=Links::mixCart(probe);assert(turf.gain[Links::Tyres]>0&&turf.gain[Links::Motor]>0);
+        probe.air=.5;assert(!Links::mixCart(probe).gain[Links::Tyres]);
+        probe.air=0;probe.pos.y=-.32;auto creek=Links::mixCart(probe);
+        assert(!creek.gain[Links::Tyres]&&creek.gain[Links::Water]>0);
+        probe.phase=Golf::Bail;probe.age=2;assert(Links::mixCart(probe).gain[Links::Motor]<.05*turf.gain[Links::Motor]);
+        probe.phase=Golf::Done;for(double v:Links::mixCart(probe).gain)assert(v==0);
         auto shot=[&](int frame,bool clean=false){
             [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
             if(!clean){[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];}
@@ -684,6 +700,24 @@ int main(int argc,char**argv){@autoreleasepool{
         };
         (void)view.snapshot;shot(0);tap(g.buttonA);[view simulate:1.25];shot(1);
         [view simulate:1.76];assert(roundGolf.phase==Golf::Drive);
+        if(argc>2&&(!strcmp(argv[2],"long")||!strcmp(argv[2],"stress"))){
+            bool stress=!strcmp(argv[2],"stress");
+            V prev{};double jump=0,clearance=1e6;
+            for(int i=0;i<5400&&roundGolf.phase==Golf::Drive;i++)@autoreleasepool{
+                pad.x=sin(stress?roundGolf.clock*.48:i*.008);pad.y=stress?.67:.45;
+                [view simulate:2*dt];
+                auto q=Links::lens.position;V eye={q.x,q.y,q.z};
+                if(i)jump=std::max(jump,(eye-prev).len());
+                prev=eye;clearance=std::min(clearance,eye.y-Golf::height(eye));
+                if(i%450==225)shot((stress?2000:10000)+i);
+            }
+            printf("Long golf: %d ticks, %.1f m, lens step max %.3f m, terrain clearance %.3f m\n",roundGolf.ticks,roundGolf.travel,jump,clearance);
+            assert(clearance>1.55&&jump<1.);
+            if(stress){assert(roundGolf.ejected);return 0;}
+            assert(roundGolf.ticks==10800&&roundGolf.phase==Golf::Done&&clearance>1.55);
+            assert(Booth::script.moment==Booth::Script::GolfTime);
+            return 0;
+        }
         // Close-ups for the change log: a fixed lens on one event, frames every three ticks.
         if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue"))){
             const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue");
@@ -704,7 +738,7 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         [g.buttonA setValue:1];[view poll:g];
         bool video=argc>2&&!strcmp(argv[2],"video");
-        int takes=life.takes;
+        int takes=life.takes,turn=Booth::script.turn;
         for(int i=0;i<=225;i++)@autoreleasepool{
             if(i==132)tap(g.rightShoulder);
             [view simulate:5*dt];
@@ -716,6 +750,7 @@ int main(int argc,char**argv){@autoreleasepool{
         tap(g.rightTrigger);assert(Receipt::open);[view simulate:.5];shot(920);tap(g.rightTrigger);
         tap(g.buttonY);assert(replay);
         [view simulate:35];assert(!replay&&[paid isEqual:record()]);
+        assert(Booth::script.turn==turn+1&&Booth::script.moment==Booth::Script::GolfBail);
         tap(g.buttonA);assert(roundGolf.phase==Golf::Ready);
         printf("Golf pad, settlement, replay and retry passed\n");return 0;
     }

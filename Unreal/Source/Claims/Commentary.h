@@ -68,11 +68,14 @@ struct Commentary {
             {"riot-won",Ryan,"Last car standing. First car repossessed."},
             {"riot-bailed",Aiden,"You left early. The car filed a report."},
             {"riot-time",Ryan,"The clock won. The meter is still running."},
+            {"golf-bail",Ryan,"The cart kept your deposit."},
+            {"golf-time",Aiden,"Your membership lasted ninety seconds."},
+            {"golf-roll",Ryan,"Nice roll. Wrong ball."},
         };
         return all;
     }
     enum Moment {CartWon,CartParked,CartPassenger,CartLost,DuelWon,DuelLost,DuelTied,RoundWon,RoundLost,RoundTied,
-        HillWon,HillGold,HillLost,AirWon,AirLost,Public,TowCar,TowWon,TowReleased,TowLost,RiotFell,RiotWon,RiotBailed,RiotTime,MomentCount};
+        HillWon,HillGold,HillLost,AirWon,AirLost,Public,TowCar,TowWon,TowReleased,TowLost,RiotFell,RiotWon,RiotBailed,RiotTime,GolfBail,GolfTime,GolfRoll,MomentCount};
     static int find(const std::string &clip){
         auto &all=lines();
         for(int i=0;i<int(all.size());i++)if(clip==all[i].clip)return i;
@@ -94,6 +97,7 @@ struct Commentary {
             set(TowReleased,{"tow-released","tow-lost"});set(TowLost,{"tow-lost"});
             set(RiotFell,{"riot-fell"});set(RiotWon,{"parking","riot-won"});
             set(RiotBailed,{"riot-bailed","parking"});set(RiotTime,{"riot-time","parking"});
+            set(GolfBail,{"golf-bail"});set(GolfTime,{"golf-time"});set(GolfRoll,{"golf-roll"});
             return t;
         }();
         return table[m];

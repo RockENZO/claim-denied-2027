@@ -58,6 +58,7 @@ struct Golf {
     struct Person:People::Walker {double yaw=0,walk=0,rest=0,grudge=0;V home;People::Recovery up;};
     std::array<Person,crowd> people{};
     int ticks=0;
+    bool ejected=false;
     Game man;
     Golf(){
         pos.y=height(pos);seat();
@@ -94,7 +95,7 @@ struct Golf {
     // thrown: the cart went over and the seat flung the driver, rather than a jump to the left.
     void bail(bool thrown=false){
         if(phase!=Drive)return;
-        phase=Bail;age=0;longest=std::max(longest,air);
+        phase=Bail;ejected=thrown;age=0;longest=std::max(longest,air);
         double px=roll>0?-track:track;
         for(int i=0;i<11;i++){
             V q=man.body[i]-pos;

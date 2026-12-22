@@ -4,6 +4,7 @@ static Golf roundGolf;
 static GolfTape golfTape;
 namespace Links {
 static SCNScene *scene;
+static SCNNode *grove[std::size(Golf::trees)],*markers[std::size(Golf::stamps)];
 static SCNNode *patches[4],*lake;
 static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][10],*keepers[Golf::crowd],*caps[Golf::crowd];
 static SCNMaterial *keeperCloth[Golf::crowd];
@@ -57,8 +58,9 @@ static void landscape(SCNNode *root){
     });
     water.diffuse.wrapS=water.diffuse.wrapT=SCNWrapModeRepeat;
     water.diffuse.contentsTransform=SCNMatrix4MakeScale(16,3,1);water.diffuse.mipFilter=SCNFilterModeLinear;
+    int index=0;
     for(auto at:Golf::stamps){
-        auto mark=node(root,nil,surfaceAt(at),0);
+        auto mark=node(root,nil,surfaceAt(at),0);markers[index++]=mark;
         node(mark,[SCNCylinder cylinderWithRadius:2.57 height:1.42],{0,.39,0},0xa91c2e);
         node(mark,[SCNCylinder cylinderWithRadius:2.76 height:.41],{0,1.25,0},0x252127);
         node(mark,[SCNCone coneWithTopRadius:.49 bottomRadius:1.94 height:1.18],{0,2.04,0},0x943b23);
@@ -79,7 +81,7 @@ static void landscape(SCNNode *root){
     }
     int number=0;
     for(auto p:Golf::trees){
-        auto t=[tree clone];[root addChildNode:t];
+        auto t=[tree clone];grove[number]=t;[root addChildNode:t];
         double size=1.6+.49*sin(number*4.2);
         t.position=xyz(surfaceAt(p));t.scale=xyz({size,size,size});t.eulerAngles=xyz({0,number++*2.39,0});
     }
@@ -270,34 +272,41 @@ static void sync(){
     V front={sin(g.cam),0,-cos(g.cam)};
     V target=(p+V{0,1,0})*(1-follow)+g.man.body[0]*follow;
     double distance=7.3-2.3*follow;
-    auto avoid=[&](V tree,double radius){
-        V d=target-tree;double along=dot(d,front);
-        if(along>0&&along<distance+radius&&std::abs(dot(d,V{-front.z,0,front.x}))<radius)
-            distance=std::min(distance,std::max(2.1,along-radius));
-    };
-    for(auto at:Golf::trees)avoid(at,1.08);
-    for(auto at:Golf::stamps)avoid(at,2.94);
-    for(int k=0;k<3;k++)if(!(g.smashed&(1u<<k)))avoid(Golf::statues[k],1.3);
     V eye=target-front*distance+V{0,2.68-.72*follow,0};
     eye.y=std::max(eye.y,Golf::height(eye)+1.56);
     lens.position=xyz(eye);lens.camera.fieldOfView=53;
-    // A giant ball between the lens and the action turns to a ghost instead of filling the frame.
-    for(int k=0;k<3;k++){
-        V c=Golf::ballCentre(k),line=target-eye;double t=std::clamp(dot(c-eye,line)/std::max(1e-6,dot(line,line)),0.,1.);
-        balls[k].opacity=(eye+line*t-c).len()<Golf::ballRadius+.35?.22:1;
-    }
+    // Keep the tracking distance steady as a trunk sweeps across the sight line.
+    // Fade only the part of the course between the subject and the lens.
+    auto visibility=[&](V at,double radius){
+        if(fixedLens)return 1.;
+        double behind=dot(target-at,front);
+        double along=std::clamp(behind,0.,distance);
+        V d=target-front*along-at;
+        return 1.-.90*Golf::smooth((behind+.3)/1.25)*(1-Golf::smooth((std::hypot(d.x,d.z)-radius)/1.15));
+    };
+    for(size_t k=0;k<std::size(grove);k++)grove[k].opacity=visibility(Golf::trees[k],1.08);
+    for(size_t k=0;k<std::size(markers);k++)markers[k].opacity=visibility(Golf::stamps[k],2.94);
+    for(int k=0;k<3;k++)balls[k].opacity=visibility(Golf::statues[k],Golf::ballRadius+.35);
+    // Loose shells can cross the near plane even after their parent statue is gone.
+    auto debris=[&](V q){return fixedLens?1.:Golf::smooth(((q-eye).len()-.75)/1.85);};
+    for(int k=0;k<3;k++)if(g.smashed&(1u<<k))
+        for(int j=0;j<8;j++)shellNodes[k][j].opacity=debris(g.shells[k][j].p);
+    for(int k=0;k<9;k++)if(g.broken&(1u<<k))
+        for(int j=0;j<6;j++)splinters[k][j].opacity=debris(g.chips[k][j].p);
     [lens lookAt:xyz(target+front*(1-follow)*4.42) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-    if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;
-        for(int k=0;k<3;k++)balls[k].opacity=1;}
+    if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;}
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});
     sun.position=xyz(target+V{-12,12,-7});[sun lookAt:xyz(target)];
     [SCNTransaction commit];
+}
+static Booth::Script::Moment ending(const Golf &g){
+    return g.ejected?Booth::Script::GolfRoll:g.age>0?Booth::Script::GolfBail:Booth::Script::GolfTime;
 }
 static void hud(){
     auto &g=current();
     if(g.phase==Golf::Done){
         settlement(g.man.worst,g.man.impact,g.age?@"early checkout":@"club closed",
-            g.age?@"The cart kept your deposit.":@"Your membership lasted ninety seconds.",
+            Booth::caption(ending(g)),
             g.members()?@[@[@"signs & statues",cash(350*g.props()+600*g.statuesBroken())],@[@"flags",cash(550*g.pins())],@[@"groundskeepers",cash(300*g.staff())],@[@"air & water",cash(g.stunts())],@[@"members' complaints",cash(-120*g.members())]]:
                 @[@[@"signs & statues",cash(350*g.props()+600*g.statuesBroken())],@[@"flags",cash(550*g.pins())],@[@"groundskeepers",cash(300*g.staff())],@[@"air & water",cash(g.stunts())]],cash(g.score()));
         resultPortrait(g.age?.82:.3);return;

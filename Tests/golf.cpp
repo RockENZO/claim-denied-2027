@@ -89,7 +89,7 @@ int main(){
             auto g=start({Golf::trees[2].x-1.6,0,Golf::trees[2].z});g.yaw=0;g.vel={2.+k,0,0};g.seat();
             double most=0;for(int i=0;i<360;i++){g.step(0,0);most=std::max(most,std::abs(g.roll));}
             tips[k]=most;over+=g.phase!=Golf::Drive;
-            if(k==4)assert(g.phase!=Golf::Drive&&g.tippedAt>0);
+            if(k==4)assert(g.phase!=Golf::Drive&&g.ejected&&g.tippedAt>0);
             if(k==0)assert(most<.2);
         }
         printf("Side into a tree at 2..6 m/s, peak roll %.2f %.2f %.2f %.2f %.2f rad, %d thrown\n",tips[0],tips[1],tips[2],tips[3],tips[4],over);
@@ -134,6 +134,18 @@ int main(){
         for(int k=0;k<11;k++)assert((r.man.body[k]-live.man.body[k]).len()==0);
         for(int k=0;k<Golf::crowd;k++)for(int j=0;j<11;j++)assert((r.people[k].body[j]-live.people[k].body[j]).len()==0);
         printf("Tape: %zu beats, %zu copies, %zu KB instead of %zu MB\n",tape.beats.size(),tape.marks.size(),(tape.marks.size()*sizeof(Golf)+tape.beats.size()*sizeof(GolfTape::Beat))/1024,tape.beats.size()*sizeof(Golf)>>20);
+    }
+    {
+        Golf live;live.phase=Golf::Count;GolfTape tape;
+        for(int i=0;i<11200&&live.phase!=Golf::Done;i++)
+            tape.step(live,sin(i*.004),.67);
+        assert(live.ticks==10800&&live.phase==Golf::Done&&!live.ejected);
+        tape.rewind();while(tape.advance()){}
+        assert(tape.shown.phase==Golf::Done&&tape.shown.ticks==10800&&tape.shown.score()==live.score());
+        assert((tape.shown.pos-live.pos).len()==0&&tape.shown.cam==live.cam);
+        size_t bytes=sizeof(tape)+sizeof(Golf)*tape.marks.capacity()+sizeof(GolfTape::Beat)*tape.beats.capacity();
+        printf("Full tape: %zu beats, %zu checkpoints, %zu KiB allocated, %.1f m\n",tape.size(),tape.marks.size(),bytes/1024,live.travel);
+        assert(bytes<4*1024*1024&&live.travel>250&&live.wet>1&&live.longest>.3);
     }
     printf("Golf: 36 exits, max limb error %.3f, penetration %.3f, air %.2f s, coast sand/grass/water %.2f %.2f %.2f m/s, frame %zu bytes\n",worst,deep,straight.longest,slow.vel.len(),grass.vel.len(),water.vel.len(),sizeof(Golf));
     assert(deep<.02&&worst<.35);
