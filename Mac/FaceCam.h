@@ -1,5 +1,5 @@
 // Live reaction window: the performer's bust rendered in its own small studio
-// scene every display frame, with continuous expression deltas instead of the
+// scene, with continuous expression deltas instead of the
 // three pre-rendered stills. The stills remain as a fallback.
 #include "../Unreal/Source/Claims/Face.h"
 #import <QuartzCore/QuartzCore.h>
@@ -21,7 +21,8 @@ static Cut cuts[5];                  // 0-3: performers with their own scan, 4: 
 static NSImage *frame;
 static double lastClock=-1,lastWall=0,shownAt=-1,renderMs=0;
 static int renders=0;
-static bool failed=false;
+static bool failed=false,adaptive=false;
+static int reused=0;
 static const F3 pivot={0,1.462f,-.012f};
 
 // Expression deltas in bind space, calibrated to the scanned head: eye line at
@@ -170,6 +171,13 @@ static void pose(float injury){
     };
     auto inv=simd_inverse(head).vector;
     parameter(@"inverseHead",inv.x,inv.y,inv.z,inv.w);
+    // View ray in head space for iris and tooth parallax. Orthographic probes
+    // need parallel rays rather than the vector to the camera's position.
+    F3 ray=lens.camera.usesOrthographicProjection?-lens.simdWorldFront:lens.simdPosition-pivot;
+    ray=simd_act(simd_inverse(head),ray);
+    if(!lens.camera.usesOrthographicProjection)ray-=F3{0,.138f,.085f};
+    ray=simd_normalize(ray);
+    parameter(@"viewer",ray.x,ray.y,ray.z,0);
     double closure=std::max({f.blink,std::min(1.,1.3*f.squint),.55*f.pain,.32*f.tense});
     parameter(@"acting",f.lookBack+f.smirk*f.side,f.pain+f.smirk,f.catchBreath,0);
     parameter(@"eyeLine",a.x,a.eye,a.spacing,a.height);
@@ -233,10 +241,15 @@ static void pose(float injury){
 static NSImage *image(double stress,double clock,bool reduced,double injury=0,double hitAge=-1){
     if(!prepare())return nil;
     double now=CACurrentMediaTime();
+    static Claims::Face painted;
+    static SCNMaterial *paintedSkin;
+    static double paintedInjury=-1;
+    static float paintedBulk=0;
+    bool restart=clock>=0&&(clock<lastClock-1e-6||lastClock<0||now-shownAt>.5);
     double dt;
     if(clock<0){dt=lastWall>0?now-lastWall:0;}
     else{
-        if(clock<lastClock-1e-6||lastClock<0||now-shownAt>.5){
+        if(restart){
             face.reset(0x5eed0000u+look);
             // A popup can be the first rendered frame of a collision.
             if(hitAge>=0)dt=std::max(hitAge,1./120);
@@ -250,6 +263,13 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     // Sub-step so the filters behave the same at 60 Hz and 120 Hz.
     for(dt=std::min(dt,.25);dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));
     dress();
+    // Always integrate at simulation speed. Reuse only a quiet portrait for
+    // one 60 Hz beat. Capture runs retain every requested sample.
+    if(adaptive&&!restart&&frame&&paintedSkin==skin&&paintedInjury==injury&&paintedBulk==bulk&&
+       face.canHold(painted)){
+        ++reused;return frame;
+    }
+    painted=face;paintedSkin=skin;paintedInjury=injury;paintedBulk=bulk;
     double start=CACurrentMediaTime();
     pose(std::clamp(injury/80.,0.,1.));
     frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(320,320) antialiasingMode:SCNAntialiasingModeMultisampling4X];

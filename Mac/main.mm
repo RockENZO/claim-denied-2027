@@ -695,7 +695,11 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
-    if(argc>1&&!strcmp(argv[1],"--present"))return checkLaunch(app,window,view);
+    if(argc>1&&!strcmp(argv[1],"--present")){
+        bool portrait=argc>2&&!strcmp(argv[2],"face");
+        FaceCam::adaptive=portrait&&!(argc>3&&!strcmp(argv[3],"full"));
+        return checkLaunch(app,window,view,portrait);
+    }
     if(argc>1&&!strcmp(argv[1],"--golf")){
         assert(!saveEnabled);motion.enabled=false;motion.reveal=0;
         auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
@@ -828,6 +832,12 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&!strcmp(argv[1],"--reaction")){
         assert(!saveEnabled);
         if(!FaceCam::prepare())return 1;
+        bool profileView=argc>2&&!strcmp(argv[2],"profile");
+        if(profileView){
+            auto camera=FaceCam::lens;
+            camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=.122;
+            camera.position=xyz({.69,1.604,.42});[camera lookAt:xyz({0,1.598,.01})];
+        }
         if(argc>2&&!strcmp(argv[2],"front")){
             auto camera=FaceCam::lens;
             camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=.1;
@@ -842,7 +852,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 if(!photo)return 2;
                 if(i==0||i==45||i==54||i==84||i==118||i==144||argc>2&&!strcmp(argv[2],"video")){
                     auto rep=[NSBitmapImageRep imageRepWithData:photo.TIFFRepresentation];
-                    auto path=[NSString stringWithFormat:@".build/f02/%d-%03d.png",who,i];
+                    auto path=[NSString stringWithFormat:@".build/f02/%@%d-%03d.png",profileView?@"side-":@"",who,i];
                     if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:path atomically:YES])return 3;
                 }
             }
@@ -1779,6 +1789,7 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
+    FaceCam::adaptive=true;
     saveEnabled=true;Sheet::loadRecords();best=Sheet::records[Sheet::Checkout];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"commentary.level":@2}];
     Booth::level=std::clamp(int([NSUserDefaults.standardUserDefaults integerForKey:@"commentary.level"]),0,2);

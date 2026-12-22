@@ -10,6 +10,14 @@ static double channel(const Face &f,int i){
 
 int main(){
     const double dt=1./120;
+    Face prior,quiet;quiet.step(0,dt);quiet.step(0,dt);
+    assert(quiet.canHold(prior));quiet.step(0,dt);quiet.step(0,dt);
+    assert(!quiet.canHold(prior));
+    Face fast=prior;fast.step(1,dt);assert(!fast.canHold(prior));
+    fast=prior;fast.blinkAge=.08;assert(!fast.canHold(prior));
+    fast=prior;fast.gazeX=.15;assert(!fast.canHold(prior));
+    fast=prior;fast.reduced=true;assert(!fast.canHold(prior));
+    assert(!prior.canHold(quiet));
     // Idle: a settled face that still blinks and breathes.
     Face idle;int blinks=0;bool shut=false;
     for(int i=0;i<120*8;i++){

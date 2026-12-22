@@ -26,6 +26,14 @@ struct Face {
     double random(){seed=seed*1664525u+1013904223u;return (seed>>8)/16777216.;}
     void reset(uint32_t s=0x9e3779b9u){bool r=reduced;*this=Face();seed=s;style=s&3u;reduced=r;}
 
+    bool canHold(const Face &last)const{
+        double age=clock-last.clock;
+        if(age<0||age>=1./30-1e-6||style!=last.style||reduced!=last.reduced)return false;
+        if(blinkAge<.19||joltAge<.24||last.blink>.01)return false;
+        return std::max({std::abs(jaw-last.jaw),std::abs(squint-last.squint),std::abs(shock-last.shock),
+                         std::abs(gazeX-last.gazeX),std::abs(gazeY-last.gazeY),std::abs(tense-last.tense)})<.055
+            && std::max({std::abs(yaw-last.yaw),std::abs(pitch-last.pitch),std::abs(roll-last.roll)})<.012;
+    }
     // Advance by dt seconds toward a new stress sample.
     void step(double stress,double dt){
         stress=std::clamp(stress,0.,1.);
