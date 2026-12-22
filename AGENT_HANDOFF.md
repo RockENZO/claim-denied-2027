@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `91dd5b7`（Claude，BODY-05）。看 [Seats.jpg](Seats.jpg)，每两列左旧右新。碰碰车车身在 Mac/Dodgem.h：座舱、尾罩车名、电弧和 Seat，座椅按绘制出的身体前后滑动、垫高、补靠背，改车壳必须同步 floor、under() 和 ContactCheck.h 的 carSolid。人物腿和手臂在 Mac/Runner.h 用 hinge() 按真实骨长求解，够不到时抬脚跟，不再拉长骨头；物理腿长 .79 米比扫描的 .749 长，这是旧拉伸的来源，别靠改物理去修。滑板脚在 Mac/Street.h 移到井盖边缘以内，只改绘制，移 Tow.h 里的脚会让 Tests/tow.cpp 断言失败。Stunt.h 和 Tow.h 只加了供绘制查询的函数。改人物、服装或载具后跑 --contact（约 100 秒，超限返回 1）。余项在 BODY-06，下一条 READY 为 TOW-07。
+- 最新实现 `80bda3b`（Codex，TOW-07）。[拄杖恢复对照](CaneRecovery.jpg) 左旧右新。Kerb::Stick 随模拟和回放更新，Runner 的 pavement 只对行人启用，裙摆跟随解算后的膝踝。改动后跑 --street rise video 和 --contact。下一条 GOLF-05，按用户要求重点对照 Game Base 00:50–01:06 的车身受力、跳车布娃娃和场地。
+- 较早实现 `91dd5b7`（Claude，BODY-05）。看 [Seats.jpg](Seats.jpg)，每两列左旧右新。碰碰车车身在 Mac/Dodgem.h：座舱、尾罩车名、电弧和 Seat，座椅按绘制出的身体前后滑动、垫高、补靠背，改车壳必须同步 floor、under() 和 ContactCheck.h 的 carSolid。人物腿和手臂在 Mac/Runner.h 用 hinge() 按真实骨长求解，够不到时抬脚跟，不再拉长骨头；物理腿长 .79 米比扫描的 .749 长，这是旧拉伸的来源，别靠改物理去修。滑板脚在 Mac/Street.h 移到井盖边缘以内，只改绘制，移 Tow.h 里的脚会让 Tests/tow.cpp 断言失败。Stunt.h 和 Tow.h 只加了供绘制查询的函数。改人物、服装或载具后跑 --contact（约 100 秒，超限返回 1）。余项在 BODY-06，当时下一条为 TOW-07。
 - 较早实现 `7b8ba0e`（Codex，FACE-03）。[四人侧脸](FaceProfiles.jpg) 左起同一时刻旧、新、撞击闭眼与反应窗。Mac/Reaction.h 使用头部局部视线，Face::canHold 限定画面复用，离线截图仍逐帧。锁屏时无法测前台 FPS，见 FACE-04。全身角色与几何另见 FACE-05。
 - 较早实现 `0d34899`（Claude，LIFE-02）。看 [Rest.jpg](Rest.jpg)，前四行左旧右新。姿势在 Unreal/Source/Claims/Rest.h：stand、sit、lie 三个关键姿势，recline() 按时间插值，骨长保持不变，wear() 给出每个扫描的背、臀、掌厚度。District::errand 是 Idle / Bed / Stove，asleep 为真才由 Mac/Home.h 的 homeEvents() 结算休息并存档，别挪回按键处。Mac/Bedding.h 的 Bedding 按真实蒙皮顶点压出凹陷，Hob 管火、锅盖、蒸汽和黑烟。黑烟用正片叠底混合，普通透明混合下深色贴图几乎不显示。床面高 0.50 米，改高度要同时改 Rest::bed。家具用 Blinn、人物用 PBR，灯离人近会过曝，所以躺下时调暗床头灯。存档格式未变。
 - 较早实现 `c62693c`（Claude，CART-05）。看 [PushOff.jpg](PushOff.jpg)，前三行左旧右新。步态在 Stunt.h：footing 从双脚站立（0）过渡到踩架蹬地（1），kick() 管右脚着地与摆动，着地时锚定世界坐标，腿到极限就离地。旧的跑步动画剪辑、travel 和 gait() 已删除。不上车时按住刹车停稳 0.7 秒即 stopped，松开则继续推。Duel::verdict() 判回合胜负，双方都停稳时比 barGap，其余比金额。pullback 只驱动 main.mm 的楼沿外镜头。改推车姿势会改变弃车结果，固定出手时刻（测试 522，--district 500，--take 522，Ed 484/500/528）要一起复核。本轮按协调者安排先做 CART-05，锁内任务已从 LIFE-02 改为 CART-05，这不是 Rock 本人的批复。
@@ -46,7 +47,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 BODY-05（不同体型和服装的接触与穿插），界面余项见 UX-05，推车剩余见 CART-04（待真人）、CART-06，高尔夫余项见 GOLF-05、GOLF-06。TOW-06 余项见 TOW-07。面部与性能余项见 FACE-04、FACE-05，住房见 LIFE-03、LIFE-04。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 下一条 READY 是 GOLF-05，服装余项见 BODY-06，界面余项见 UX-05，推车剩余见 CART-04（待真人）、CART-06，高尔夫余项见 GOLF-05、GOLF-06。牵引滑板余项见 TOW-08。面部与性能余项见 FACE-04、FACE-05，住房见 LIFE-03、LIFE-04。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
