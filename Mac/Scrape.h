@@ -30,11 +30,22 @@ static float scrapeLevel(const Game &g){
     double rub=g.mounted?g.drag*.75:g.skid;
     return float(std::clamp(g.vel.len()/6.45,0.,1.)*rub*.55);
 }
-static void scrape(float level){
-    static AVAudioPlayer *player;
+// Voice 0 is the player, voice 1 is Ed in the duel.
+static void scrape(float level,int voice=0,float pan=0){
+    static AVAudioPlayer *players[2];
+    auto &player=players[voice];
     if(level<.01f){if(player.playing)[player pause];return;}
-    if(!player){player=[[AVAudioPlayer alloc]initWithData:scrapeWave() error:nil];player.numberOfLoops=-1;}
-    player.volume=level;if(!player.playing)[player play];
+    if(!player){player=[[AVAudioPlayer alloc]initWithData:scrapeWave() error:nil];player.numberOfLoops=-1;
+        // Different shoes: start elsewhere in the loop and run slightly slower.
+        if(voice){player.enableRate=YES;player.rate=.88f;player.currentTime=.9;}}
+    player.volume=level;player.pan=pan;if(!player.playing)[player play];
+}
+static void hush(){scrape(0);scrape(0,1);}
+// Left or right of the current shot, never fully in one ear.
+static float scrapePan(const Game &g){
+    F3 to=point(g.cart)-cam.simdWorldPosition;
+    float away=simd_length(to);
+    return away<.01f?0:std::clamp(1.6f*simd_dot(to/away,cam.simdWorldRight),-.7f,.7f);
 }
 static SCNNode *rubber[2][Game::markCount][2];
 static void syncMarks(const Game &g,int who){

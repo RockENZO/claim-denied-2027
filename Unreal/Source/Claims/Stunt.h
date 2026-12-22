@@ -102,8 +102,10 @@ struct Game {
     void crouch(){crouchAmount=1;lean=.8;seat();}
     void posture(bool brake){
         if(mounted){
-            ride=std::min(1.,ride+dt/.45);
-            drag+=((brake&&ride>=1?1.:0.)-drag)*std::min(1.,dt*(brake?7:5));
+            // Once the cart has stopped, step back down and stand behind it.
+            bool halted=rest>0;
+            ride=halted?std::max(0.,ride-dt/.6):std::min(1.,ride+dt/.45);
+            drag+=((brake&&ride>=1&&!halted?1.:0.)-drag)*std::min(1.,dt*(brake&&!halted?7:5));
         }
         bool push=phase==Drive&&!brake&&!mounted&&vel.z>-6.4;
         drive+=((push?1.:0.)-drive)*std::min(1.,dt*7);
@@ -112,7 +114,8 @@ struct Game {
         if(phase==Drive)crouchAmount=std::max(0.,crouchAmount-dt/.45);
         braking=slide;
         double on=ease(ride);
-        lean=.59+.21*crouchAmount+.09*drive*(1-crouchAmount)-.25*skid;
+        lean=.59+.21*crouchAmount+.09*drive*(1-crouchAmount)-.42*skid;
+        if(mounted&&rest>0)lean-=.05*(1-on);
         if(mounted)lean+=(.5-.16*drag-lean)*on;
     }
     void seat(){
@@ -120,9 +123,9 @@ struct Game {
         double weight=std::clamp(vel.len()/2.,0.,1.);
         double cycle=travel/gait(),size=stature;
         body[0].y-=size*weight*(.018+.029*std::cos(4*3.14159265*(cycle-.12)));
-        // Hips drop for the start and sit back against a skid.
-        body[0].y-=size*(.1*crouchAmount+.13*skid);
-        body[0].z+=size*.06*crouchAmount;
+        // Hips drop for the start. In a skid the body hangs low off the handle on straight arms.
+        body[0].y-=size*(.1*crouchAmount+.34*skid);
+        body[0].z+=size*(.06*crouchAmount-.08*skid);
         double on=ease(ride);
         // Ride stance: weight back over the rear edge so the knees clear the basket.
         // Dragging a foot sits the hips down and further back.
@@ -136,7 +139,8 @@ struct Game {
         double tilt=lean-.59;
         for(int i:{1,2}){
             V o=(pose[i]-pose[0])*size;
-            o.y+=i==1?(body[0].y-cart.y-.96*size)*.65*(1-on):0;
+            // The skid lowers the whole trunk with the hips; it must not shorten the spine as well.
+            o.y+=i==1?(body[0].y-cart.y-(.96-.34*skid)*size)*.65*(1-on):0;
             body[i]=body[0]+rotate(o,-tilt);
         }
         for(int i=0;i<2;i++){
@@ -167,7 +171,7 @@ struct Game {
             }
             if(skid>0){
                 // Heels dig in ahead of the hips and slide with the cart.
-                V plant=cart+V{sign*.17*size,.13*size,standoff(i?.84:.97)};
+                V plant=cart+V{sign*.17*size,.13*size,standoff(i?.66:.78)};
                 ankle=ankle*(1-skid)+plant*skid;
                 if(skid>.5)foot.planted=false;
             }
@@ -389,7 +393,7 @@ struct Game {
             seat();
             leaveMarks();
             if(cart.z<=-25.1 || time>12) eject(false);
-            else if(mounted&&ride>=1&&vel.z>-.02){
+            else if(mounted&&(rest>0||(ride>=1&&vel.z>-.02))){
                 rest+=dt;vel={};
                 if(rest>.7){stopped=true;phase=Result;}
             }

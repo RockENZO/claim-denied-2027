@@ -471,14 +471,14 @@ static bool resultVisible(){
 -(void)tick:(NSTimer*)timer{
     static double last=CACurrentMediaTime(),acc=0;
     double now=CACurrentMediaTime();double frameTime=std::min(.06,now-last);acc+=frameTime;last=now;
-    if(!NSApp.isActive||!self.window.isKeyWindow){[Booth::host stop];[Booth::monitor stop];acc=0;scrape(0);Links::sound(false);return;}
+    if(!NSApp.isActive||!self.window.isKeyWindow){[Booth::host stop];[Booth::monitor stop];acc=0;hush();Links::sound(false);return;}
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     if(FaceCam::live())self.hud.needsDisplay=YES;
     if(Sheet::advance(frameTime))self.hud.needsDisplay=YES;
     [self poll:profile];
-    if(Booth::paused){acc=0;scrape(0);Links::sound(false);return;}
+    if(Booth::paused){acc=0;hush();Links::sound(false);return;}
     if(!menu&&!town&&outdoors&&!replay&&hill.state==Canyon::Ready&&Booth::slate<2.8){
         Booth::roll(frameTime);
         self.hud.needsDisplay=YES;
@@ -492,7 +492,11 @@ static bool resultVisible(){
     bool onStreet=!menu&&!town&&street&&!life.unconscious();
     const Tow *skater=onStreet?&currentTow():nullptr;
     float skid=skater&&skater->phase==Tow::Ride?float(skater->slide*.5):0;
-    scrape(onRoof?scrapeLevel(replay&&cursor<tape.size()?tape[cursor]:game):skid);
+    const Game &near=replay&&cursor<tape.size()?tape[cursor]:game;
+    bool both=onRoof&&match.enabled&&(!replay||cursor<rivalTape.size());
+    scrape(onRoof?scrapeLevel(near):skid,0,both?scrapePan(near):0);
+    // Ed is one lane further away.
+    scrape(both?scrapeLevel(opponent())*.6f:0,1,both?scrapePan(opponent()):0);
     bool showing=resultVisible();
     if(!showing)Receipt::reset();
     else if(Receipt::advance(frameTime))self.hud.needsDisplay=YES;
@@ -1645,6 +1649,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 };
                 SCNVector3 me=[view projectPoint:xyz(game.body[2])],them=[view projectPoint:xyz(opponent().body[2])];
                 printf("frame %d: player head (%.0f,%.0f) rival head (%.0f,%.0f), cart heights %.0f / %.0f px\n",frame,me.x,me.y,them.x,them.y,tall(cart),tall(rivalCart));
+                printf("frame %d: scrape %.2f pan %+.2f, ed %.2f pan %+.2f\n",frame,scrapeLevel(game),scrapePan(game),scrapeLevel(opponent())*.6f,scrapePan(opponent()));
             }
             [SCNTransaction flush];(void)view.snapshot; NSImage *pic=view.snapshot;
             pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];

@@ -86,6 +86,11 @@ int main(){
                 std::abs((s.body[3+2*k]-s.body[1]).len()-(pose[3+2*k]-pose[1]).len()),
                 std::abs((s.body[4+2*k]-s.body[3+2*k]).len()-(pose[4+2*k]-pose[3+2*k]).len())});
             assert(s.gripGap()<=1e-9);
+            if(s.skid>.9){
+                // Low hang behind the cart with the spine at full length.
+                assert(s.body[0].y<.68);
+                assert(std::abs((s.body[1]-s.body[0]).len()-(pose[1]-pose[0]).len())<.03);
+            }
             if(s.skid>.6)assert(s.body[8].z<s.body[0].z&&s.body[10].z<s.body[0].z);
         }
         assert(top>6.4&&minLean<.4&&armError<1e-6&&!s.braking);

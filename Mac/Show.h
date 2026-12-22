@@ -215,14 +215,17 @@ static Booth::Script::Moment ending(const Game &g,const Roof::Duel &m){
     const int diff=last?m.playerWins-m.rivalWins:Roof::Duel::points(g)-Roof::Duel::points(m.rival);
     return diff>0?(last?S::DuelWon:S::RoundWon):diff<0?(last?S::DuelLost:S::RoundLost):last?S::DuelTied:S::RoundTied;
 }
+static NSString *takeNote(const Game &g){
+    return g.stopped?[NSString stringWithFormat:@"parked %.1f m",g.barGap()]:[NSString stringWithFormat:@"%d boxes",g.hits];
+}
 static void drawRoof(const Game &g){
     if(!replay&&match.done(g)){
         if(match.enabled){
             int diff=match.playerWins-match.rivalWins;
             NSString *heading=match.round==3?(diff>0?[talent() stringByAppendingString:@" wins"]:diff<0?@"ed wins":@"dead heat"):[NSString stringWithFormat:@"round %d / 3",match.round];
             settlement(g.worst,g.impact,heading,Booth::caption(ending(g,match)),
-                @[@[[NSString stringWithFormat:@"%@   /   %d boxes",talent(),g.hits],cash(Duel::points(g))],
-                  @[[NSString stringWithFormat:@"ed   /   %d boxes",match.rival.hits],cash(Duel::points(match.rival))]],
+                @[@[[NSString stringWithFormat:@"%@   /   %@",talent(),takeNote(g)],cash(Duel::points(g))],
+                  @[[NSString stringWithFormat:@"ed   /   %@",takeNote(match.rival)],cash(Duel::points(match.rival))]],
                 [NSString stringWithFormat:@"%@   %d – %d   ED",talent(),match.playerWins,match.rivalWins],
                 match.round==3?@"rematch":@"next round");
         }else{
@@ -254,10 +257,10 @@ static void drawRoof(const Game &g){
     }
     if(match.enabled){
         const auto &other=opponent();
-        type([NSString stringWithFormat:@"ed    %d/5 boxes",other.hits],1238,111,19,paper,1);
+        type(other.stopped?[@"ed    " stringByAppendingString:takeNote(other)]:other.mounted&&other.phase==Game::Drive?[NSString stringWithFormat:@"ed    barrier %.1f m",other.barGap()]:[NSString stringWithFormat:@"ed    %d/5 boxes",other.hits],1238,111,19,paper,1);
     }
     if(g.phase==Game::Ready){
-        if(match.enabled)banner([NSString stringWithFormat:@"outscore ed   /   round %d of 3",match.round],@"five boxes or a clean park to score");
+        if(match.enabled)banner([NSString stringWithFormat:@"outscore ed   /   round %d of 3",match.round],match.plan()==Duel::Park?@"ed plans to park. get closer, or flatten five boxes":@"ed is after the boxes. so are you");
         else banner(@"bail out and flatten five boxes",@"or hop on and park at the striped barrier");
         controls({{@"events",padUI?@"B":@"ESC"},{@"push",padUI?@"A":@"SPACE"}});
     }else if(g.phase==Game::Drive){
