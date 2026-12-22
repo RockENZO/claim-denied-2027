@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现见 git log（Claude，GOLF-04）。看 [GolfSets.jpg](GolfSets.jpg)：首行 --golf statue 同机位第 48、60 帧旧/新交替（新增扬尘，背景多了城堡），第二行 --golf fort，末行 --golf shark。Golf.h 新增 sets[]（Set：中心、朝向、半尺寸、下沉），setBase/setLocal/setWorld 换算，setPush 供车与身体碰撞；smashed 与 paidStatues 的第 3、4 位是城堡和鲨鱼，各 $600，计入 statuesBroken。碎块是 blocks[][]，扬尘是 puffs[]（dust()），都在 Golf 内，回放重算。knock() 处理碎片与车斗、所有人肢体、彼此的碰撞，只改碎片。coming() 优先返回真会擦身而过的来物，并标出是否为有人驾驶的车；只对有人驾驶的车 bracing 挡车。干草地抓地 9.5（沙 5）。注意：Tests/golf.cpp 的 90 秒正弦路线对物理很敏感，改抓地或布景后先跑 ./test.sh。
+- 最新实现 `a0ae68f`（Claude，CART-03）。看 [ParkingDuel.jpg](ParkingDuel.jpg)，左旧右新，同一模拟帧。Ed 的打法在 Duel.h 的 plan()，只取决于回合和比分，停车距离在 target()，制动距离用 stopping() 估算；改拖脚减速度须同步 stopping()。急刹低挂由 Stunt.h 的 skid 驱动，改髋部位置后要看 --preview 打印的 grip stretch，必须小于 1（physics grip gap 查不出渲染手臂超伸）。停稳后 rest 大于 0，ride 反向走回 0，人下车站直。Mac/Scrape.h 有两路声音，停止时用 hush()。--preview duel 会打印两路音量与声像。下一条 READY 为 UX-04。
+- 较早实现 `be2e6e2`（Claude，GOLF-04）。看 [GolfSets.jpg](GolfSets.jpg)：首行 --golf statue 同机位第 48、60 帧旧/新交替（新增扬尘，背景多了城堡），第二行 --golf fort，末行 --golf shark。Golf.h 新增 sets[]（Set：中心、朝向、半尺寸、下沉），setBase/setLocal/setWorld 换算，setPush 供车与身体碰撞；smashed 与 paidStatues 的第 3、4 位是城堡和鲨鱼，各 $600，计入 statuesBroken。碎块是 blocks[][]，扬尘是 puffs[]（dust()），都在 Golf 内，回放重算。knock() 处理碎片与车斗、所有人肢体、彼此的碰撞，只改碎片。coming() 优先返回真会擦身而过的来物，并标出是否为有人驾驶的车；只对有人驾驶的车 bracing 挡车。干草地抓地 9.5（沙 5）。注意：Tests/golf.cpp 的 90 秒正弦路线对物理很敏感，改抓地或布景后先跑 ./test.sh。
 - 较早实现 `c747083`（Codex，GOLF-03）。见 [GolfLens.jpg](GolfLens.jpg)。跟车距离保持稳定，遮挡物按视线淡出。Mac/GolfAudio.h 合成电机、轮胎、涉水声，翻车判定在 Golf::bail 记下，避免主动跳车后空车翻覆误播。--golf long 和 --golf stress 离线核对镜头。真人试听、前台性能和接触见 GOLF-05。
 - 较早实现 `f09c3a2`（Claude，GOLF-02）。看 [Groundskeepers.jpg](Groundskeepers.jpg)：前两行同帧上旧下新，第三行场务挡车、被撞趴在车头，末行侧翻与雕像碎裂。人员在 Unreal/Source/Claims/Golf.h 的 posts[]、Person，复用 People 的 balance/evade/release/recover/complain，新增 People::halt 蹲身挡车。被撞后 topple() 用地形、水、scenery()（树干、印章、雕像）与 cartBox()（车斗、座椅靠背、车顶，车头上方敞开）求解。只在 Drive 时计入场务与会员，空车撞到不算钱。碎片是 Chip（p、v、e、w），burst() 发射，fly() 处理地面与水。翻车用 roll/rollRate 绕一侧轮胎转动，world() 已含此旋转，绘制用 world({}) 与 bank+roll。录像改为 GolfTape：只存输入，每 480 拍存一份完整 Golf，回放重算，所以状态必须全在 Golf 内。--golf keeper|roll|statue 固定机位复现。下一项 GOLF-03。
 - 较早实现 `fb44e44`（Codex，GOLF-01）。[高尔夫车实机](Golf.jpg) 第六张卡，数字 7，键码 26。Unreal/Source/Claims/Golf.h 固定步长运行，Mac/GolfScene.h 的 Links 读取实时或录像状态。按 E / RB 离座后以演员为镜头目标，3.6 秒后只结算一次。--golf video 与 Tests/golf.cpp 复测。球场地面与物理共用 height()。新道具须同步碰撞与相机，新增状态放 Golf 内，禁止回放发钱。下一项 GOLF-02。
@@ -40,7 +41,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 CART-03（按 BACKLOG 顺序），高尔夫余项见 GOLF-05、GOLF-06。TOW-06 余项见 TOW-07。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
+- 下一条 READY 是 UX-04（按 BACKLOG 顺序），推车剩余见 CART-04（待真人）、CART-05，高尔夫余项见 GOLF-05、GOLF-06。TOW-06 余项见 TOW-07。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。CART-01 的 454 组基线仍为 27 胜、最多 6 箱、峰值 11.89 m/s。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
