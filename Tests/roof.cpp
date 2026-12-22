@@ -65,7 +65,7 @@ int main(){
     {
         // Start crouch: lower hips, chest over the handle, rear foot back; gone after the first steps.
         Game s;s.crouch();
-        assert(s.lean>.79&&s.body[0].y<.87&&s.body[8].z-s.body[10].z>.35&&s.gripGap()<=0);
+        assert(s.lean>.79&&s.body[0].y<.87&&s.body[10].z-s.body[8].z>.35&&s.gripGap()<=0);
         s.phase=Game::Drive;
         double armError=0;
         for(int i=0;i<60;i++){
@@ -104,6 +104,43 @@ int main(){
         assert(s.phase==Game::Result&&s.impact<12);
         printf("brake: %.2f m/s to 0 in %.2f s over %.2f m, lean %.2f rad, arm bone error %.1e m, bail from rest peak %.2f m/s\n",
                top,stopTicks*dt,stopDistance,minLean,armError,s.impact);
+    }
+    // Scooter push: left foot fixed to the rack, right foot kicks, for every height.
+    for(double size:{1.60/1.78,1.,1.97/1.78}){
+        Game k;k.stature=size;k.crouch();k.phase=Game::Drive;
+        int kicks=0,ground=0,ticks=0;double rack=0,held=0,step=0,arm=0;
+        for(int i=0;i<470;i++){
+            V foot=k.body[10],old=k.cart;bool down=k.feet[1].planted;
+            k.step(0,false);
+            rack=std::max(rack,(k.body[8]-k.rackFoot()).len());
+            assert(!k.feet[0].planted);
+            if(down&&k.feet[1].planted)held=std::max(held,(k.body[10]-foot).len());
+            step=std::max(step,(k.body[10]-foot-(k.cart-old)).len());
+            arm=std::max(arm,k.gripGap());
+            assert(k.body[10].y>.145*size-1e-9);
+            kicks+=!down&&k.feet[1].planted;ground+=k.feet[1].planted;ticks++;
+        }
+        printf("push %.0f cm: %d kicks, foot down %.0f%%, rack foot drift %.1e m, planted slip %.1e m, kick foot step %.3f m, hand gap %.3f\n",
+               size*178,kicks,100.*ground/ticks,rack,held,step,arm);
+        assert(rack<1e-9&&held<1e-9&&kicks>=5&&step<.1&&arm<=1e-9);
+    }
+    // Braking on foot: settles once held at a standstill, pays for the gap, and lets go again if released.
+    {
+        int parked=0,barred=0,top=0;
+        for(int brake=300;brake<=520;brake+=2){
+            Game p;p.crouch();p.phase=Game::Drive;
+            for(int i=0;i<1500&&p.phase!=Game::Result;i++)p.step(0,i>=brake);
+            assert(p.phase==Game::Result);
+            if(!p.stopped){barred++;continue;}
+            parked++;top=std::max(top,p.score());
+            assert(p.time<12&&!p.hits&&p.impact==0&&p.score()==p.parkPay()&&p.score()<=Game::parkFee);
+            assert(p.body[0].y>.88&&p.body[8].y<.2&&p.body[10].y<.2&&p.gripGap()<=1e-6);
+        }
+        assert(parked&&barred);
+        Game p;p.crouch();p.phase=Game::Drive;
+        for(int i=0;i<460;i++)p.step(0,i>=300&&i<440);
+        assert(p.phase==Game::Drive&&!p.stopped&&p.rest==0&&p.vel.len()>.5);
+        printf("brake on foot: %d parked, %d hit the bar, best $%d\n",parked,barred,top);
     }
     Game g;g.phase=Game::Drive;
     for(int i=0;i<2200;i++)g.step(0,true);

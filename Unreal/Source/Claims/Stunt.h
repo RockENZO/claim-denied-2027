@@ -17,7 +17,6 @@ constexpr Joint braces[]={{0,2},{3,5},{7,9},{1,7},{1,9},{0,3},{0,5}};
 constexpr V pose[]={{0,.96,1.26},{0,1.29,1.03},{0,1.54,.93},{-.36,1.1,.9},{-.29,1.055,.64},{.36,1.1,.9},{.29,1.055,.64},{-.14,.5,1.18},{-.16,.15,1.39},{.14,.5,1.18},{.16,.15,1.13}};
 constexpr double dt=1./120;
 constexpr double gravity=9.81;
-constexpr double stride=2.82;
 constexpr double wheelRadius=.056;
 inline double dot(V a,V b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 inline V unit(V a){return a*(1/std::max(1e-8,a.len()));}
@@ -30,7 +29,8 @@ inline V groundImpact(V velocity,V normal,double restitution,double friction){
     double loss=std::min(1.,friction*(closing+rebound)/std::max(1e-9,slip.len()));
     return slip*(1.-loss)+normal*rebound;
 }
-struct Foot { V anchor; bool planted=false; };
+// The kicking foot: anchored in the world while it pushes, then carried forward.
+struct Foot { V anchor; bool planted=false; double swing=1; };
 struct Crate { V p,v; bool hit=false; double spin=0,omega=0;
     // Yaw torque about the box centre. A 1 m cube has I/m = 1/6.
     void kick(V contact,V dv){
@@ -49,14 +49,13 @@ struct Game {
     std::array<V,11> body{},prev{};
     std::array<Crate,30> crates{};
     Foot feet[2];
-    double travel=0, wheelAngle=0, pitch=0, pitchRate=0;
+    double wheelAngle=0, pitch=0, pitchRate=0;
     bool rebounded=false;
     double time=0,fall=0,rest=0,impact=0;
     int hits=0, worst=0;
     bool manual=false;
     double heft=1;   // performer mass relative to the 79 kg reference
     double stature=1;   // performer height relative to 1.78 m; scales limbs and contact radii
-    double gait()const{return stride*stature;}
     // Push pose for this height. Hands stay on the handle, the body scales around the grip.
     // Tall people reach down to it, so they stand closer to keep their elbows bent.
     double standoff(double z)const{return pose[4].z+(z-pose[4].z)*stature-1.1*std::max(0.,stature-1);}
@@ -67,6 +66,37 @@ struct Game {
     // Torso pitch in radians (0.59 is the running push). The start crouch,
     // drive lean and braking lean back blend around it; the renderer reads it.
     double lean=.59, crouchAmount=0, drive=0, skid=0;
+    // Pushing, scooter style: the left foot rides the lower rack while the right one kicks
+    // the roof. footing blends from standing on both feet (0) to that stance (1).
+    double footing=0, pullback=0;   // pullback drives the wide braking shot; drawing only
+    static constexpr double kickTime=.42,kickAhead=.28,kickBehind=.42;
+    double pushHip()const{return standoff(pose[0].z)-.13*stature;}
+    V rackFoot()const{return cart+V{-.125,shelf+.145*stature,.40+.14*stature};}
+    V landing()const{return cart+V{.15*stature+vel.x*.05,.145*stature,pushHip()-kickAhead*stature};}
+    // Drawn sole pitch: peels toe-down behind the hips, levels out before landing.
+    double peel()const{double t=feet[1].swing;return feet[1].planted?0:-1.15*footing*ease(t/.2)*(1-ease((t-.45)/.45));}
+    void kick(){
+        Foot &f=feet[1];
+        if(f.planted){
+            V o=f.anchor-cart;
+            // Leave the ground once the leg has run out of reach, never drag the sole.
+            if(o.z>=pushHip()+kickBehind*stature||std::abs(o.x-.12*stature)>.27*stature){f.planted=false;f.swing=0;f.anchor=o;}
+        }else{
+            f.swing=std::min(1.,f.swing+dt/kickTime);
+            if(f.swing>=1&&footing>=1&&skid<.01&&!mounted){f.planted=true;f.anchor=landing();}
+        }
+    }
+    V kickFoot()const{
+        const Foot &f=feet[1];
+        if(f.planted)return f.anchor;
+        double t=f.swing,h=t*t*(3-2*t),size=stature;
+        V from=cart+f.anchor,to=landing(),at=from*(1-h)+to*h;
+        // Follow through behind, come down already moving back with the roof.
+        at.z+=.45*kickTime*std::max(0.,-vel.z)*t*(1-t)*(1-2*t);
+        double arc=std::sin(3.14159265*t);
+        at.y=.145*size+.30*size*arc*arc*(1.4-.8*t);
+        return at;
+    }
     bool braking=false;
     // Riding: after a run-up the performer hops onto the lower rack, coasts, and
     // can drag one foot to stop. ride blends running to standing, drag is the foot brake.
@@ -99,7 +129,11 @@ struct Game {
     // A planted foot stays in world space. During swing, bring it forward
     // before the next stance. Keep joint targets in the replay, not the renderer.
     // Set position on the start line: low hips, rear foot back, chest over the handle.
-    void crouch(){crouchAmount=1;lean=.8;seat();}
+    void crouch(){
+        crouchAmount=1;footing=1;lean=.8;
+        feet[1].planted=true;feet[1].anchor=cart+V{.15*stature,.145*stature,pushHip()+.3*stature};
+        seat();
+    }
     void posture(bool brake){
         if(mounted){
             // Once the cart has stopped, step back down and stand behind it.
@@ -113,16 +147,24 @@ struct Game {
         skid+=((slide?1.:0.)-skid)*std::min(1.,dt*(slide?9:5));
         if(phase==Drive)crouchAmount=std::max(0.,crouchAmount-dt/.45);
         braking=slide;
+        // Hopping on keeps the left foot where it already stands.
+        if(!mounted||rest>0)footing=std::clamp(footing+(phase==Drive&&!brake&&!mounted?dt/.3:-dt/.22),0.,1.);
+        kick();
+        double wide=phase==Drive&&(slide||drag>.3||rest>0)?1:0;
+        pullback+=std::clamp(wide-pullback,-dt/.8,dt/1.1);
         double on=ease(ride);
-        lean=.59+.21*crouchAmount+.09*drive*(1-crouchAmount)-.42*skid;
+        double back=ease((kickFoot().z-cart.z-(pushHip()-kickAhead*stature))/((kickAhead+kickBehind)*stature));
+        lean=.59+.21*crouchAmount+(.05+.05*back)*drive*(1-crouchAmount)-.42*skid;
         if(mounted&&rest>0)lean-=.05*(1-on);
         if(mounted)lean+=(.5-.16*drag-lean)*on;
     }
     void seat(){
         for(int i=0;i<11;i++)body[i]=cart+stance(i);
-        double weight=std::clamp(vel.len()/2.,0.,1.);
-        double cycle=travel/gait(),size=stature;
-        body[0].y-=size*weight*(.018+.029*std::cos(4*3.14159265*(cycle-.12)));
+        double size=stature,push=ease(footing);
+        // The hips sink and the chest follows as the kicking leg extends behind.
+        double back=ease((kickFoot().z-cart.z-(pushHip()-kickAhead*size))/((kickAhead+kickBehind)*size));
+        body[0].z+=(pushHip()-stance(0).z)*push;
+        body[0].y-=size*push*(.03+.035*back);
         // Hips drop for the start. In a skid the body hangs low off the handle on straight arms.
         body[0].y-=size*(.1*crouchAmount+.34*skid);
         body[0].z+=size*(.06*crouchAmount-.08*skid);
@@ -136,7 +178,7 @@ struct Game {
         }
         body[1].y+=(body[0].y-.96*size)*.65;
         // Pitch the neck and head about the hips; hands stay on the handle.
-        double tilt=lean-.59;
+        double tilt=lean-.59;   // lean already carries the kick
         for(int i:{1,2}){
             V o=(pose[i]-pose[0])*size;
             // The skid lowers the whole trunk with the hips; it must not shorten the spine as well.
@@ -144,47 +186,27 @@ struct Game {
             body[i]=body[0]+rotate(o,-tilt);
         }
         for(int i=0;i<2;i++){
-            auto &foot=feet[i];
-            double u=std::fmod(cycle+i*.5,1.);
             double sign=i?1:-1;
             V ankle=cart+stance(8+2*i);
-            if(weight>.01){
-                V dir=unit(vel);
-                V base=cart+V{sign*.14*size,.145*size,stance(0).z};
-                if(u<.24){
-                    if(!foot.planted)foot.anchor=base+dir*((.12-u)*gait());
-                    foot.planted=true;
-                    ankle=foot.anchor;
-                }else{
-                    foot.planted=false;
-                    double t=(u-.24)/.76;
-                    double arc=std::sin(3.14159265*t);
-                    double off=-.12+.24*t*t*(3-2*t)-.76*t*(1-t)*(1-2*t);
-                    ankle=base+dir*(gait()*off)+V{0,size*.34*arc*arc*(1.4-.8*t),0};
-                }
-                ankle=(cart+stance(8+2*i))*(1-weight)+ankle*weight;
-            }else foot.planted=false;
-            if(crouchAmount>0){
-                // Staggered start: left foot back, right foot under the hips.
-                V set=cart+stance(8+2*i)+V{0,0,(i?-.06:.34)*size};
-                ankle=ankle*(1-crouchAmount)+set*crouchAmount;
+            if(footing>0){
+                V on=i?kickFoot():rackFoot();
+                if(!i)ankle.y+=.07*size*std::sin(3.14159265*footing);
+                ankle=ankle*(1-push)+on*push;
             }
             if(skid>0){
                 // Heels dig in ahead of the hips and slide with the cart.
                 V plant=cart+V{sign*.17*size,.13*size,standoff(i?.66:.78)};
                 ankle=ankle*(1-skid)+plant*skid;
-                if(skid>.5)foot.planted=false;
             }
             if(mounted){
                 // Left foot steps up first. The right one follows, and comes down again to brake.
                 double step=ease(ride*1.7-(i?.7:0));
                 V rack=cart+V{sign*.125,shelf+.145*size,.40+.1*size};
-                ankle=ankle*(1-step)+rack*step+V{0,.11*size*std::sin(3.14159265*step),0};
+                ankle=ankle*(1-step)+rack*step+V{0,(i||rest>0?.11:0)*size*std::sin(3.14159265*step),0};
                 if(i){
                     V scrape=cart+V{.19*size,.145*size,.40+.72*size};
                     ankle=ankle*(1-drag)+scrape*drag;
                 }
-                foot.planted=false;
             }
             V thigh=body[0]+V{sign*.1*size,-.09*size,0};
             if(mounted){
@@ -223,6 +245,8 @@ struct Game {
         for(int i=0;i<4;i++)letgo[i]=body[7+i]-body[0];
         for(int i=0;i<11;i++)
             prev[i]=body[i]-(vel+V{(i%2?.4:-.4),voluntary?4.35:1.25,-.25-pose[i].y*1.65})*dt;
+        // The rack foot steps back out from under the basket as the body springs up.
+        if(voluntary&&!mounted)for(int i:{7,8})prev[i].z-=(i==8?1.5:.75)*footing*dt;
     }
     static constexpr int boxFee=200,impactFee=20,bailFee=300,rideFee=15,parkFee=500;
     static constexpr double parkRange=4;
@@ -383,7 +407,6 @@ struct Game {
                 vel.z=std::clamp(vel.z+(brake?7.5:-4.6)*dt,-6.45,0.);
             }
         }
-        travel+=vel.len()*dt;
         wheelAngle+=vel.z*dt/wheelRadius;
         cart=cart+vel*dt;
         double limit=lane==0?7.4:2.65;
@@ -393,10 +416,11 @@ struct Game {
             seat();
             leaveMarks();
             if(cart.z<=-25.1 || time>12) eject(false);
-            else if(mounted&&(rest>0||(ride>=1&&vel.z>-.02))){
+            else if(mounted?rest>0||(ride>=1&&vel.z>-.02):brake&&cart.z<-1&&vel.z>-.02){
+                // Stopping dead on the heels counts as parked too, if the brake is held.
                 rest+=dt;vel={};
                 if(rest>.7){stopped=true;phase=Result;}
-            }
+            }else rest=0;
         }
         if(phase!=Fall)return;
         fall+=dt;

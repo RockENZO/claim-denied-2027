@@ -1,10 +1,15 @@
 // Bake a small set of skeletal poses once. Replay samples the same poses from simulation time.
-static SCNNode *starter;
+static SCNNode *starter,*marshal;   // the marshal waits by the stop bar
 static SCNGeometry *crewPose[2][13];
 static void prepareCrew(){
     for(int role=0;role<2;role++){
         SCNMaterial *shirt=[fabric copy];
-        shirt.multiply.contents=rgb(role?0xffc48a:0x86abc3);
+        if(!role)shirt.multiply.contents=rgb(0x86abc3);
+        else shirt.shaderModifiers=@{SCNShaderModifierEntryPointSurface:   // black work clothes, skin untouched
+            @"#pragma body\n"
+            @"float3 col = _surface.diffuse.rgb;\n"
+            @"float cloth = 1.0-smoothstep(-0.01,0.03,col.r-col.b);\n"
+            @"_surface.diffuse.rgb = mix(col, col*0.22+0.006, cloth);"};
         auto mesh=[SCNNode node];
         for(int f=0;f<=12;f++){
             double t=f/12.;
@@ -21,19 +26,28 @@ static void prepareCrew(){
                     p[3]={-.25,1.33-.26*cos(angle),-.26*sin(angle)};
                     p[4]={-.25,1.33-.5*cos(angle),-.5*sin(angle)};
                 }else{
-                    p[3+2*i]={side*(.27+.18*t*role),1.10+.22*t*role,-.06};
-                    p[4+2*i]={side*.21,.88+.55*t*role,-.22};
+                    // The marshal keeps his forearms folded in front, then throws both hands up.
+                    double fold=role?1-t:0;
+                    p[3+2*i]={side*(.27+.18*t*role+.02*fold),1.10+.22*t*role-.04*fold,-.06+.02*fold};
+                    p[4+2*i]={side*(.21-.16*fold),.88+.55*t*role+(.20+.05*i)*fold,-.22-.05*fold-.04*i*fold};
                 }
             }
             animateRunner(actorPose,mesh,shirt);crewPose[role][f]=mesh.geometry;
         }
     }
     starter=node(root,nil,{},0);starter.eulerAngles=xyz({0,M_PI_2,0});
+    marshal=node(root,nil,{},0);
     box(root,{0,.016,-.68},{15.6,.01,.13},0xd04427);
     for(int j=0;j<24;j++)for(int k=0;k<2;k++)
         box(root,{-5.75+.5*j,.015,-.31+k*.25},{.49,.01,.24},(j+k)%2?0x303136:0xc9c4ae);
 }
-static void cueStarter(const Game &g,bool duel){
+static void cueStarter(const Game &g,const Game &other,bool duel){
     starter.position=xyz({duel?0.:2.28,0,-.96});
     starter.geometry=crewPose[0][int(12*std::clamp(1.-g.time*2.4,0.,1.))];
+    // Between the lanes in the duel, stepping aside for a cart that crowds the middle.
+    // Alone he watches from the plant pad next door, where nothing can land on him.
+    marshal.position=xyz(duel?V{.62*Game::ease((g.cart.x+2.2)/1.4),0,-24.6}:V{8.75,-.24,-24.6});
+    marshal.eulerAngles=xyz({0,duel?M_PI:M_PI+.75,0});
+    auto scare=[](const Game &a){return a.phase==Game::Fall||(a.phase==Game::Result&&!a.stopped)?Game::ease(a.fall/.3)*(1-.75*Game::ease((a.fall-1.6)/.9)):0;};
+    marshal.geometry=crewPose[1][int(12*std::max(scare(g),duel?scare(other):0))];
 }

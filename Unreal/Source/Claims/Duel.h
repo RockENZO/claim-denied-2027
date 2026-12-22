@@ -33,6 +33,12 @@ struct Duel {
     // Rolling distance to a stop with one foot down: friction plus the time the foot takes to bite.
     static double stopping(double speed){return speed*speed/(2*3.7)+speed*.131;}
     static int points(const Game& g){return g.won()||g.stopped?g.score():0;}
+    // Two parked carts settle it the original way: whoever stopped closer to the bar.
+    // Anything else compares the money. Positive when a wins.
+    static int verdict(const Game& a,const Game& b){
+        if(a.stopped&&b.stopped)return (a.barGap()<b.barGap())-(a.barGap()>b.barGap());
+        return (points(a)>points(b))-(points(a)<points(b));
+    }
     void step(Game& player,double axis,bool brake){
         if(player.phase==Game::Ready||settled)return;
         if(enabled){
@@ -54,8 +60,8 @@ struct Duel {
         if(done(player)){
             settled=true;
             if(enabled){
-                playerWins+=points(player)>points(rival);
-                rivalWins+=points(player)<points(rival);
+                int result=verdict(player,rival);
+                playerWins+=result>0;rivalWins+=result<0;
             }
         }
     }

@@ -213,7 +213,7 @@ static Booth::Script::Moment ending(const Game &g,const Roof::Duel &m){
     using S=Booth::Script;
     if(!m.enabled)return g.stopped?S::CartParked:!g.manual?S::CartPassenger:g.won()?S::CartWon:S::CartLost;
     const bool last=m.round==3;
-    const int diff=last?m.playerWins-m.rivalWins:Roof::Duel::points(g)-Roof::Duel::points(m.rival);
+    const int diff=last?m.playerWins-m.rivalWins:Roof::Duel::verdict(g,m.rival);
     return diff>0?(last?S::DuelWon:S::RoundWon):diff<0?(last?S::DuelLost:S::RoundLost):last?S::DuelTied:S::RoundTied;
 }
 static NSString *takeNote(const Game &g){
@@ -232,7 +232,7 @@ static void drawRoof(const Game &g){
         }else{
             settlement(g.worst,g.impact,g.won()?@"claim approved":g.stopped?@"no claim filed":@"claim denied",
                 Booth::caption(ending(g,match)),
-                g.stopped?@[@[[NSString stringWithFormat:@"ride    %.1f m",g.rideDistance],cash(g.ridePay())],
+                g.stopped?@[@[g.mounted?[NSString stringWithFormat:@"ride    %.1f m",g.rideDistance]:@"stopped on foot",cash(g.ridePay())],
                   @[[NSString stringWithFormat:@"parked    %.1f m from the barrier",g.barGap()],cash(g.parkPay())]]:
                 @[@[[NSString stringWithFormat:@"boxes    × %d",g.hits],cash(Game::boxFee*g.hits)],
                   @[[NSString stringWithFormat:@"impact    %.1f m/s",g.impact],cash(int(g.impact*Game::impactFee))],
@@ -262,10 +262,10 @@ static void drawRoof(const Game &g){
     }
     if(g.phase==Game::Ready){
         if(match.enabled)banner([NSString stringWithFormat:@"outscore ed   /   round %d of 3",match.round],match.plan()==Duel::Park?@"ed plans to park. get closer, or flatten five boxes":@"ed is after the boxes. so are you");
-        else banner(@"bail out and flatten five boxes",@"or hop on and park at the striped barrier");
+        else banner(@"bail out and flatten five boxes",@"or brake late and park at the striped barrier");
         controls({{@"events",padUI?@"B":@"ESC"},{@"push",padUI?@"A":@"SPACE"}});
     }else if(g.phase==Game::Drive){
-        if(g.mounted)type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1238,468,27,g.barGap()<7?0xffcc64:paper,1);
+        if(g.mounted||g.braking||g.rest>0)type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1238,468,27,g.barGap()<7?0xffcc64:paper,1);
         std::vector<Hint> keys;
         if(g.canMount())keys.push_back({@"hop on",padUI?@"Y":@"W"});
         keys.insert(keys.end(),{{@"steer",padUI?@"LS":@"A D"},{g.mounted?@"drag foot":@"brake",padUI?@"LT":@"S"},{@"bail out",padUI?@"A":@"SPACE"}});

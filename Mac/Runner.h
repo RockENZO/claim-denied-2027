@@ -3,8 +3,7 @@
 using F3=simd_float3;
 using Mat=simd_float4x4;
 static SCNNode *rig[24];
-static F3 restPos[24],stridePose[64][9];
-static int frames;
+static F3 restPos[24];
 static SCNNode *actor;
 static NSData *sourceData;
 static SCNGeometryElement *element;
@@ -415,24 +414,6 @@ static void loadRunner(){
         restPos[i]=simd_inverse(m).columns[3].xyz;
         rig[i]=[SCNNode node];
     }
-    NSDictionary *anim=g[@"animations"][0];
-    auto sample=[&](int track,int f){
-        int index=[anim[@"samplers"][track][@"output"] intValue];
-        NSDictionary *a=g[@"accessors"][index];
-        int view=[a[@"bufferView"] intValue];
-        return (const float*)(bytes+28+length+[g[@"bufferViews"][view][@"byteOffset"] intValue]+[a[@"byteOffset"] intValue])+([a[@"type"] isEqual:@"VEC3"]?3:4)*std::min(f,[a[@"count"] intValue]-1);
-    };
-    frames=std::min(63,[g[@"accessors"][7][@"count"] intValue]-1);
-    for(int f=0;f<=frames;f++){
-        simd_quatf rot[9];
-        for(int i=0;i<9;i++){
-            int parent=i==1||i==5?0:i-1;
-            auto q=sample(i*3+1,f),p=sample(i*3,f);
-            simd_quatf local=simd_quaternion(q[0],q[1],q[2],q[3]);
-            rot[i]=i?simd_mul(rot[parent],local):local;
-            stridePose[f][i]=i?stridePose[f][parent]+simd_act(rot[parent],F3{p[0],p[1],p[2]}*.01f):F3{0,p[1]*.01f,0};
-        }
-    }
     // Kit Fox: Grab3D Hiker scan (CC0), see Assets/NOTICE.md.
     loadPerformer(1,@"Kit",FaceMap{1.616f,-.007f});
     // Sam Vale: Grab3D Boxer scan. Vic Reed: Grab3D Fisherman scan. Both CC0.
@@ -447,12 +428,9 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     F3 rest[24];for(int i=0;i<24;i++)rest[i]=restPos[i]*size;
     auto turn=simd_quaternion(float(M_PI),up);
     auto lean=simd_mul(simd_quaternion(-float(g.lean),F3{1,0,0}),turn);
-    bool run=g.phase==Game::Drive&&g.vel.len()>.15&&!g.mounted;
+    // The kicking foot trails toe-down behind the cart; the other one stands on the rack.
+    const float peel=float(g.peel());
     bool letting=releaseBlend&&g.phase==Game::Fall&&g.released&&g.fall<.16;
-    float cycle=run||(letting&&!g.mounted)?std::min(double(frames)-.0001,fmod(g.travel/g.gait(),1.)*frames):0;
-    int f=int(cycle);
-    F3 legs[9];
-    for(int i=0;i<9;i++)legs[i]=size*simd_mix(stridePose[f][i],stridePose[f+1][i],cycle-f);
     F3 hip=point(g.body[0]);
     bool loose=g.phase==Game::Fall||(g.phase==Game::Result&&!g.stopped);
     // Letting go takes a moment: cross from the push pose to the ragdoll instead of snapping.
@@ -505,8 +483,6 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             ankle=simd_mix(hip+point(g.letgo[1+2*s]),ankle,go);
         }
         F3 toe=ankle+size*F3{0,-.115f,-.1f};
-        if(letting&&!g.mounted&&!g.feet[s].planted)
-            toe=simd_mix(toe,ankle+simd_act(turn,legs[a+3]-legs[a+2]),std::clamp((ankle.y-.15f*size)*5.f,0.f,1.f));
         if(shoe)toe=ankle+size*point(*shoe);
         else if(loose){
             // A tumbling shoe follows the shin, with dorsiflexion limited by the calf.
@@ -516,10 +492,8 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
                 toe=simd_mix(toe,ankle+simd_act(swing,simd_act(lean,size*F3{0,-.115f,.1f})),go);
             }
         }
-        if(run&&!g.feet[s].planted){
-            float lift=std::clamp((ankle.y-.15f*size)*5.f,0.f,1.f);
-            toe=simd_mix(toe,ankle+simd_act(turn,legs[a+3]-legs[a+2]),lift);
-        }
+        float sole=s?peel*(loose?1-go:1):0;
+        if(sole<0)toe=ankle+simd_act(simd_quaternion(sole,F3{1,0,0}),toe-ankle);
         if(extra.flat[s]>0){
             F3 front=simd_cross(up,point(g.side));front.y=0;
             toe=simd_mix(toe,ankle+size*(F3{0,-.115f,0}+.1f*front),extra.flat[s]);

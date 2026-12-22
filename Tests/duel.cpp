@@ -13,7 +13,7 @@ int main(){
         assert(g.lean>.79&&match.rival.lean>.79&&g.crouchAmount==1&&match.rival.crouchAmount==1);
         g.phase=Game::Drive;
         for(int tick=0;tick<2200&&!match.done(g);tick++){
-            if(round==1&&tick==516)g.eject(true);
+            if(round==1&&tick==522)g.eject(true);
             if(round==2&&tick==500)g.eject(true);
             match.step(g,0,false);
         }
@@ -51,6 +51,17 @@ int main(){
         }
     }
     assert(won&&lost&&barred);
+    // Braking on foot pays no ride money, but a closer stop still takes the round.
+    int near=0,far=0;
+    for(int brake=460;brake<=500;brake+=2){
+        Game p;Duel m;m.reset(p,true);p.phase=Game::Drive;
+        for(int i=0;i<3000&&!m.done(p);i++)m.step(p,0,i>=brake);
+        if(!p.stopped)continue;
+        bool closer=p.barGap()<m.rival.barGap();
+        assert(!p.mounted&&m.playerWins==closer&&m.rivalWins==!closer);
+        near+=closer;far+=!closer;
+    }
+    assert(near&&far);
     // Leading into round three, Ed parks early and safe; level or behind he jumps.
     for(int lead=-1;lead<=1;lead++){
         Game p;Duel m;m.reset(p,true);m.round=3;m.rivalWins=lead>0;m.playerWins=lead<0;m.setup(p);p.phase=Game::Drive;

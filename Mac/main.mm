@@ -96,7 +96,7 @@ static void makeWorld(SCNView *view){
 }
 static void syncScene(const Game &g){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
-    cueStarter(g,match.enabled);
+    cueStarter(g,opponent(),match.enabled);
     cart.position=xyz(g.basketOrigin());
     cart.eulerAngles=xyz({g.pitch,0,0});
     for(auto w:wheels)w.eulerAngles=xyz({g.wheelAngle,0,0});
@@ -152,6 +152,19 @@ static void syncScene(const Game &g){
         V focus=V{-.9,.92,mid-1.2}*(1-close)+p*close;
         [cam lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
         cam.camera.fieldOfView=(42-14*pull)*(1-close)+(34+7*a)*close;
+    }
+    if(!replay&&g.pullback>0&&g.phase!=Game::Fall){
+        // Braking: swing out past the parapet, as the original does, and show the cornice below.
+        double out=Game::ease(g.pullback);
+        V from={cam.position.x,cam.position.y,cam.position.z};
+        double z=p.z-1.2;
+        if(match.enabled)z+=std::clamp((opponent().body[0].z-p.z)*.5,-2.2,2.2);
+        V to={-21.6,3.0,z+1.2};
+        V look=V{match.enabled?-.9:p.x,.92,z};
+        F3 ahead=cam.simdWorldFront;V before=from+V{ahead.x,ahead.y,ahead.z}*(look-from).len();
+        cam.position=xyz(from*(1-out)+to*out);
+        [cam lookAt:xyz(before*(1-out)+V{-3.25,-.35,z}*out) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        cam.camera.fieldOfView=cam.camera.fieldOfView*(1-out)+27*out;
     }
     V eye={cam.position.x,cam.position.y,cam.position.z};
     sky.position=cam.position;
@@ -1000,6 +1013,16 @@ int main(int argc,char**argv){@autoreleasepool{
         [g.leftTrigger setValue:.85];[view poll:g];
         for(int i=0;i<600&&game.phase==Game::Drive;i++)match.step(game,0,pad.brake);
         [g.leftTrigger setValue:0];[view poll:g];assert(game.stopped);
+        // Brake on foot: letting go early carries on pushing, holding it settles the take.
+        [view action:15];tap(g.buttonA);for(int i=0;i<200;i++)match.step(game,0,false);
+        [g.leftTrigger setValue:.85];[view poll:g];
+        for(int i=0;i<150;i++)match.step(game,0,pad.brake);
+        assert(game.phase==Game::Drive&&game.rest>0);
+        [g.leftTrigger setValue:0];[view poll:g];for(int i=0;i<60;i++)match.step(game,0,pad.brake);
+        assert(game.phase==Game::Drive&&game.vel.len()>1&&!game.stopped);
+        [g.leftTrigger setValue:.85];[view poll:g];
+        for(int i=0;i<600&&game.phase==Game::Drive;i++)match.step(game,0,pad.brake);
+        [g.leftTrigger setValue:0];[view poll:g];assert(game.stopped&&!game.mounted);
         [view action:15];[view action:49];for(int i=0;i<200;i++)match.step(game,0,false);
         [view action:13];assert(game.mounted);[view releaseKey:13];
         [view action:15];assert(game.phase==Game::Ready&&!game.mounted);
@@ -1215,7 +1238,7 @@ int main(int argc,char**argv){@autoreleasepool{
             [view selectEvent:mode];tap(profile.buttonA);
             int frames=0,turn=Booth::script.turn;
             while(!life.takes&&frames<(mode==21?11500:3700))@autoreleasepool {
-                if(mode<=19&&frames==516)tap(profile.buttonA);
+                if(mode<=19&&frames==500)tap(profile.buttonA);
                 [view simulate:dt*4];frames+=4;
             }
             int money=street?tow.score():outdoors?hill.score():match.enabled?Duel::points(game):game.score();
@@ -1626,7 +1649,7 @@ int main(int argc,char**argv){@autoreleasepool{
         match.reset(game,versus);
         game.phase=Game::Drive;
         for(int tick=0;tick<1200;tick++){
-            if(tick==516)game.eject(true);
+            if(tick==522)game.eject(true);
             match.step(game,0,false);
             if(tick%4==0)@autoreleasepool {
                 syncScene(game);
@@ -1642,16 +1665,17 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--preview")==0){
         // 10000+n: push to top speed, then hold brake for n ticks (no bail).
-        for(int frame:{0,46,180,405,-500,516,517,565,607,645,1200,-405,-565,-645,10012,10036,10072,522,530,20015,20035,20100,20170,20405,20600,-530}){
+        // 30000+n: run n ticks and brake on foot 3.4 m short of the bar.
+        for(int frame:{0,46,180,405,-500,516,517,565,607,645,1200,-405,-565,-645,10012,10036,10072,522,530,20015,20035,20100,20170,20405,20600,-530,30440,30470,30500,30540,30580,30660,30900}){
             match.reset(game,versus);gripStretch=0;
             if(frame)game.phase=Game::Drive;
             // 20000+n: hop on at tick 220 and drag a foot from tick 330; n counts from the hop.
-            bool rideTake=frame>=20000,skidTake=frame>=10000&&!rideTake;
-            int ticks=rideTake?220+frame-20000:skidTake?300+frame-10000:std::abs(frame);
+            bool footTake=frame>=30000,rideTake=frame>=20000&&!footTake,skidTake=frame>=10000&&frame<20000;
+            int ticks=footTake?frame-30000:rideTake?220+frame-20000:skidTake?300+frame-10000:std::abs(frame);
             for(int i=0;i<ticks;i++){
-                if(!skidTake&&!rideTake&&i==516)game.eject(true);
+                if(!skidTake&&!rideTake&&!footTake&&i==516)game.eject(true);
                 if(rideTake&&i==220)game.mount();
-                match.step(game,frame<0?-1:0,(skidTake&&i>=300)||(rideTake&&i>=330));
+                match.step(game,frame<0?-1:0,(skidTake&&i>=300)||(footTake&&game.barGap()<3.4)||(rideTake&&i>=330));
             }
             syncScene(game);
             if(game.phase==Game::Drive||game.phase==Game::Ready)

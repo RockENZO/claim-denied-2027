@@ -98,6 +98,42 @@ static void loft(double side,double z,double top,double distance){
     pipe3(facade,{1,2,0},{1,6,0},.042,0x474c50);
     [root addChildNode:facade.flattenedClone];[facade removeFromParentNode];
 }
+// Street face of our own building, seen when the braking shot swings out past the edge:
+// coping, a stepped brick cornice, brick piers and dark windows underneath.
+static void cornice(){
+    auto face=node(root,nil,{-8.06,0,-29},0);
+    static NSImage *brick=surface(@"Brick");
+    auto masonry=[&](V p,V s,int tint,double tile){
+        auto n=box(face,p,s,white);
+        repeatMap(n.geometry.firstMaterial.diffuse,brick,std::max(s.z,.3)/tile,s.y/tile);
+        n.geometry.firstMaterial.multiply.contents=rgb(tint);return n;
+    };
+    masonry({.3,-7.2,0},{.6,13.4,74},0x8f8d88,1.15);
+    box(face,{-.13,-.09,0},{.62,.22,74.2},0x8b8172,.02);
+    box(face,{-.08,-.29,0},{.46,.16,74.1},0x6f675c,.02);
+    masonry({-.04,-.60,0},{.30,.42,74},0xa29e96,1.15);
+    box(face,{-.10,-.87,0},{.42,.09,74.1},0x857b6d,.01);
+    // Alternating high and low blocks make the stepped band.
+    for(int i=0;i<52;i++){
+        double z=-36.4+i*1.42;
+        masonry({-.09,-1.09,z},{.36,.34,.72},0xb3aea4,1.15);
+        masonry({-.05,-1.36,z+.71},{.28,.26,.72},0x9a968d,1.15);
+    }
+    box(face,{-.06,-1.58,0},{.34,.08,74.1},0x7c7265,.01);
+    for(int i=0;i<13;i++){
+        double z=-35.6+i*5.9;
+        masonry({-.09,-7.7,z},{.24,12.2,.9},0x989389,1.15);
+        if(i==12)continue;
+        for(int floor=0;floor<3;floor++){
+            double y=-3.55-floor*3.4;
+            auto pane=box(face,{-.01,y,z+2.95},{.04,2.1,4.2},0x1b222b);
+            pane.geometry.firstMaterial.specular.contents=rgb(0x55606c);
+            for(int k=-1;k<=1;k++)box(face,{-.04,y,z+2.95+k*1.05},{.05,2.1,.07},0x31353a);
+            box(face,{-.07,y-1.12,z+2.95},{.2,.13,4.5},0x8b8172);
+        }
+    }
+    [root addChildNode:face.flattenedClone];[face removeFromParentNode];
+}
 static void rooftop(SCNScene *scene){
     NSImage *city=surface(@"Sky");
     sky=node(root,[SCNSphere sphereWithRadius:105],{},white);
@@ -144,6 +180,7 @@ static void rooftop(SCNScene *scene){
             box(root,{s*2.36,.005,z},{4.65,.006,.095},0xa05834);
         }
     }
+    cornice();
     // Mechanical plant on the adjacent roof, beyond the two playable lanes.
     auto plant=node(root,nil,{10.7,0,-12},0);
     auto pad=box(plant,{0,-.59,0},{5,1,26},white);
