@@ -92,7 +92,7 @@
 | Roof riot | 楼顶碰碰车，90 秒内将三辆对手车撞出场地并留在楼顶 | 6 |
 | Parole in One | 高尔夫车自由驾驶，撞安全牌、收旗、飞跃和涉水，主动跳车结束 | 7 |
 
-### [Parole in One 实机图](Golf.jpg)
+### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg)
 
 第六张卡或键盘 **7** 进入。空格 / Xbox A 开拍，倒数结束后有 90 秒。W / A 加速，S / LT 制动和倒车，A、D / 左摇杆转向。E / RB 从驾驶侧跳车，镜头跟随演员，空车继续滑行。等落地镜头播完后按 I / RT 看收据、P / Y 看半速回放。倒计时结束也会结算。
 
@@ -162,7 +162,7 @@ app="Claim Denied 2027 - Rooftop.app/Contents/MacOS/Claims"
 "$app" --pad-test
 "$app" --golf          # Simulated pad, bail, receipt, replay, retry
 "$app" --golf long     # 90 s offline tracking check, 12 snapshots
-"$app" --golf stress   # Fast route ending in a rollover, check lens travel
+"$app" --golf stress   # Fast route ending in a rollover, check lens travel; add dense for small frames throughout
 "$app" --golf video    # 24 Hz offline frames starting at .build/golf0010.jpg
 ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf scale=1280:-2 -c:v libx264 -pix_fmt yuv420p -crf 17 .build/Golf.mp4
 "$app" --golf keeper   # fixed lens: groundskeeper braces and is carried on the bonnet, .build/golf-keeper-000.jpg on
@@ -181,7 +181,7 @@ mkdir -p .build/derby
 ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -crf 17 -pix_fmt yuv420p -movflags +faststart Roof-Riot.mp4
 "$app" --covers
 # Seats.jpg: how deep ten bodies sink into the cart, bumper car and lid, frame by frame. Exit 1 past the limits.
-"$app" --contact               # about 100 s; add cart, car or lid for one of them
+"$app" --contact               # about 2 min; add cart, car, lid or golf for one of them, then 0/3, 1/3, 2/3 to split it over processes
 mkdir -p .build/contact
 "$app" --contact shots car     # fixed-lens stills, .build/contact/
 "$app" --portrait

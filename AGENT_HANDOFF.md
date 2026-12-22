@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `80bda3b`（Codex，TOW-07）。[拄杖恢复对照](CaneRecovery.jpg) 左旧右新。Kerb::Stick 随模拟和回放更新，Runner 的 pavement 只对行人启用，裙摆跟随解算后的膝踝。改动后跑 --street rise video 和 --contact。下一条 GOLF-05，按用户要求重点对照 Game Base 00:50–01:06 的车身受力、跳车布娃娃和场地。
+- 最新实现 `711d856`（Claude，GOLF-05）。看 [GolfCart.jpg](GolfCart.jpg)，左旧右新。球车在 Mac/GolfCart.h：build() 画车，settle() 按绘制出的身体找坐姿，pose() 摆手脚，solids() 是接触检查用的实体，改车身要同步 Golf.h 的 panels、corners。车身朝向取自 Golf::world() 的基向量，别改回 eulerAngles，那个顺序在掉头后会把俯仰和侧倾弄反。Golf 新增 sway、swing（身体晃动）和 lift（侧翻时抬到最低点贴地），都随录像保存。Scenery.h 的 skin() 现在先反相遮罩，因为 RGBZero 把白色当透明；新增带遮罩的植物直接用它。镜头前的物体用 veil() 网点淡出，不再改透明度。改动后跑 --contact golf 和 Tests/golf.cpp。下一条 GOLF-06。
+- 较早实现 `80bda3b`（Codex，TOW-07）。[拄杖恢复对照](CaneRecovery.jpg) 左旧右新。Kerb::Stick 随模拟和回放更新，Runner 的 pavement 只对行人启用，裙摆跟随解算后的膝踝。改动后跑 --street rise video 和 --contact。下一条 GOLF-05，按用户要求重点对照 Game Base 00:50–01:06 的车身受力、跳车布娃娃和场地。
 - 较早实现 `91dd5b7`（Claude，BODY-05）。看 [Seats.jpg](Seats.jpg)，每两列左旧右新。碰碰车车身在 Mac/Dodgem.h：座舱、尾罩车名、电弧和 Seat，座椅按绘制出的身体前后滑动、垫高、补靠背，改车壳必须同步 floor、under() 和 ContactCheck.h 的 carSolid。人物腿和手臂在 Mac/Runner.h 用 hinge() 按真实骨长求解，够不到时抬脚跟，不再拉长骨头；物理腿长 .79 米比扫描的 .749 长，这是旧拉伸的来源，别靠改物理去修。滑板脚在 Mac/Street.h 移到井盖边缘以内，只改绘制，移 Tow.h 里的脚会让 Tests/tow.cpp 断言失败。Stunt.h 和 Tow.h 只加了供绘制查询的函数。改人物、服装或载具后跑 --contact（约 100 秒，超限返回 1）。余项在 BODY-06，当时下一条为 TOW-07。
 - 较早实现 `7b8ba0e`（Codex，FACE-03）。[四人侧脸](FaceProfiles.jpg) 左起同一时刻旧、新、撞击闭眼与反应窗。Mac/Reaction.h 使用头部局部视线，Face::canHold 限定画面复用，离线截图仍逐帧。锁屏时无法测前台 FPS，见 FACE-04。全身角色与几何另见 FACE-05。
 - 较早实现 `0d34899`（Claude，LIFE-02）。看 [Rest.jpg](Rest.jpg)，前四行左旧右新。姿势在 Unreal/Source/Claims/Rest.h：stand、sit、lie 三个关键姿势，recline() 按时间插值，骨长保持不变，wear() 给出每个扫描的背、臀、掌厚度。District::errand 是 Idle / Bed / Stove，asleep 为真才由 Mac/Home.h 的 homeEvents() 结算休息并存档，别挪回按键处。Mac/Bedding.h 的 Bedding 按真实蒙皮顶点压出凹陷，Hob 管火、锅盖、蒸汽和黑烟。黑烟用正片叠底混合，普通透明混合下深色贴图几乎不显示。床面高 0.50 米，改高度要同时改 Rest::bed。家具用 Blinn、人物用 PBR，灯离人近会过曝，所以躺下时调暗床头灯。存档格式未变。
