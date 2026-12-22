@@ -97,6 +97,7 @@ int main(){
         auto g=start();double most=0;
         for(int i=0;i<1200;i++){g.step(1,1);most=std::max(most,std::abs(g.roll));}
         printf("Ten seconds of full lock: peak roll %.2f rad, %s\n",most,g.phase==Golf::Drive?"still driving":"over");
+        assert(most>.08&&most<.5&&g.phase==Golf::Drive);
     }
     // Thrown into a tree trunk: no part ends up inside it.
     {
@@ -120,6 +121,56 @@ int main(){
         for(int i=0;i<900;i++)g.step(0,i<240?1:-1);
         int settled=0;for(auto &c:g.shells[0])settled+=c.rest>.6;
         assert(g.statuesBroken()==1&&settled>=6);printf("Statue: %d/8 shell pieces at rest\n",settled);
+    }
+    // GOLF-04. A runaway cart: the members and the keepers see it coming and get out of the way; a driven one still gets them.
+    {
+        int runaway=0,driven=0,tries=0;
+        for(int who:{1,5,6})for(int lane=-2;lane<=2;lane++)for(int empty:{0,1}){
+            auto g=start({Golf::posts[who].x+lane*.35,0,Golf::posts[who].z+12});g.vel={0,0,-10};if(empty)g.bail();
+            bool down=false;for(int i=0;i<300;i++){g.step(0,empty?0:1);down|=g.people[who].state==Golf::Person::Down;}
+            (empty?runaway:driven)+=down;tries+=empty;
+        }
+        // The braced keeper stands up to a driven cart, but steps aside from an empty one.
+        auto g=start({Golf::posts[0].x,0,Golf::posts[0].z+12});g.vel={0,0,-10};g.bail();
+        bool braced=false,down=false;for(int i=0;i<300;i++){g.step(0,0);braced|=g.people[0].bracing;down|=g.people[0].state==Golf::Person::Down;}
+        printf("Runaway cart knocks down %d of %d, driven %d of %d; braced keeper %s the empty cart\n",runaway,tries,driven,tries,braced?"braces for":down?"is hit by":"steps away from");
+        assert(runaway<=2&&driven>=12&&!braced&&!down);
+    }
+    // The fort and the shark burst into blocks with a cloud of dust and pay like the balls; slow, they stop the cart.
+    {
+        for(int k=0;k<Golf::setCount;k++){
+            auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+7)});
+            auto g=start(far);V to=Golf::setBase(k)-far;to.y=0;g.yaw=g.cam=std::atan2(to.x,-to.z);g.vel=unit(to)*9;g.seat();
+            int dusts=g.puffCount;
+            for(int i=0;i<1500;i++)g.step(0,i<120?1:-.3*(g.vel.len()>.3));
+            int settled=0;double lowest=9;
+            for(auto &c:g.blocks[k]){settled+=c.rest>.6||c.v.len()<.3||(Golf::height(c.p)<0&&c.v.len()<.6);lowest=std::min(lowest,c.p.y-std::max(-.03,Golf::height(c.p)));}
+            assert(g.smashed>>(3+k)&1&&g.statuesBroken()==1&&(g.puffCount>dusts||Golf::height(Golf::setBase(k))<0)&&settled>=8&&lowest>-.05);
+            auto slow=start(far);slow.yaw=g.yaw;slow.vel=unit(to)*1.5;slow.seat();for(int i=0;i<600;i++)slow.step(0,.15);
+            V q=Golf::setLocal(k,slow.pos);
+            assert(!(slow.smashed>>(3+k)&1)&&(std::abs(q.x)>b.hx+.8||std::abs(q.z)>b.hz+.8));
+            printf("Set %d: burst at 9 m/s, %d/10 blocks settled, %d dust clouds; at 1.5 m/s it holds\n",k,settled,g.puffCount-dusts);
+        }
+    }
+    // Pieces stack and scatter rather than pass through each other or the cart.
+    {
+        auto g=start({Golf::statues[0].x,0,Golf::statues[0].z+9});
+        for(int i=0;i<900;i++)g.step(0,i<240?1:-1);
+        double overlap=0;
+        for(int i=0;i<8;i++)for(int j=i+1;j<8;j++)overlap=std::max(overlap,.84-(g.shells[0][i].p-g.shells[0][j].p).len());
+        // Drive back through the resting shells: every one the cart reaches is pushed, none is left inside it.
+        V before[8];for(int j=0;j<8;j++)before[j]=g.shells[0][j].p;
+        V mid{};for(auto &c:g.shells[0])mid=mid+c.p*(1./8);
+        V back=mid+V{0,0,7};g.pos=back;g.pos.y=Golf::height(back);g.yaw=g.cam=0;g.vel={};g.roll=g.rollRate=0;g.seat();
+        double inside=0;int moved=0;
+        for(int i=0;i<480;i++){
+            g.step(0,1);
+            for(auto &c:g.shells[0]){V d=c.p-g.pos;double x=dot(d,g.right()),z=dot(d,g.forward()),up=c.p.y-g.pos.y;
+                if(up>0&&up<.97)inside=std::max(inside,std::min(.79-std::abs(x),1.29-std::abs(z)));}
+        }
+        for(int j=0;j<8;j++)moved+=(g.shells[0][j].p-before[j]).len()>.3;
+        printf("Shells: worst overlap %.3f m at rest, cart pushed %d/8, deepest inside the tub %.3f m\n",std::max(0.,overlap),moved,std::max(0.,inside));
+        assert(overlap<.12&&inside<.1&&moved>=1);
     }
     // Replay from inputs and four-second copies matches the live take to the bit.
     {

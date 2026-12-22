@@ -8,6 +8,7 @@ static SCNNode *grove[std::size(Golf::trees)],*markers[std::size(Golf::stamps)];
 static SCNNode *patches[4],*lake;
 static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][10],*keepers[Golf::crowd],*caps[Golf::crowd];
 static SCNMaterial *keeperCloth[Golf::crowd];
+static SCNNode *setNodes[Golf::setCount],*blockNodes[Golf::setCount][Golf::blockCount],*dustNodes[8][9];
 static WalkerShade keeperShade[Golf::crowd];
 static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*wheels[4],*boards[9],*pins[5],*shadow,*splash[16];
 // Offline captures can hold the lens on a spot instead of chasing the cart.
@@ -169,6 +170,67 @@ static void make(){
             piece.scale=xyz({.95+.25*sin(j*2.1),.16,.75+.2*cos(j*1.3)});piece.hidden=YES;
         }
     }
+    // The toy fort: sandstone walls, four turrets with red caps, battlements and a dark gate facing the fairway.
+    {
+        int stone=0xd9c39a,cap=0xb8323a,dark=0x2a2224;
+        auto &b=Golf::sets[0];auto n=setNodes[0]=node(root,nil,Golf::setBase(0),0);n.eulerAngles=xyz({0,-b.yaw,0});
+        box(n,{0,b.hy*.8,0},{b.hx*1.7,b.hy*1.6,b.hz*1.7},stone,.04);
+        for(int x:{-1,1})for(int z:{-1,1}){
+            V c={x*b.hx*.86,0,z*b.hz*.86};
+            node(n,[SCNCylinder cylinderWithRadius:.55 height:b.hy*2.05],c+V{0,b.hy*1.02,0},stone);
+            node(n,[SCNCone coneWithTopRadius:0 bottomRadius:.72 height:1.1],c+V{0,b.hy*2.05+.55,0},cap);
+        }
+        for(int i=-3;i<=3;i++)for(int side=0;side<4;side++){
+            double a=side*M_PI_2,u=i*.5;V q={std::cos(a)*u-std::sin(a)*b.hz*.85,b.hy*1.6+.16,std::sin(a)*u+std::cos(a)*b.hz*.85};
+            if(i%2==0)box(n,q,{.3,.32,.3},stone,.02);
+        }
+        box(n,{0,.75,-b.hz*.86},{1.3,1.5,.06},dark,.3);
+        auto board=node(n,[SCNPlane planeWithWidth:2.6 height:.62],{0,2.05,-b.hz*.86-.04},white);board.eulerAngles=xyz({0,M_PI,0});
+        board.geometry.firstMaterial.diffuse.contents=drawn(520,124,^{wash(0,0,520,124,0xf4e6c4);print(@"FORT NO-FAULT",260,14,80,0x8d1f2b);});
+        for(int j=0;j<Golf::blockCount;j++){
+            auto blk=blockNodes[0][j]=box(root,{},{.78+.2*std::sin(j*1.3),.5+.12*std::cos(j*2.1),.62},j%4?stone:cap,.03);blk.hidden=YES;
+        }
+    }
+    // A fibreglass shark breaching the creek, mouth open at the fairway.
+    {
+        int grey=0x6f7f8a,belly=0xe8e6df,dark=0x1f1a1c;
+        auto &b=Golf::sets[1];auto n=setNodes[1]=node(root,nil,Golf::setBase(1),0);n.eulerAngles=xyz({0,-b.yaw,0});
+        // Nose up out of the water: a long body, a pointed snout, the jaw hanging open under it.
+        auto fish=node(n,nil,{0,b.hy*.75,.2},0);fish.eulerAngles=xyz({.32,0,0});
+        oval(fish,{0,0,.25},{b.hx,b.hy*.78,b.hz*.9},grey);
+        auto snout=node(fish,[SCNCone coneWithTopRadius:.08 bottomRadius:b.hx*.86 height:1.25],{0,.12,-b.hz*.95},grey);snout.eulerAngles=xyz({-M_PI_2,0,0});snout.scale=xyz({1,1,.78});
+        oval(fish,{0,-.32,-.35},{b.hx*.8,b.hy*.42,b.hz*.75},belly);
+        auto jaw=node(fish,nil,{0,-.25,-b.hz*.72},0);jaw.eulerAngles=xyz({.45,0,0});
+        oval(jaw,{0,-.12,-.45},{b.hx*.6,.13,.5},belly);
+        oval(fish,{0,-.12,-b.hz*.85},{b.hx*.6,.26,.45},dark);
+        for(int i=-3;i<=3;i++){
+            node(fish,[SCNCone coneWithTopRadius:0 bottomRadius:.045 height:.14],{i*.11,.05,-b.hz*.98+std::abs(i)*.06},belly).eulerAngles=xyz({M_PI,0,0});
+            node(jaw,[SCNCone coneWithTopRadius:0 bottomRadius:.04 height:.12],{i*.1,.0,-.8+std::abs(i)*.06},belly);
+        }
+        for(int x:{-1,1}){
+            oval(fish,{x*b.hx*.72,.32,-b.hz*.58},{.06,.09,.09},dark);
+            auto pec=node(fish,[SCNCone coneWithTopRadius:.02 bottomRadius:.32 height:1.0],{x*(b.hx+.25),-.3,-.3},grey);pec.scale=xyz({1,.22,1});pec.eulerAngles=xyz({0,0,x*1.25});
+            for(int g=0;g<3;g++)box(fish,{x*b.hx*.93,.05,-b.hz*.38+g*.2},{.02,.4,.04},dark,0);
+        }
+        auto fin=node(fish,[SCNCone coneWithTopRadius:.03 bottomRadius:.62 height:1.25],{0,b.hy*.78+.5,.45},grey);fin.scale=xyz({.22,1,1});fin.eulerAngles=xyz({.42,0,0});
+        auto tail=node(fish,[SCNCone coneWithTopRadius:.03 bottomRadius:.5 height:1.2],{0,.45,b.hz*1.05},grey);tail.scale=xyz({.2,1,1});tail.eulerAngles=xyz({-.35,0,0});
+        for(int j=0;j<Golf::blockCount;j++){
+            auto blk=blockNodes[1][j]=box(root,{},{.72,.42+.1*std::sin(j*1.7),.66},j%3?grey:belly,.12);blk.hidden=YES;
+        }
+    }
+    // Dust: soft sprites facing the lens that swell, drift up and thin out.
+    static NSImage *haze=drawn(128,128,^{
+        CGFloat at[]={0,.45,1};
+        auto fade=[[NSGradient alloc]initWithColors:@[[NSColor colorWithSRGBRed:.84 green:.77 blue:.63 alpha:.9],[NSColor colorWithSRGBRed:.80 green:.73 blue:.6 alpha:.45],[NSColor colorWithSRGBRed:.78 green:.72 blue:.6 alpha:0]]
+            atLocations:at colorSpace:NSColorSpace.sRGBColorSpace];
+        [fade drawFromCenter:NSMakePoint(64,64) radius:0 toCenter:NSMakePoint(64,64) radius:64 options:0];
+    });
+    auto facing=[SCNBillboardConstraint billboardConstraint];
+    for(auto &cloud:dustNodes)for(auto &puff:cloud){
+        auto m=[SCNMaterial material];m.diffuse.contents=haze;m.lightingModelName=SCNLightingModelConstant;m.writesToDepthBuffer=NO;m.doubleSided=YES;
+        auto plane=[SCNPlane planeWithWidth:2 height:2];plane.firstMaterial=m;
+        puff=[SCNNode nodeWithGeometry:plane];[root addChildNode:puff];puff.constraints=@[facing];puff.hidden=YES;puff.castsShadow=NO;puff.renderingOrder=10;
+    }
     for(int k=0;k<6;k++){
         rings[k]=node(root,[SCNTorus torusWithRingRadius:1 pipeRadius:.035],{},0xe6f6f6);rings[k].hidden=YES;rings[k].castsShadow=NO;
         for(int j=0;j<10;j++){spray[k][j]=oval(root,{},{.05,.09,.05},0xd8eeef);spray[k][j].hidden=YES;spray[k][j].castsShadow=NO;}
@@ -229,6 +291,19 @@ static void sync(){
         bool gone=g.smashed&(1u<<k);balls[k].hidden=gone;
         for(int j=0;j<8;j++){auto n=shellNodes[k][j];n.hidden=!gone;if(gone){auto &c=g.shells[k][j];n.position=xyz(c.p);n.eulerAngles=xyz(c.e);}}
     }
+    for(int k=0;k<Golf::setCount;k++){
+        bool gone=g.smashed&(1u<<(3+k));setNodes[k].hidden=gone;
+        for(int j=0;j<Golf::blockCount;j++){auto n=blockNodes[k][j];n.hidden=!gone;if(gone){auto &c=g.blocks[k][j];n.position=xyz(c.p);n.eulerAngles=xyz(c.e);}}
+    }
+    for(int k=0;k<8;k++){
+        auto &d=g.puffs[k];double age=g.clock-d.time;bool on=d.time>0&&age>=0&&age<2.6;
+        for(int j=0;j<9;j++){
+            auto n=dustNodes[k][j];n.hidden=!on;if(!on)continue;
+            double a=j*.7+k,spread=(.35+.45*d.size)*(1-std::exp(-age*2.4))*(.6+.4*std::sin(j*2.3)),grow=.35+.28*d.size*std::sqrt(age/2.6+.05);
+            n.position=xyz(d.at+V{std::cos(a)*spread,(.25+.12*d.size)*age+.3*std::sin(j*1.9)*grow,std::sin(a)*spread});
+            n.scale=xyz({grow,grow*.85,grow});n.opacity=.8*(1-age/2.6)*std::min(1.,age*8);
+        }
+    }
     // Each splash: a ring that spreads and fades, and a crown of drops thrown up and falling back.
     for(int k=0;k<6;k++){
         auto &s=g.splashes[k];double age=g.clock-s.time;bool on=s.time>0&&age>=0&&age<1.6;
@@ -237,7 +312,7 @@ static void sync(){
         for(int j=0;j<10;j++){
             auto n=spray[k][j];double a=j*.628+k,out=(.2+.07*s.size)*(.7+.3*sin(j*3.1)),lift=1.2+.32*s.size*(.6+.4*cos(j*2.3));
             V q={s.at.x+cos(a)*out*age*2.2,lift*age-4.9*age*age,s.at.z+sin(a)*out*age*2.2};
-            n.hidden=!on||q.y<-.02;if(!n.hidden){n.position=xyz(q);double z=.8+.05*s.size;n.scale=xyz({z,z,z});}
+            n.hidden=!on||q.y<-.02;if(!n.hidden){n.position=xyz(q);double z=.8+.05*s.size;n.scale=xyz(V{.05,.09,.05}*z);}
         }
     }
     for(int i=0;i<5;i++){
@@ -287,12 +362,15 @@ static void sync(){
     for(size_t k=0;k<std::size(grove);k++)grove[k].opacity=visibility(Golf::trees[k],1.08);
     for(size_t k=0;k<std::size(markers);k++)markers[k].opacity=visibility(Golf::stamps[k],2.94);
     for(int k=0;k<3;k++)balls[k].opacity=visibility(Golf::statues[k],Golf::ballRadius+.35);
+    for(int k=0;k<Golf::setCount;k++)setNodes[k].opacity=visibility(Golf::setBase(k),std::max(Golf::sets[k].hx,Golf::sets[k].hz)+.4);
     // Loose shells can cross the near plane even after their parent statue is gone.
     auto debris=[&](V q){return fixedLens?1.:Golf::smooth(((q-eye).len()-.75)/1.85);};
     for(int k=0;k<3;k++)if(g.smashed&(1u<<k))
         for(int j=0;j<8;j++)shellNodes[k][j].opacity=debris(g.shells[k][j].p);
     for(int k=0;k<9;k++)if(g.broken&(1u<<k))
         for(int j=0;j<6;j++)splinters[k][j].opacity=debris(g.chips[k][j].p);
+    for(int k=0;k<Golf::setCount;k++)if(g.smashed&(1u<<(3+k)))
+        for(int j=0;j<Golf::blockCount;j++)blockNodes[k][j].opacity=debris(g.blocks[k][j].p);
     [lens lookAt:xyz(target+front*(1-follow)*4.42) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;}
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});

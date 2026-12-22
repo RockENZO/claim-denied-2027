@@ -704,7 +704,7 @@ int main(int argc,char**argv){@autoreleasepool{
             bool stress=!strcmp(argv[2],"stress");
             V prev{};double jump=0,clearance=1e6;
             for(int i=0;i<5400&&roundGolf.phase==Golf::Drive;i++)@autoreleasepool{
-                pad.x=sin(stress?roundGolf.clock*.48:i*.008);pad.y=stress?.67:.45;
+                pad.x=sin(stress?roundGolf.clock*.48:i*.007);pad.y=stress?.67:.55;
                 [view simulate:2*dt];
                 auto q=Links::lens.position;V eye={q.x,q.y,q.z};
                 if(i)jump=std::max(jump,(eye-prev).len());
@@ -714,17 +714,23 @@ int main(int argc,char**argv){@autoreleasepool{
             printf("Long golf: %d ticks, %.1f m, lens step max %.3f m, terrain clearance %.3f m\n",roundGolf.ticks,roundGolf.travel,jump,clearance);
             assert(clearance>1.55&&jump<1.);
             if(stress){assert(roundGolf.ejected);return 0;}
-            assert(roundGolf.ticks==10800&&roundGolf.phase==Golf::Done&&clearance>1.55);
+            // A route that ends pinned on the boundary would leave most of the course unchecked.
+            assert(roundGolf.ticks==10800&&roundGolf.phase==Golf::Done&&clearance>1.55&&roundGolf.travel>300);
             assert(Booth::script.moment==Booth::Script::GolfTime);
             return 0;
         }
         // Close-ups for the change log: a fixed lens on one event, frames every three ticks.
-        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue"))){
-            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue");
+        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"fort")||!strcmp(argv[2],"shark"))){
+            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue"),fort=!strcmp(mode,"fort"),shark=!strcmp(mode,"shark");
             auto place=[&](V p,V v){roundGolf.pos=p;roundGolf.pos.y=Golf::height(p);roundGolf.vel=v;roundGolf.yaw=roundGolf.cam=0;roundGolf.seat();};
             V look;
             if(roll){V t=Golf::trees[2];place({t.x-1.7,0,t.z},{6,0,0});look=t+V{-1.2,1,0};Links::fixedEye=look+V{-1.5,2.2,8.5};}
             else if(statue){V t=Golf::statues[0];place({t.x,0,t.z+12},{0,0,-9});look=t+V{0,1.6,0};Links::fixedEye=t+V{8.5,3.2,3.5};}
+            else if(fort||shark){
+                int k=shark;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+9)}),t=Golf::setBase(k),to=t-far;to.y=0;
+                place(far,unit(to)*9);roundGolf.yaw=roundGolf.cam=std::atan2(to.x,-to.z);roundGolf.seat();
+                look=t+V{0,1.2,0};Links::fixedEye=Golf::setWorld(k,{b.hx+9,0,-2})+V{0,3.4,0};Links::fixedEye.y-=t.y;
+            }
             else{V t={Golf::posts[0].x,0,Golf::posts[0].z};place({0,0,t.z+15},{0,0,-8});look=t+V{0,1,-1.5};Links::fixedEye=t+V{5.2,1.4,-1.8};}
             look.y+=Golf::height(look)-look.y+1;Links::fixedEye.y+=Golf::height(Links::fixedEye);Links::fixedAt=look;Links::fixedLens=true;
             if(!roll)[g.buttonA setValue:1];else [g.buttonA setValue:0];[view poll:g];
@@ -734,7 +740,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}] writeToFile:[NSString stringWithFormat:@".build/golf-%s-%03d.jpg",mode,i] atomically:YES];
             }
-            printf("Golf %s: staff %d statues %d roll %.2f phase %d\n",mode,roundGolf.staff(),roundGolf.statuesBroken(),roundGolf.roll,int(roundGolf.phase));return 0;
+            printf("Golf %s: staff %d statues %d (smashed %x) roll %.2f phase %d\n",mode,roundGolf.staff(),roundGolf.statuesBroken(),roundGolf.smashed,roundGolf.roll,int(roundGolf.phase));return 0;
         }
         [g.buttonA setValue:1];[view poll:g];
         bool video=argc>2&&!strcmp(argv[2],"video");

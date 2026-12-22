@@ -13,6 +13,15 @@ struct Golf {
     // Giant fibreglass balls on tees, the course's own landmarks. One stands in the creek.
     static constexpr V statues[]={{-5,0,35},{21,0,23},{-22,0,-6}};
     static constexpr double ballRadius=1.15,teeHeight=.95;
+    // Large fibreglass set dressing besides the balls: a toy fort in the left rough and a shark breaching the creek.
+    // Boxes for physics: centre on the ground (or the water), yaw, half sizes. Both burst into blocks like the balls.
+    struct Set {double x,z,yaw,hx,hy,hz,sink;};
+    static constexpr int setCount=2,blockCount=10;
+    static constexpr Set sets[setCount]={{-31,28,.35,2.3,1.9,2.3,0},{26,-3.92,M_PI_2,.75,1.25,2.35,.5}};
+    static V setBase(int k){V c={sets[k].x,0,sets[k].z};c.y=std::max(height(c),-.03)-sets[k].sink;return c;}
+    // Where p sits in a set's own frame: x across, z along, y up from its base.
+    static V setLocal(int k,V p){V d=p-setBase(k);double c=std::cos(sets[k].yaw),s=std::sin(sets[k].yaw);return {d.x*c+d.z*s,d.y,-d.x*s+d.z*c};}
+    static V setWorld(int k,V q){double c=std::cos(sets[k].yaw),s=std::sin(sets[k].yaw);return setBase(k)+V{q.x*c-q.z*s,q.y,q.x*s+q.z*c};}
     // Five groundskeepers to flatten, as the original counts them, and two members who only get in the way.
     // brace: plant the feet and hold both palms out at the cart. The others jump aside.
     struct Post {double x,z;bool staff,brace;People::Role role;double reaction,legs;};
@@ -48,14 +57,19 @@ struct Golf {
     double yaw=0,steer=0,spin=0,bank=0,pitch=0,turn=0,cam=0,clock=0,time=0,air=0,longest=0,wet=0,travel=0,age=0,peak=0,hit=-9;
     // Rolling over onto the wheels of one side: angle about that side's tyres and its rate. Positive lifts the right.
     double roll=0,rollRate=0,tippedAt=-9;
+    // smashed and paidStatues: bits 0-2 the balls, 3-4 the fort and the shark.
     unsigned broken=0,flags=0,smashed=0,paidStatues=0,staffHit=0,membersHit=0;
     double struck[9]{},cracked[3]{};
     // Loose pieces: sign boards and statue shells. Thrown along the blow, they bounce, slide and float.
     struct Chip {V p,v,e,w;double rest=0;};
-    Chip chips[9][6]{},shells[3][8]{};
+    Chip chips[9][6]{},shells[3][8]{},blocks[setCount][blockCount]{};
+    // Dust kicked up where fibreglass bursts, boards splinter or the cart lands in a bunker.
+    struct Puff {V at;double time=-9,size=0;};
+    std::array<Puff,8> puffs{};int puffCount=0;
     struct Splash {V at;double time=-9,size=0;};
     std::array<Splash,6> splashes{};int splashCount=0;
-    struct Person:People::Walker {double yaw=0,walk=0,rest=0,grudge=0;V home;People::Recovery up;};
+    // bracing: standing their ground in front of a driven cart. Anything else coming, the empty cart or a flying body, they jump from.
+    struct Person:People::Walker {double yaw=0,walk=0,rest=0,grudge=0;V home;People::Recovery up;bool bracing=false;};
     std::array<Person,crowd> people{};
     int ticks=0;
     bool ejected=false;
@@ -113,6 +127,20 @@ struct Golf {
         for(auto &s:splashes)if(clock-s.time<.15&&(s.at-at).len()<1.5){s.size=std::max(s.size,std::min(size,14.));return;}
         auto &s=splashes[splashCount++%splashes.size()];s={at,clock,std::min(size,14.)};
     }
+    void dust(V at,double size){
+        auto &d=puffs[puffCount++%puffs.size()];d={at,clock,std::min(size,6.)};
+    }
+    // Push p out of an intact set box, radius r. Returns the outward normal or zero.
+    V setPush(int k,V &p,double r)const{
+        if(smashed&(1u<<(3+k)))return {};
+        auto &b=sets[k];V q=setLocal(k,p);
+        double ox=b.hx+r-std::abs(q.x),oz=b.hz+r-std::abs(q.z),top=2*b.hy+r-q.y;
+        if(ox<=0||oz<=0||top<=0||q.y<-r)return {};
+        double c=std::cos(b.yaw),s=std::sin(b.yaw);V n;
+        if(top<ox&&top<oz){p.y+=top;return {0,1,0};}
+        if(ox<oz){n=V{c,0,s}*(q.x<0?-1:1);p=p+n*ox;}else{n=V{-s,0,c}*(q.z<0?-1:1);p=p+n*oz;}
+        return n;
+    }
     // Trees, the DENIED stamps and standing statues, for any body part of radius r. Returns how hard it struck.
     double scenery(V &p,V &old,double r){
         double worst=0;
@@ -133,6 +161,10 @@ struct Golf {
             V n=gap>1e-6?d*(1/gap):V{0,1,0},v=(p-old)*(1/dt);
             worst=std::max(worst,-dot(v,n));
             p=c+n*reach;old=p-groundImpact(v,n,.2,.4)*dt;
+        }
+        for(int k=0;k<setCount;k++){
+            V v=(p-old)*(1/dt),n=setPush(k,p,r);if(n.len()==0)continue;
+            worst=std::max(worst,-dot(v,n));old=p-groundImpact(v,n,.2,.4)*dt;
         }
         return worst;
     }
@@ -206,6 +238,7 @@ struct Golf {
         for(auto t:trees)if(std::hypot(x-t.x,z-t.z)<.75)return false;
         for(auto s:stamps)if(std::hypot(x-s.x,z-s.z)<3.1)return false;
         for(auto s:statues)if(std::hypot(x-s.x,z-s.z)<(smashed?.6:1.5))return false;
+        for(int k=0;k<setCount;k++){V p={x,setBase(k).y+.5,z};if(setPush(k,p,.3).len()>0)return false;}
         V d={x-pos.x,0,z-pos.z};if(std::abs(dot(d,right()))<1.3&&std::abs(dot(d,forward()))<1.8)return false;
         return true;
     }
@@ -213,31 +246,36 @@ struct Golf {
         auto &w=people[i];auto &post=posts[i];
         w.p.y=height(w.p);
         People::balance(w,post.role,facing(w.yaw),w.walk>.5);
-        if(post.brace)People::halt(w,w.alarm);
+        if(w.bracing)People::halt(w,w.alarm);
         if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock);
     }
     // What is coming at a spot: the cart, or the performer once thrown. Time until closest, and how close.
-    bool coming(V at,double &when,double &miss,V &line)const{
-        auto test=[&](V from,V v){
+    // driven: the threat is the cart with somebody at the wheel. from: where it is now.
+    bool coming(V at,double &when,double &miss,V &line,bool &driven,V &from)const{
+        auto test=[&](V start,V v,bool cart){
             V flat={v.x,0,v.z};double pace=flat.len();if(pace<1.5)return;
-            V d=at-from;d.y=0;double t=dot(d,flat)/(pace*pace);if(t<0||t>3)return;
-            double m=(d-flat*t).len();if(t<when){when=t;miss=m;line=flat*(1/pace);}
+            V d=at-start;d.y=0;double t=dot(d,flat)/(pace*pace);if(t<0||t>3)return;
+            // Whatever will actually pass close comes first; a body sailing wide must not hide the cart behind it.
+            double m=(d-flat*t).len();bool near=m<2.5,best=miss<2.5;
+            if(near&&!best?true:near==best&&t<when){when=t;miss=m;line=flat*(1/pace);driven=cart&&phase==Drive;from=start;}
         };
-        when=99;miss=99;
-        test(pos,vel);
-        if(phase==Bail){V v{};for(int k=0;k<11;k++)v=v+(man.body[k]-man.prev[k])*(1/(11*dt));test(man.body[0],v);}
+        when=99;miss=99;driven=false;
+        test(pos,vel,true);
+        if(phase==Bail){V v{};for(int k=0;k<11;k++)v=v+(man.body[k]-man.prev[k])*(1/(11*dt));test(man.body[0],v,false);}
         return when<99;
     }
     void stroll(int i){
         auto &w=people[i];auto &post=posts[i];V before=w.p;
-        double when,miss;V line;bool seen=coming(w.p,when,miss,line);
-        bool danger=seen&&miss<1.9&&when<(posts[i].brace?1.3:.78);
+        double when,miss;V line,from;bool driven,seen=coming(w.p,when,miss,line,driven,from);
+        // Only a driven cart is worth standing up to. A runaway cart or a flying body is easier to see coming than a driver who means it.
+        bool brace=post.brace&&driven;
+        bool danger=seen&&miss<(driven?1.9:2.2)&&when<(brace?1.3:driven?.78:1.7);
         w.noticed=danger?w.noticed+dt:std::max(0.,w.noticed-dt*.3);
         bool alarmed=danger&&w.noticed>post.reaction;
+        if(alarmed)w.bracing=brace;else if(w.alarm<.05)w.bracing=false;
         double want=w.yaw;w.walk=0;
-        if(alarmed&&!post.brace&&w.state==Person::Stroll){
+        if(alarmed&&!brace&&w.state==Person::Stroll){
             V across={-line.z,0,line.x};
-            V from=phase==Bail?man.body[0]:pos;
             w.sense=dot(w.p-from,across)<0?-1:1;
             if(!clear(w.p.x+across.x*w.sense*.9,w.p.z+across.z*w.sense*.9))w.sense*=-1;
             w.escape=across*w.sense;w.state=Person::Dodge;
@@ -259,7 +297,7 @@ struct Golf {
                 if(go.len()>0){w.p=w.p+go;w.walk=1;want=std::atan2(go.x,-go.z);}
             }else{V d0=V{0,0,48}-w.home;want=std::atan2(d0.x,-d0.z);}
         }
-        double rate=w.grudge>0?3:post.brace&&alarmed?9:7;
+        double rate=w.grudge>0?3:brace&&alarmed?9:7;
         double turn=std::remainder(want-w.yaw,2*M_PI);w.yaw+=std::clamp(turn,-rate*dt,rate*dt);
         w.phase+=dt*(w.walk>.5?6.4:w.alarm>.3?4:1.6);
         stand(i);w.v=(w.p-before)*(1/dt);w.v.y=0;
@@ -275,7 +313,7 @@ struct Golf {
             else if(std::abs(roll)>=.5&&(b-world({0,.7,0})).len()<1.3){touch=true;side+=x;}
         }
         if(!touch)return;
-        People::release(w,true);w.rest=w.grudge=0;
+        People::release(w,true);w.rest=w.grudge=0;w.bracing=false;
         V lateral=right()*(side<0?-1:1);
         for(int k=0;k<11;k++){
             double h=w.body[k].y-w.p.y;
@@ -368,7 +406,7 @@ struct Golf {
             auto &w=people[k];if((w.body[0]-man.body[0]).len()>2.6)continue;
             if(w.state!=Person::Down){
                 if(!People::meets(man,w))continue;
-                People::release(w,true);w.rest=w.grudge=0;
+                People::release(w,true);w.rest=w.grudge=0;w.bracing=false;
                 if(posts[k].staff)staffHit|=1u<<k;else membersHit|=1u<<k;
             }
             auto blow=People::tangle(man,personMass/11,w,70./11);
@@ -389,9 +427,7 @@ struct Golf {
                     if(speed>man.impact){man.impact=speed;man.worst=i;}
                     p.y=floor;man.prev[i]=p-groundImpact(v,n,.18,.46)*dt;
                 }
-                double struck=scenery(p,man.prev[i],r);
-                if(struck>man.impact){man.impact=struck;man.worst=i;}
-                if(std::abs(roll)>.5)continue;
+                if(std::abs(roll)<=.5){
                 V local=p-pos;
                 double headroom=1.947-dot(local,roofUp);
                 if(age<.35&&headroom<r&&std::abs(dot(local,roofSide))<.89&&std::abs(dot(local,roofBack))<1.26){
@@ -409,10 +445,44 @@ struct Golf {
                         man.prev[i]=p-(v+n*std::max(0.,dot(vel-v,n)))*dt;
                     }
                 }
+                }
+                // Trunks and stamps last: a cart sliding into a tree must not press the body through it.
+                double struck=scenery(p,man.prev[i],r);
+                if(struck>man.impact){man.impact=struck;man.worst=i;}
             }
         }
         man.trackRoll();
         if(age>=3.6)phase=Done;
+    }
+    // Loose pieces against the cart, anyone's limbs and each other. The pieces give way; nothing pushes back on a body.
+    void knock(){
+        struct Loose {Chip *c;double r;};
+        std::array<Loose,9*6+3*8+setCount*blockCount> all;int n=0;
+        for(int i=0;i<9;i++)if(broken&(1u<<i))for(auto &c:chips[i])all[n++]={&c,.3};
+        for(int i=0;i<3;i++)if(smashed&(1u<<i))for(auto &c:shells[i])all[n++]={&c,.42};
+        for(int i=0;i<setCount;i++)if(smashed&(1u<<(3+i)))for(auto &c:blocks[i])all[n++]={&c,.4};
+        auto wake=[](Chip &c){c.rest=0;if(c.v.len()==0)c.v={0,1e-6,0};};
+        for(int i=0;i<n;i++){
+            Chip &c=*all[i].c;double r=all[i].r;
+            V old=c.p-c.v*dt;
+            if((c.p-pos).len()<3&&cartBox(c.p,old,r)){c.v=(c.p-old)*(1/dt);wake(c);}
+            auto limb=[&](V b,V bv){
+                V d=c.p-b;double gap=d.len(),reach=r+.16;if(gap>=reach)return;
+                V nrm=gap>1e-6?d*(1/gap):V{0,1,0};c.p=b+nrm*reach;
+                double in=dot(c.v-bv,nrm);if(in<0)c.v=c.v-nrm*(1.25*in);
+                if(in<-.3)wake(c);
+            };
+            for(auto &w:people)if((w.body[0]-c.p).len()<2.2)for(int k=0;k<11;k++)limb(w.body[k],(w.body[k]-w.prev[k])*(1/dt));
+            if(phase!=Drive&&(man.body[0]-c.p).len()<2.2)for(int k=0;k<11;k++)limb(man.body[k],(man.body[k]-man.prev[k])*(1/dt));
+        }
+        for(int i=0;i<n;i++)for(int j=i+1;j<n;j++){
+            Chip &a=*all[i].c,&b=*all[j].c;if(a.rest>.6&&b.rest>.6)continue;
+            V d=a.p-b.p;double reach=all[i].r+all[j].r,gap=d.len();if(gap>=reach)continue;
+            V nrm=gap>1e-6?d*(1/gap):V{0,1,0};double push=(reach-gap)*.5;
+            a.p=a.p+nrm*push;b.p=b.p-nrm*push;
+            double in=dot(a.v-b.v,nrm);
+            if(in<0){V j2=nrm*(.65*in);a.v=a.v-j2;b.v=b.v+j2;if(in<-.3){wake(a);wake(b);}}
+        }
     }
     // Weight on one side's tyres. Per unit mass, about the tyres that stay down.
     static double tipping(double r,double ax,double ay){
@@ -459,7 +529,9 @@ struct Golf {
         bool water=pos.y<0,wheels=std::abs(roll)<.35,side=std::abs(roll)>1.;
         if(driving&&water)wet+=dt;
         if(!wheels)gas=0;
-        double grip=water?3.5:8-3*sandiness;
+        // Firm turf holds about one g, a little more than the cart's track over its centre of mass:
+        // full lock at speed lifts the inside wheels, and the lost load lets it slide before it goes over.
+        double grip=water?3.5:9.5-4.5*sandiness;
         double cornering=0;
         if(ground){
             double drive=gas*speed<0?12.:gas<0?4.:7.7;
@@ -495,6 +567,7 @@ struct Golf {
         if(pos.y<=floor){
             n=normal(pos);double landing=std::max(0.,-dot(vel,n));
             if(driving&&air>.08){longest=std::max(longest,air);if(landing>peak)peak=landing;if(landing>3)hit=clock;}
+            if(air>.08&&landing>2&&sand(pos)>.5)dust(pos,1+landing*.25);
             // Landing on one side's wheels starts it rolling.
             if(air>.08&&std::abs(bank)>.25)rollRate+=bank*landing*.12;
             air=0;pos.y=floor;
@@ -532,11 +605,34 @@ struct Golf {
             if(d.len()<1.62&&-dot(vel,unit(d))>2.4&&pos.y<height(statues[i])+2.6){
                 // Fibreglass gives way: the shell bursts and the cart drives through the middle.
                 smashed|=1u<<i;cracked[i]=clock;if(driving)paidStatues|=1u<<i;
-                V c=ballCentre(i);burst(shells[i],8,c-V{0,ballRadius*.4,0},vel*.8,ballRadius*1.2,.4,i+20);
+                V c=ballCentre(i);burst(shells[i],8,c-V{0,ballRadius*.4,0},vel*.8,ballRadius*1.2,.4,i+20);dust(c-V{0,ballRadius*.5,0},3.2);
                 for(int j=0;j<8;j++){double a=j*M_PI/4;shells[i][j].p=c+V{cos(a)*ballRadius*.7,sin(j*1.7)*.6,sin(a)*ballRadius*.7};}
                 vel=vel*.7;hit=clock;peak=std::max(peak,vel.len()*.6);
                 if(c.y<.6&&height(statues[i])<0)ripple({c.x,0,c.z},9);
             }else obstacle(statues[i],1.62);
+        }
+        for(int k=0;k<setCount;k++){
+            if(smashed&(1u<<(3+k)))continue;
+            V at=pos+V{0,.6,0},n=setPush(k,at,.85);if(n.len()==0)continue;
+            double into=-dot(vel,n);
+            if(into>2.4){
+                // The fort's walls and the shark are thin fibreglass on a frame: they burst into blocks and the cart goes on.
+                smashed|=1u<<(3+k);if(driving)paidStatues|=1u<<(3+k);
+                auto &b=sets[k];
+                burst(blocks[k],blockCount,setBase(k),vel*.5,std::max(b.hx,b.hz)*.8,b.hy*.9,k+40);
+                for(int j=0;j<blockCount;j++){
+                    double u=std::sin(j*2.3+k),w=std::cos(j*1.7);
+                    blocks[k][j].p=setWorld(k,{u*b.hx*.7,b.hy*(.4+.9*std::abs(std::sin(j*1.1))),w*b.hz*.7});
+                }
+                // On land a cloud of dust, in the creek a sheet of water.
+                if(height(setBase(k))<0)ripple({b.x,0,b.z},12);else dust(setBase(k)+V{0,b.hy*.6,0},5.5);
+                vel=vel*.72;hit=clock;peak=std::max(peak,into*.6);
+            }else if(into>0){
+                pos.x=at.x;pos.z=at.z;
+                V before=vel;vel=vel+n*(1.27*into);
+                if(std::abs(roll)<1)rollRate+=dot(vel-before,right())*.45;
+                if(driving){peak=std::max(peak,into);hit=clock;}
+            }else{pos.x=at.x;pos.z=at.z;}
         }
         if(driving){
             auto targets=[&](const auto &list,unsigned &bits,double radius){
@@ -545,7 +641,7 @@ struct Golf {
                     if(!(bits&bit)&&std::hypot(at.x-pos.x,at.z-pos.z)<radius&&pos.y<height(at)+2.3){
                         if(&bits==&broken){
                             struck[i-1]=clock;
-                            V base=at;base.y=height(at);burst(chips[i-1],6,base,vel,1.1,1.3,i);
+                            V base=at;base.y=height(at);burst(chips[i-1],6,base,vel,1.1,1.3,i);dust(base+V{0,.6,0},1.3);
                         }
                         bits|=bit;vel=vel*.84;hit=clock;
                     }
@@ -557,6 +653,8 @@ struct Golf {
         }
         for(auto &set:chips)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,1.09,clock);
         for(auto &set:shells)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,ballRadius,clock);
+        for(auto &set:blocks)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,.9,clock);
+        knock();
         crowdStep();
         if(driving){
             seat();

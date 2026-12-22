@@ -161,6 +161,8 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --golf keeper   # fixed lens: groundskeeper braces and is carried on the bonnet, .build/golf-keeper-000.jpg on
 "$app" --golf roll     # side impact into a tree tips the cart and throws the driver
 "$app" --golf statue   # the giant ball bursts, shell pieces land on the fairway
+"$app" --golf fort     # the toy fort bursts into blocks in a cloud of dust
+"$app" --golf shark    # the fibreglass shark in the creek bursts, blocks float
 "$app" --district
 "$app" --homes
 "$app" --economy
