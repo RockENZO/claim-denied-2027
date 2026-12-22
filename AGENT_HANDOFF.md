@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `7b8ba0e`（Codex，FACE-03）。[四人侧脸](FaceProfiles.jpg) 左起同一时刻旧、新、撞击闭眼与反应窗。Mac/Reaction.h 使用头部局部视线，Face::canHold 限定画面复用，离线截图仍逐帧。锁屏时无法测前台 FPS，见 FACE-04。全身角色与几何另见 FACE-05。
+- 最新实现 `91dd5b7`（Claude，BODY-05）。看 [Seats.jpg](Seats.jpg)，每两列左旧右新。碰碰车车身在 Mac/Dodgem.h：座舱、尾罩车名、电弧和 Seat，座椅按绘制出的身体前后滑动、垫高、补靠背，改车壳必须同步 floor、under() 和 ContactCheck.h 的 carSolid。人物腿和手臂在 Mac/Runner.h 用 hinge() 按真实骨长求解，够不到时抬脚跟，不再拉长骨头；物理腿长 .79 米比扫描的 .749 长，这是旧拉伸的来源，别靠改物理去修。滑板脚在 Mac/Street.h 移到井盖边缘以内，只改绘制，移 Tow.h 里的脚会让 Tests/tow.cpp 断言失败。Stunt.h 和 Tow.h 只加了供绘制查询的函数。改人物、服装或载具后跑 --contact（约 100 秒，超限返回 1）。余项在 BODY-06，下一条 READY 为 TOW-07。
+- 较早实现 `7b8ba0e`（Codex，FACE-03）。[四人侧脸](FaceProfiles.jpg) 左起同一时刻旧、新、撞击闭眼与反应窗。Mac/Reaction.h 使用头部局部视线，Face::canHold 限定画面复用，离线截图仍逐帧。锁屏时无法测前台 FPS，见 FACE-04。全身角色与几何另见 FACE-05。
 - 较早实现 `0d34899`（Claude，LIFE-02）。看 [Rest.jpg](Rest.jpg)，前四行左旧右新。姿势在 Unreal/Source/Claims/Rest.h：stand、sit、lie 三个关键姿势，recline() 按时间插值，骨长保持不变，wear() 给出每个扫描的背、臀、掌厚度。District::errand 是 Idle / Bed / Stove，asleep 为真才由 Mac/Home.h 的 homeEvents() 结算休息并存档，别挪回按键处。Mac/Bedding.h 的 Bedding 按真实蒙皮顶点压出凹陷，Hob 管火、锅盖、蒸汽和黑烟。黑烟用正片叠底混合，普通透明混合下深色贴图几乎不显示。床面高 0.50 米，改高度要同时改 Rest::bed。家具用 Blinn、人物用 PBR，灯离人近会过曝，所以躺下时调暗床头灯。存档格式未变。
 - 较早实现 `c62693c`（Claude，CART-05）。看 [PushOff.jpg](PushOff.jpg)，前三行左旧右新。步态在 Stunt.h：footing 从双脚站立（0）过渡到踩架蹬地（1），kick() 管右脚着地与摆动，着地时锚定世界坐标，腿到极限就离地。旧的跑步动画剪辑、travel 和 gait() 已删除。不上车时按住刹车停稳 0.7 秒即 stopped，松开则继续推。Duel::verdict() 判回合胜负，双方都停稳时比 barGap，其余比金额。pullback 只驱动 main.mm 的楼沿外镜头。改推车姿势会改变弃车结果，固定出手时刻（测试 522，--district 500，--take 522，Ed 484/500/528）要一起复核。本轮按协调者安排先做 CART-05，锁内任务已从 LIFE-02 改为 CART-05，这不是 Rock 本人的批复。
 - 较早实现 `3ffe2e8`（Codex，UX-04）。见 [Scorecards.jpg](Scorecards.jpg)。七项纪录由 Sheet::submit 在实局结算时更新。下山码数取触地时的水平位移，连击由 Canyon::chainPayment 统一计费和提示。急诊页 I / RT 展开明细，阅读期间暂停强制换角计时，A 直接继续。保留心电和评论时序。验收 --screens、--economy、--pad-test、--cuts。
