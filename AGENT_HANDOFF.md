@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `c62693c`（Claude，CART-05）。看 [PushOff.jpg](PushOff.jpg)，前三行左旧右新。步态在 Stunt.h：footing 从双脚站立（0）过渡到踩架蹬地（1），kick() 管右脚着地与摆动，着地时锚定世界坐标，腿到极限就离地。旧的跑步动画剪辑、travel 和 gait() 已删除。不上车时按住刹车停稳 0.7 秒即 stopped，松开则继续推。Duel::verdict() 判回合胜负，双方都停稳时比 barGap，其余比金额。pullback 只驱动 main.mm 的楼沿外镜头。改推车姿势会改变弃车结果，固定出手时刻（测试 522，--district 500，--take 522，Ed 484/500/528）要一起复核。本轮按协调者安排先做 CART-05，锁内任务已从 LIFE-02 改为 CART-05，这不是 Rock 本人的批复。下一条 READY 仍为 LIFE-02。
+- 最新实现 `0d34899`（Claude，LIFE-02）。看 [Rest.jpg](Rest.jpg)，前四行左旧右新。姿势在 Unreal/Source/Claims/Rest.h：stand、sit、lie 三个关键姿势，recline() 按时间插值，骨长保持不变，wear() 给出每个扫描的背、臀、掌厚度。District::errand 是 Idle / Bed / Stove，asleep 为真才由 Mac/Home.h 的 homeEvents() 结算休息并存档，别挪回按键处。Mac/Bedding.h 的 Bedding 按真实蒙皮顶点压出凹陷，Hob 管火、锅盖、蒸汽和黑烟。黑烟用正片叠底混合，普通透明混合下深色贴图几乎不显示。床面高 0.50 米，改高度要同时改 Rest::bed。家具用 Blinn、人物用 PBR，灯离人近会过曝，所以躺下时调暗床头灯。存档格式未变。
+- 较早实现 `c62693c`（Claude，CART-05）。看 [PushOff.jpg](PushOff.jpg)，前三行左旧右新。步态在 Stunt.h：footing 从双脚站立（0）过渡到踩架蹬地（1），kick() 管右脚着地与摆动，着地时锚定世界坐标，腿到极限就离地。旧的跑步动画剪辑、travel 和 gait() 已删除。不上车时按住刹车停稳 0.7 秒即 stopped，松开则继续推。Duel::verdict() 判回合胜负，双方都停稳时比 barGap，其余比金额。pullback 只驱动 main.mm 的楼沿外镜头。改推车姿势会改变弃车结果，固定出手时刻（测试 522，--district 500，--take 522，Ed 484/500/528）要一起复核。本轮按协调者安排先做 CART-05，锁内任务已从 LIFE-02 改为 CART-05，这不是 Rock 本人的批复。
 - 较早实现 `3ffe2e8`（Codex，UX-04）。见 [Scorecards.jpg](Scorecards.jpg)。七项纪录由 Sheet::submit 在实局结算时更新。下山码数取触地时的水平位移，连击由 Canyon::chainPayment 统一计费和提示。急诊页 I / RT 展开明细，阅读期间暂停强制换角计时，A 直接继续。保留心电和评论时序。验收 --screens、--economy、--pad-test、--cuts。
 - 较早实现 `a0ae68f`（Claude，CART-03）。看 [ParkingDuel.jpg](ParkingDuel.jpg)，左旧右新，同一模拟帧。Ed 的打法在 Duel.h 的 plan()，只取决于回合和比分，停车距离在 target()，制动距离用 stopping() 估算；改拖脚减速度须同步 stopping()。急刹低挂由 Stunt.h 的 skid 驱动，改髋部位置后要看 --preview 打印的 grip stretch，必须小于 1（physics grip gap 查不出渲染手臂超伸）。停稳后 rest 大于 0，ride 反向走回 0，人下车站直。Mac/Scrape.h 有两路声音，停止时用 hush()。--preview duel 会打印两路音量与声像。下一条 READY 为 UX-04。
 - 较早实现 `be2e6e2`（Claude，GOLF-04）。看 [GolfSets.jpg](GolfSets.jpg)：首行 --golf statue 同机位第 48、60 帧旧/新交替（新增扬尘，背景多了城堡），第二行 --golf fort，末行 --golf shark。Golf.h 新增 sets[]（Set：中心、朝向、半尺寸、下沉），setBase/setLocal/setWorld 换算，setPush 供车与身体碰撞；smashed 与 paidStatues 的第 3、4 位是城堡和鲨鱼，各 $600，计入 statuesBroken。碎块是 blocks[][]，扬尘是 puffs[]（dust()），都在 Golf 内，回放重算。knock() 处理碎片与车斗、所有人肢体、彼此的碰撞，只改碎片。coming() 优先返回真会擦身而过的来物，并标出是否为有人驾驶的车；只对有人驾驶的车 bracing 挡车。干草地抓地 9.5（沙 5）。注意：Tests/golf.cpp 的 90 秒正弦路线对物理很敏感，改抓地或布景后先跑 ./test.sh。
@@ -43,7 +44,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 LIFE-02（住宅与休息交互），界面余项见 UX-05，推车剩余见 CART-04（待真人）、CART-06，高尔夫余项见 GOLF-05、GOLF-06。TOW-06 余项见 TOW-07。面部与性能余项见 FACE-03，住房见 LIFE-02。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 下一条 READY 是 FACE-03（前台帧率与面部），界面余项见 UX-05，推车剩余见 CART-04（待真人）、CART-06，高尔夫余项见 GOLF-05、GOLF-06。TOW-06 余项见 TOW-07。面部与性能余项见 FACE-03，住房见 LIFE-03、LIFE-04。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
