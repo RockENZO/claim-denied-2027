@@ -171,6 +171,33 @@ static NSImage *dyed(const float tee[3],int pants,bool shaven=false,const float 
     }
     return picture(out);
 }
+// Print a word across the shoulders of the shared scan's shirt. Works back from each texel to the point on the
+// back it covers, so the letters run straight over seams in the texture.
+static NSImage *stencilled(NSImage *shirt,NSString *word){
+    auto out=rgba(shirt.TIFFRepresentation);int W=int(out.pixelsWide),H=int(out.pixelsHigh);
+    constexpr int w=520,h=170;constexpr float half=.125f,top=1.375f,tall=.082f;
+    auto ink=rgba([NSImage imageWithSize:NSMakeSize(w,h) flipped:NO drawingHandler:^BOOL(NSRect){
+        auto look=@{NSFontAttributeName:[NSFont fontWithName:@"Arial-BoldMT" size:158]?:[NSFont boldSystemFontOfSize:158],NSForegroundColorAttributeName:NSColor.whiteColor};
+        NSSize s=[word sizeWithAttributes:look];[word drawAtPoint:NSMakePoint((w-s.width)/2,(h-s.height)/2) withAttributes:look];return YES;}].TIFFRepresentation);
+    int iw=int(ink.pixelsWide),ih=int(ink.pixelsHigh);
+    auto v=(const float*)sourceData.bytes;auto idx=(const uint32_t*)runnerFaces.bytes;uint8_t *p=out.bitmapData;const uint8_t *q=ink.bitmapData;
+    for(size_t t=0;t<runnerFaces.length/12;t++){
+        const float *a=v+13*idx[3*t],*b=v+13*idx[3*t+1],*c=v+13*idx[3*t+2];
+        if(a[5]+b[5]+c[5]>-.6f||std::max({a[1],b[1],c[1]})<top-tall||std::min({a[1],b[1],c[1]})>top||std::min({std::abs(a[0]),std::abs(b[0]),std::abs(c[0])})>half)continue;
+        float ax=a[6]*W,ay=a[7]*H,bx=b[6]*W,by=b[7]*H,cx=c[6]*W,cy=c[7]*H,area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);
+        if(std::abs(area)<1e-9f)continue;
+        int x0=std::max(0,int(std::min({ax,bx,cx}))),x1=std::min(W-1,int(std::max({ax,bx,cx}))+1),y0=std::max(0,int(std::min({ay,by,cy}))),y1=std::min(H-1,int(std::max({ay,by,cy}))+1);
+        for(int py=y0;py<=y1;py++)for(int px=x0;px<=x1;px++){
+            float sx=px+.5f,sy=py+.5f,w0=((bx-sx)*(cy-sy)-(by-sy)*(cx-sx))/area,w1=((cx-sx)*(ay-sy)-(cy-sy)*(ax-sx))/area,w2=1-w0-w1;
+            if(w0<-.02f||w1<-.02f||w2<-.02f)continue;
+            float x=w0*a[0]+w1*b[0]+w2*c[0],y=w0*a[1]+w1*b[1]+w2*c[1],u=(half-x)/(2*half),d=(top-y)/tall;
+            if(u<0||u>=1||d<0||d>=1)continue;
+            float k=q[4*(int(d*ih)*iw+int(u*iw))+3]/255.f*.93f;uint8_t *o=p+4*(size_t(py)*W+px);
+            for(int j=0;j<3;j++)o[j]=uint8_t(o[j]*(1-k)+232*k);
+        }
+    }
+    return picture(out);
+}
 // The scanned hires' signature garment (Kit's jacket, Sam's trunks and gloves, Vic's
 // raincoat), found by hue and saturation inside the body region and re-dyed.
 static SCNMaterial *ownDress;   // the player's dyed copy of a scan material, nil for the stock look

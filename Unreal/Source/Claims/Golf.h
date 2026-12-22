@@ -57,6 +57,10 @@ struct Golf {
     double yaw=0,steer=0,spin=0,bank=0,pitch=0,turn=0,cam=0,clock=0,time=0,air=0,longest=0,wet=0,travel=0,age=0,peak=0,hit=-9;
     // Rolling over onto the wheels of one side: angle about that side's tyres and its rate. Positive lifts the right.
     double roll=0,rollRate=0,tippedAt=-9;
+    // How far the tipped cart is held up by whatever of it touches the turf: roof edge, flank or wheels.
+    double lift=0;
+    // The driver's upper body on a sprung waist, cart frame: x right, y up, z back. It lags every change of the cart's speed.
+    V sway{},swing{};
     // smashed and paidStatues: bits 0-2 the balls, 3-4 the fort and the shark.
     unsigned broken=0,flags=0,smashed=0,paidStatues=0,staffHit=0,membersHit=0;
     double struck[9]{},cracked[3]{};
@@ -91,20 +95,75 @@ struct Golf {
             q.x=px+x*cos(roll)-y*sin(roll);q.y=y*cos(roll)+x*sin(roll);
         }
         double x=q.x*cos(bank)-q.y*sin(bank),y=q.y*cos(bank)+q.x*sin(bank);
-        return pos+right()*x+V{0,y*cos(pitch)-q.z*sin(pitch),0}-forward()*(q.z*cos(pitch)+y*sin(pitch));
+        return pos+V{0,lift,0}+right()*x+V{0,y*cos(pitch)-q.z*sin(pitch),0}-forward()*(q.z*cos(pitch)+y*sin(pitch));
     }
-    void seat(){
+    // The other way: a world point in the cart's own frame.
+    V local(V p)const{
+        V o=world({}),d=p-o,x=world({1,0,0})-o,y=world({0,1,0})-o,z=world({0,0,1})-o;
+        return {dot(d,x),dot(d,y),dot(d,z)};
+    }
+    // Where the driver's joints sit in the cart, thrown about by `sway`.
+    std::array<V,11> seated()const{
         std::array<V,11> points={V{0,.92,.1},V{0,1.26,.05},V{0,1.52,0}};
         for(int s=0;s<2;s++){
             double k=s?1:-1;
             points[3+2*s]={.26*k,1.14,-.16};points[4+2*s]={.18*k,1.16,-.45};
             points[7+2*s]={.16*k,.86,-.36};points[8+2*s]={.17*k,.44,-.59};
         }
+        for(int i=0;i<11;i++)if(i&&i!=4&&i!=6&&i!=8&&i!=10)points[i]=points[0]+(points[i]-points[0])*man.stature;
+        // The spine swings from the hips at its own length; hands and feet stay where they hold on.
+        V chest=points[1]-points[0],after=unit(chest+V{sway.x,0,sway.z})*chest.len(),shift=after-chest;
+        points[1]=points[0]+after;
+        V neck=points[2]-(points[1]-shift);points[2]=points[1]+unit(neck+V{sway.x,0,sway.z}*.6)*neck.len();
+        for(int i:{3,5})points[i]=points[i]+shift*.6;
+        for(int i:{0,1,2,3,5,7,9})points[i].y+=sway.y*(i>6?.5:1);
+        for(auto &q:points)q.x-=.29;
+        return points;
+    }
+    void seat(){
         man.phase=Game::Fall;man.side=right()*cos(bank+roll)+V{0,sin(bank+roll),0};
-        for(int i=0;i<11;i++){
-            V q=points[i];if(i!=4&&i!=6&&i!=8&&i!=10)q=points[0]+(q-points[0])*man.stature;
-            q.x-=.29;man.body[i]=world(q);
+        auto points=seated();for(int i=0;i<11;i++)man.body[i]=world(points[i]);
+    }
+    // accel: what the cart just did. The body wants to carry on, and gravity pulls it down the slope.
+    void jostle(V accel){
+        V f=forward(),s=right();
+        auto cap=[](double a){return std::clamp(a,-70.,70.);};
+        V push={-cap(dot(accel,s))-gravity*.5*sin(bank+roll),-cap(accel.y),cap(dot(accel,f))+gravity*.5*sin(pitch)};
+        swing=swing+(push-sway*95-swing*13)*dt;sway=sway+swing*dt;
+        // Held by the seat back, the cushion, the wheel and the driver's own grip.
+        auto stop=[](double &q,double &v,double lo,double hi){if(q<lo){q=lo;v=std::max(0.,v);}if(q>hi){q=hi;v=std::min(0.,v);}};
+        stop(sway.x,swing.x,-.13,.13);stop(sway.y,swing.y,-.006,.075);stop(sway.z,swing.z,-.12,.012);
+    }
+    // Corners the cart can lie on: tyre walls, bonnet, tail and canopy.
+    static constexpr V corners[]={{.77,0,.81},{.77,0,-.84},{.77,.55,.81},{.77,.55,-.84},{.76,.92,1.22},{.76,.92,-.9},{.89,1.96,1.2},{.89,1.96,-1.2},{.89,2.06,1.2},{.89,2.06,-1.2}};
+    void prop(){
+        double w=smooth((std::abs(roll)-.12)/.6),was=lift;
+        if(w<=0){lift=0;return;}
+        lift=0;double need=-9;
+        for(V c:corners)for(int side:{-1,1}){V q=world({c.x*side,c.y,c.z});need=std::max(need,height(q)-q.y);}
+        double want=need*w;
+        // Up at once so nothing sinks in; down no faster than it would drop.
+        lift=want>was?want:std::max(want,was-2.5*dt);
+    }
+    // The bodywork as loose bodies meet it once the cart is over: panels round an open cab, not one block.
+    struct Panel {V lo,hi;};
+    static constexpr Panel panels[]={{{-.76,.30,-1.29},{.76,.98,-.71}},{{-.68,.28,-.71},{.68,.34,-.10}},{{-.74,.30,-.14},{.74,.84,1.28}},   // seat base and tray are one: a limb pushed out of one must not land in the other
+        {{-.70,.80,.30},{.70,1.25,.41}},{{-.89,1.95,-1.26},{.89,2.07,1.26}}};
+    bool panelled(V &p,V &old,double r,double most)const{
+        V q=local(p);bool any=false;
+        for(auto &b:panels){
+            double gaps[]={q.x-b.lo.x+r,b.hi.x+r-q.x,q.y-b.lo.y+r,b.hi.y+r-q.y,q.z-b.lo.z+r,b.hi.z+r-q.z};
+            int least=0;for(int k=0;k<6;k++){if(gaps[k]<=0){least=-1;break;}if(gaps[k]<gaps[least])least=k;}
+            if(least<0)continue;
+            // Whoever sinks into the seat came from the cab: never drag the hips out through the floor.
+            if(least==2&&&b==&panels[2]&&gaps[2]>r+.02)least=3;
+            V n{};(least<2?n.x:least<4?n.y:n.z)=least%2?1:-1;
+            V out=world(n)-world({}),step=out*std::min(gaps[least],most);
+            V v=(p-old)*(1/dt);p=p+step;
+            // Give up only the closing speed; easing out of an overlap must not fling anybody.
+            v=v+out*std::max(0.,dot(vel-v,out));old=p-v*dt;q=local(p);any=true;
         }
+        return any;
     }
     // thrown: the cart went over and the seat flung the driver, rather than a jump to the left.
     void bail(bool thrown=false){
@@ -171,7 +230,7 @@ struct Golf {
     // The cart for loose bodies: the tub to bonnet height, the seat back and the roof. Above the bonnet the front is open,
     // so a body that is hit folds onto it and over instead of being shoved along upright.
     bool cartBox(V &p,V &old,double r){
-        if(std::abs(roll)>.5)return false;
+        if(std::abs(roll)>.5)return (p-world({0,1,0})).len()<2.4+r&&panelled(p,old,r,.02);
         struct Part {double z,hx,hz,y0,y1;};
         static constexpr Part parts[]={{0,.79,1.29,0,.97},{-.36,.72,.1,.97,1.26},{0,.89,1.26,1.93,2.07}};
         V d=p-pos;double up=p.y-pos.y,x=dot(d,right()),z=dot(d,forward());bool any=false;
@@ -446,6 +505,7 @@ struct Golf {
                     }
                 }
                 }
+                if(std::abs(roll)>.5)panelled(p,man.prev[i],r*.6,.012);
                 // Trunks and stamps last: a cart sliding into a tree must not press the body through it.
                 double struck=scenery(p,man.prev[i],r);
                 if(struck>man.impact){man.impact=struck;man.worst=i;}
@@ -519,7 +579,7 @@ struct Golf {
         if(phase==Ready||phase==Done)return;
         clock+=dt;
         if(phase==Count){if(clock>=3)phase=Drive;return;}
-        bool driving=phase==Drive;
+        bool driving=phase==Drive;V entry=vel;
         if(driving)time=++ticks*dt;
         else gas=steerInput=0;
         steer+=(steerInput-steer)*(1-exp(-dt*8));
@@ -656,8 +716,9 @@ struct Golf {
         for(auto &set:blocks)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,.9,clock);
         knock();
         crowdStep();
+        prop();
         if(driving){
-            seat();
+            jostle((vel-entry)*(1/dt));seat();
             if(std::abs(roll)>1.)bail(true);
             else if(ticks>=10800)phase=Done;
         }else tumble();

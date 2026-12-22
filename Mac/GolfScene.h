@@ -1,4 +1,5 @@
 #include "../Unreal/Source/Claims/Golf.h"
+#include "GolfCart.h"
 static bool golf=false;
 static Golf roundGolf;
 static GolfTape golfTape;
@@ -10,7 +11,27 @@ static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][
 static SCNMaterial *keeperCloth[Golf::crowd];
 static SCNNode *setNodes[Golf::setCount],*blockNodes[Golf::setCount][Golf::blockCount],*dustNodes[8][9];
 static WalkerShade keeperShade[Golf::crowd];
-static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*wheels[4],*boards[9],*pins[5],*shadow,*splash[16];
+// Whatever comes between the lens and the driver, or right up to the glass, breaks up pixel by pixel.
+// A screen-door pattern keeps depth and draws no inner layers, unlike fading the whole object.
+static SCNVector3 sight;
+static NSMutableArray<SCNMaterial*> *veiled=[NSMutableArray array];
+static void veil(SCNNode *n){
+    static NSString *body=@"#pragma arguments\nfloat3 sight;\n#pragma body\n"
+        "if(sight.z<0.0){float3 q=_surface.position;float along=clamp(dot(q,sight)/dot(sight,sight),0.0,1.0);"
+        "float side=length(q-sight*along);float ahead=smoothstep(-0.2,1.3,q.z-sight.z);"
+        "float keep=min(1.0-ahead*(1.0-smoothstep(0.85,1.75,side)),smoothstep(0.7,2.3,length(q)));"
+        "int2 c=int2(in.fragmentPosition.xy)&3;int m=((c.x^c.y)&1)*8+(c.y&1)*4+(((c.x^c.y)>>1)&1)*2+((c.y>>1)&1);"
+        "if(keep<(float(m)+0.5)/16.0)discard_fragment();}\n";
+    [n enumerateHierarchyUsingBlock:^(SCNNode *k,BOOL*){for(SCNMaterial *m in k.geometry.materials){
+        if([veiled containsObject:m])continue;[veiled addObject:m];
+        NSMutableDictionary *all=[NSMutableDictionary dictionaryWithDictionary:m.shaderModifiers];
+        NSString *old=all[SCNShaderModifierEntryPointFragment];
+        if(old){old=[old stringByReplacingOccurrencesOfString:@"#pragma body\n" withString:@""];all[SCNShaderModifierEntryPointFragment]=[[body stringByReplacingOccurrencesOfString:@"#pragma arguments" withString:@"#pragma transparent\n#pragma arguments"] stringByAppendingString:[old stringByReplacingOccurrencesOfString:@"#pragma transparent\n" withString:@""]];}
+        else all[SCNShaderModifierEntryPointFragment]=body;
+        m.shaderModifiers=all;
+    }}];
+}
+static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*boards[9],*pins[5],*shadow,*splash[16];
 // Offline captures can hold the lens on a spot instead of chasing the cart.
 static bool fixedLens=false;static V fixedEye,fixedAt;
 static const Golf &current(){return replay?golfTape.shown:roundGolf;}
@@ -93,36 +114,6 @@ static void landscape(SCNNode *root){
         for(int k=-3;k<4;k++)pipe3(root,p+V{k*.068,0,0},p+V{k*.098,.52+.21*sin(k+i),.04},.023,0x899547);
     }
 }
-static void buggy(){
-    int red=0xb41c32,trim=0x202024,ivory=0xeee4c6;
-    box(car,{0,.39,0},{1.41,.16,2.42},trim,.055);
-    box(car,{0,.63,.69},{1.52,.53,1.19},red,.106);
-    box(car,{0,.71,-.94},{1.53,.53,.68},red,.12);
-    box(car,{0,.789,.08},{1.37,.16,.58},ivory,.075);
-    box(car,{0,1.04,.375},{1.35,.42,.135},ivory,.066);
-    box(car,{0,.46,1.29},{1.58,.108,.15},trim,.05);
-    box(car,{0,.48,-1.28},{1.58,.14,.16},trim,.06);
-    box(car,{0,2.01,0},{1.78,.125,2.52},0xf8f1e3,.061);
-    for(int side:{-1,1}){
-        double x=side*.66;
-        pipe3(car,{x,.86,.72},{x,1.975,.72},.023,trim);
-        pipe3(car,{x,.74,-1.07},{x,1.975,-.77},.024,trim);
-        box(car,{x*.81,.71,1.274},{.26,.11,.042},0xff5043,.019);
-        box(car,{x*.81,.76,-1.273},{.31,.135,.041},paper,.018);
-        for(int j=0;j<2;j++){
-            auto mount=wheels[2*j+(side>0)]=node(car,nil,{x,.278,j?.81:-.84},0);
-            for(int k=0;k<3;k++){
-                auto disc=node(mount,[SCNCylinder cylinderWithRadius:k==0?.277:k==1?.166:.084 height:k==0?.221:k==1?.226:.24],{},k==0?0x1b1b1e:k==1?0xbebcb2:trim);
-                disc.eulerAngles=xyz({0,0,M_PI_2});
-            }
-            for(int k=0;k<6;k++)oval(mount,{side*.117,.12*cos(k*M_PI/3),.12*sin(k*M_PI/3)},{.012,.025,.025},trim);
-        }
-    }
-    pipe3(car,{-.29,.64,-.73},{-.29,1.155,-.46},.035,trim);
-    node(car,[SCNTorus torusWithRingRadius:.18 pipeRadius:.019],{-.29,1.155,-.46},trim).eulerAngles=xyz({.82,0,0});
-    auto plate=node(car,[SCNPlane planeWithWidth:.65 height:.205],{0,.67,1.295},white);
-    plate.geometry.firstMaterial.diffuse.contents=drawn(390,123,^{wash(0,0,390,123,0xfaf2ce);print(@"NO COVER",195,8,63,0x30212b);});
-}
 static void make(){
     scene=[SCNScene scene];auto root=scene.rootNode;
     scene.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;scene.lightingEnvironment.intensity=.6;
@@ -135,7 +126,7 @@ static void make(){
     horizon=rollingHills(root);horizon.scale=xyz({1,1.64,1});
     sun=[keyLight clone];sun.light=[keyLight.light copy];sun.light.orthographicScale=19;sun.light.intensity=1450;[root addChildNode:sun];
     auto fill=node(root,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=660;
-    landscape(root);car=node(root,nil,{},0);driver=node(root,nil,{},0);buggy();
+    landscape(root);car=node(root,nil,{},0);driver=node(root,nil,{},0);Buggy::build(car);
     static NSImage *shade=drawn(64,64,^{
         auto stop=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.015 alpha:.83] endingColor:[NSColor colorWithWhite:.015 alpha:0]];
         [stop drawFromCenter:NSMakePoint(32,32) radius:4 toCenter:NSMakePoint(32,32) radius:32 options:0];
@@ -242,6 +233,7 @@ static void make(){
     for(int k=0;k<Golf::crowd;k++){
         auto m=keeperCloth[k]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;
         m.diffuse.contents=dyed(shirts[k],pants[k],k%2,k==5?grey:k==2?fair:dark);
+        if(Golf::posts[k].staff)m.diffuse.contents=stencilled(m.diffuse.contents,@"STAFF");
         keeperShade[k].build(root);keepers[k]=node(root,nil,{},0);caps[k]=nil;
         if(!Golf::posts[k].staff)continue;
         auto hat=caps[k]=node(keepers[k],nil,{},0);int tone=0x1d3470;
@@ -259,19 +251,23 @@ static void make(){
         label.geometry.firstMaterial.diffuse.contents=drawn(240,144,^{wash(0,0,240,144,0xeb4127);print([NSString stringWithFormat:@"%02d",number],120,5,111,paper);});
         node(n,[SCNCylinder cylinderWithRadius:.22 height:.04],{},blackInk);
     }
+    for(auto n:grove)veil(n);for(auto n:markers)veil(n);for(auto n:boards)veil(n);for(auto n:pins)veil(n);for(auto n:balls)veil(n);for(auto n:setNodes)veil(n);
+    for(auto &set:splinters)for(auto n:set)veil(n);for(auto &set:shellNodes)for(auto n:set)veil(n);for(auto &set:blockNodes)for(auto n:set)veil(n);
 }
 static void sync(){
     auto &g=current();
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     V p=g.pos;
-    car.position=xyz(g.world({}));car.eulerAngles=xyz({g.pitch,-g.yaw,g.bank+g.roll});
+    V base=g.world({}),axes[]={g.world({1,0,0})-base,g.world({0,1,0})-base,g.world({0,0,1})-base};
+    car.simdOrientation=simd_quaternion(simd_matrix(point(axes[0]),point(axes[1]),point(axes[2])));car.position=xyz(base);
+    Buggy::steering.eulerAngles=xyz({0,-Buggy::wind*g.steer,0});
     lake.geometry.firstMaterial.diffuse.contentsTransform=SCNMatrix4Translate(SCNMatrix4MakeScale(16,3,1),.003*g.clock,0,0);
     for(int i=0;i<4;i++){
         double x=i%2?.66:-.66,z=i<2?-.84:.81;
         V centre=g.world({x,.278,z}),foot=surfaceAt(centre);
         double gap=centre.y-foot.y-.278;
-        wheels[i].position=xyz({x,.278-std::clamp(gap,-.135,.095),z});
-        wheels[i].eulerAngles=xyz({-g.spin,i<2?-g.steer*.41:0,0});
+        Buggy::wheels[i].position=xyz({x,.278-std::clamp(gap,-.135,.095),z});
+        Buggy::wheels[i].eulerAngles=xyz({-g.spin,i<2?-g.steer*.41:0,0});
         patches[i].position=xyz(foot+V{0,.024,0});
         V normal=Golf::normal(foot);
         patches[i].simdOrientation=simd_quaternion(F3{0,0,1},point(normal));
@@ -342,7 +338,17 @@ static void sync(){
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(auto hat=caps[k]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
-    auto actor=g.man;actor.time=g.clock;animateRunner(actor,driver,fabric,nullptr,std::min(1.,g.age*3+std::max(0.,1-(g.clock-g.hit)*2)));
+    float strain=std::min(1.,g.age*3+std::max(0.,1-(g.clock-g.hit)*2));
+    Buggy::settle(driver,g.man.stature);
+    auto seat=Buggy::pose(g.man.stature,g.sway,g.steer,Buggy::brow(g),g.clock);
+    if(g.phase!=Golf::Bail&&!(g.phase==Golf::Done&&g.age>0)){
+        driver.simdTransform=car.simdTransform;Buggy::dress(driver,seat,strain);
+    }else{
+        // Out of the seat: start from the pose that was drawn and let the tumbling body take over.
+        auto actor=g.man;actor.time=g.clock;double keep=1-Game::ease(g.age/.28);
+        if(keep>0){auto from=g.seated();for(int i=0;i<11;i++)actor.body[i]=actor.body[i]+(g.world(seat.body[i])-g.world(from[i]))*keep;}
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);
+    }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};
     V target=(p+V{0,1,0})*(1-follow)+g.man.body[0]*follow;
@@ -350,28 +356,10 @@ static void sync(){
     V eye=target-front*distance+V{0,2.68-.72*follow,0};
     eye.y=std::max(eye.y,Golf::height(eye)+1.56);
     lens.position=xyz(eye);lens.camera.fieldOfView=53;
-    // Keep the tracking distance steady as a trunk sweeps across the sight line.
-    // Fade only the part of the course between the subject and the lens.
-    auto visibility=[&](V at,double radius){
-        if(fixedLens)return 1.;
-        double behind=dot(target-at,front);
-        double along=std::clamp(behind,0.,distance);
-        V d=target-front*along-at;
-        return 1.-.90*Golf::smooth((behind+.3)/1.25)*(1-Golf::smooth((std::hypot(d.x,d.z)-radius)/1.15));
-    };
-    for(size_t k=0;k<std::size(grove);k++)grove[k].opacity=visibility(Golf::trees[k],1.08);
-    for(size_t k=0;k<std::size(markers);k++)markers[k].opacity=visibility(Golf::stamps[k],2.94);
-    for(int k=0;k<3;k++)balls[k].opacity=visibility(Golf::statues[k],Golf::ballRadius+.35);
-    for(int k=0;k<Golf::setCount;k++)setNodes[k].opacity=visibility(Golf::setBase(k),std::max(Golf::sets[k].hx,Golf::sets[k].hz)+.4);
-    // Loose shells can cross the near plane even after their parent statue is gone.
-    auto debris=[&](V q){return fixedLens?1.:Golf::smooth(((q-eye).len()-.75)/1.85);};
-    for(int k=0;k<3;k++)if(g.smashed&(1u<<k))
-        for(int j=0;j<8;j++)shellNodes[k][j].opacity=debris(g.shells[k][j].p);
-    for(int k=0;k<9;k++)if(g.broken&(1u<<k))
-        for(int j=0;j<6;j++)splinters[k][j].opacity=debris(g.chips[k][j].p);
-    for(int k=0;k<Golf::setCount;k++)if(g.smashed&(1u<<(3+k)))
-        for(int j=0;j<Golf::blockCount;j++)blockNodes[k][j].opacity=debris(g.blocks[k][j].p);
     [lens lookAt:xyz(target+front*(1-follow)*4.42) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    F3 aimed=simd_act(simd_inverse(lens.simdOrientation),point(target)-point(eye));
+    sight=fixedLens?SCNVector3Make(0,0,1):SCNVector3Make(aimed.x,aimed.y,aimed.z);
+    for(SCNMaterial *m in veiled)[m setValue:[NSValue valueWithSCNVector3:sight] forKey:@"sight"];
     if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;}
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});
     sun.position=xyz(target+V{-12,12,-7});[sun lookAt:xyz(target)];

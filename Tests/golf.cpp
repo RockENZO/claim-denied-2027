@@ -172,6 +172,33 @@ int main(){
         printf("Shells: worst overlap %.3f m at rest, cart pushed %d/8, deepest inside the tub %.3f m\n",std::max(0.,overlap),moved,std::max(0.,inside));
         assert(overlap<.12&&inside<.1&&moved>=1);
     }
+    // A cart on its side rests on its roof edge and wheels, and the driver it threw lies in or beside it, not through it.
+    {
+        static constexpr V hull[]={{.77,0,.81},{.77,0,-.84},{.76,.9,1.2},{.89,2.,1.2},{.89,2.,-1.2},{.77,.55,.81},{.77,.55,-.84}};
+        static constexpr V box[][2]={{{-.76,.30,-1.29},{.76,.98,-.71}},{{-.70,.30,-.14},{.70,.80,.40}},{{-.76,.30,.40},{.76,.92,1.28}},{{-.89,1.95,-1.26},{.89,2.07,1.26}}};
+        int over=0,stuck=0;double sunk=0,afloat=0,through=0;
+        for(int t=0;t<18;t++)for(int s:{-1,1}){
+            V at=Golf::trees[t];auto g=start({at.x-1.7*s,0,at.z});g.vel={6.*s,0,0};g.seat();
+            for(int i=0;i<900&&g.phase!=Golf::Done;i++)g.step(0,0);
+            if(!g.ejected||std::abs(g.roll)<1)continue;
+            over++;double low=9,in=0;V o=g.world({}),ax=g.world({1,0,0})-o,ay=g.world({0,1,0})-o,az=g.world({0,0,1})-o;
+            for(V c:hull)for(int k:{-1,1}){V q=g.world({c.x*k,c.y,c.z});low=std::min(low,q.y-Golf::height(q));}
+            for(auto &p:g.man.body){V d=p-o,q{dot(d,ax),dot(d,ay),dot(d,az)};
+                for(auto &b:box)in=std::max(in,std::min({q.x-b[0].x,b[1].x-q.x,q.y-b[0].y,b[1].y-q.y,q.z-b[0].z,b[1].z-q.z}));}
+            sunk=std::max(sunk,-low);afloat=std::max(afloat,low);through=std::max(through,in);stuck+=in>.05;
+        }
+        printf("Rolled carts: %d on their side, deepest %.3f m into the ground, highest %.3f m off it; driver at worst %.3f m inside a panel, %d takes over 5 cm\n",over,sunk,afloat,through,stuck);
+        assert(over>=20&&sunk<.03&&afloat<.05&&through<.08&&stuck<=1);
+    }
+    // The driver rides the cart rather than being bolted to it: thrown about by a knock, bounded, and settled again.
+    {
+        auto g=start();for(int i=0;i<240;i++)g.step(0,.4);
+        double calm=g.sway.len(),most=0;g.vel=g.vel+g.right()*4;
+        for(int i=0;i<60;i++){g.step(0,.4);most=std::max(most,std::abs(g.sway.x));}
+        auto still=start();for(int i=0;i<600;i++)still.step(0,0);
+        printf("Driver sway: %.3f m cruising, %.3f m in a side knock, %.4f m parked\n",calm,most,still.sway.len());
+        assert(most>.05&&most<=.1301&&still.sway.len()<.04&&still.swing.len()<.01);
+    }
     // Replay from inputs and four-second copies matches the live take to the bit.
     {
         Golf live;live.phase=Golf::Drive;GolfTape tape;

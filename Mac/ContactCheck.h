@@ -63,6 +63,10 @@ static void lidSolid(Part part,V p,Reading &r){
     double top=Tow::lidTop(q);
     if(p.y<top&&p.y>-.1)r.add(part,top-p.y,"lid");
 }
+static void golfSolid(Part part,V p,Reading &r){
+    Buggy::solids(p,[&](double d,const char *what){r.add(part,d,what);});
+    if(part!=Arms)r.add(part,Buggy::rimDepth(p),"wheel");
+}
 struct Cast {int id;const char *why;};
 static std::vector<Cast> crowd(){
     life.salt=0xC1A1D;
@@ -101,13 +105,16 @@ static void report(const char *mode,const Cast &c,const Reading &r){
 }
 static double spent=0;static int poses=0;
 template<class F> static void timed(F f){auto a=std::chrono::steady_clock::now();f();spent+=std::chrono::duration<double>(std::chrono::steady_clock::now()-a).count();poses++;}
-static int run(Play *view,bool shots,const char *only){
+// piece k of n: every nth performer from the kth, so several processes can share the work.
+static int run(Play *view,bool shots,const char *only,int k0=0,int n0=1){
     [NSFileManager.defaultManager createDirectoryAtPath:@".build/contact" withIntermediateDirectories:YES attributes:nil error:nil];
     auto all=crowd();
     view.scene=nil;   // a hidden view renders on its own queue and can deadlock with the offscreen renderer
-    Reading sum[3];
+    Reading sum[4];double loose=0,air=0;
     auto want=[&](const char *m){return !only||!strcmp(only,m);};
+    int turnOf=-1;
     for(auto &c:all){
+        if(++turnOf%n0!=k0)continue;
         life.cast=c.id;wardrobe();bodySize=life.performer().stature();
         auto part=parts(look);
         if(want("cart")){
@@ -167,15 +174,42 @@ static int run(Play *view,bool shots,const char *only){
             report("lid",c,r);
             for(int k=0;k<PartCount;k++)sum[2].add(Part(k),r.deep[k],r.where[k]);sum[2].bad+=r.bad;sum[2].frames+=r.frames;sum[2].stretch=std::max(sum[2].stretch,r.stretch);
         }
+        if(want("golf")){
+            // One fixed drive: wait with a hand up, over the ramp and the creek, weave, then a knock from each side.
+            [view selectEvent:26];view.scene=nil;roundGolf.phase=Golf::Count;Reading r;double slack=0,lift=0;
+            for(int i=0;i<1500;i++)@autoreleasepool{
+                int t=i-360;double steer=t<560?.16*std::sin(t*.012):std::sin(t*.013);
+                if(t>=900&&(t-900)%60==0){V f=roundGolf.forward(),q=roundGolf.right();int k=(t-900)/60;if(k<4)roundGolf.vel=roundGolf.vel+(k<2?f:q)*(k%2?4.:-4.);}
+                roundGolf.step(t<0?0:steer,t<0?0:1);
+                if(roundGolf.phase!=Golf::Count&&roundGolf.phase!=Golf::Drive)break;
+                bool shot=shots&&(i==200||i==420||t==480||t==700||t==912||t==1032);
+                if(i%2&&!shot)continue;
+                timed([&]{Links::sync();});
+                scan(Links::driver,Links::car,part,golfSolid,r);
+                // Palms: how far each drawn wrist is from where it should be to hold the rim.
+                for(int k=0;k<2;k++)if(t>30||!k){
+                    auto w=rig[15+8*k].simdPosition+simd_act(rig[15+8*k].simdOrientation,restPos[15+8*k]*bodySize);
+                    slack=std::max(slack,-Buggy::rimDepth({w.x,w.y,w.z})-.078*bodySize);
+                }
+                lift=std::max(lift,roundGolf.sway.y);
+                if(shot)for(auto &s:{Shot{"side",{-3.0,1.5,-.9},{-.1,1.0,-.1},36},Shot{"rear",{1.3,2.0,2.9},{-.1,1.0,-.1},36},Shot{"front",{-1.2,1.55,-3.1},{-.1,1.05,0},34}})
+                    photograph(Links::scene,Links::car,s,[NSString stringWithFormat:@".build/contact/golf-%s-%d-%s.jpg",c.why,i,s.tag]);
+            }
+            report("golf",c,r);printf("            seat hip %.3f %.3f, hand off the rim by %.1f cm at worst, rises %.1f cm off the seat; at rest %.1f cm into the cushion, feet hang %.1f cm\n",Buggy::fit.y,Buggy::fit.z,slack*100,lift*100,-Buggy::fit.air*100,Buggy::fit.tuck*100);
+            loose=std::max(loose,slack);air=std::max(air,std::abs(Buggy::fit.air+.016));
+            for(int k=0;k<PartCount;k++)sum[3].add(Part(k),r.deep[k],r.where[k]);sum[3].bad+=r.bad;sum[3].frames+=r.frames;sum[3].stretch=std::max(sum[3].stretch,r.stretch);
+        }
     }
-    static const char *modes[]={"TOTAL cart","TOTAL car","TOTAL lid"};
-    for(int m=0;m<3;m++)if(sum[m].frames){
+    static const char *modes[]={"TOTAL cart","TOTAL car","TOTAL lid","TOTAL golf"};
+    for(int m=0;m<4;m++)if(sum[m].frames){
         printf("%s: %d of %d frames deeper than 1 cm;",modes[m],sum[m].bad,sum[m].frames);
         for(int k=0;k<PartCount;k++)printf(" %s %.1f",partNames[k],sum[m].deep[k]*100);printf(" cm; bone stretch %.3f\n",sum[m].stretch);
     }
     printf("pose and skinning %.2f ms per frame over %d frames (offline CPU time, not a frame rate)\n",spent*1000/std::max(1,poses),poses);
     // Upholstery, soles and wire: what is left must stay too small to see.
     bool good=true;for(auto &r:sum)if(r.frames)good&=r.worst()<.025&&r.bad*50<=r.frames&&r.stretch<1.005;
+    // A driver must also be sitting down and holding on, not hovering clear of everything.
+    good&=air<.01&&loose<.045;
     return good?0:1;
 }
 }

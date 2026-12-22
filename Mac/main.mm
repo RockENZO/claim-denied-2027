@@ -693,7 +693,12 @@ int main(int argc,char**argv){@autoreleasepool{
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
-    if(argc>1&&!strcmp(argv[1],"--contact"))return Contact::run(view,argc>2&&!strcmp(argv[2],"shots"),argc>3?argv[3]:argc>2&&strcmp(argv[2],"shots")?argv[2]:nullptr);
+    if(argc>1&&!strcmp(argv[1],"--contact")){
+        // --contact [shots] [cart|car|lid|golf] [piece/pieces]
+        bool shots=false;const char *only=nullptr;int k=0,n=1;
+        for(int i=2;i<argc;i++)if(!strcmp(argv[i],"shots"))shots=true;else if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else only=argv[i];
+        assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
+    }
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
@@ -733,13 +738,16 @@ int main(int argc,char**argv){@autoreleasepool{
         if(argc>2&&(!strcmp(argv[2],"long")||!strcmp(argv[2],"stress"))){
             bool stress=!strcmp(argv[2],"stress");
             V prev{};double jump=0,clearance=1e6;
-            for(int i=0;i<5400&&roundGolf.phase==Golf::Drive;i++)@autoreleasepool{
+            // dense: small frames every tenth of a second, on past the rollover, to look for anything crossing the lens.
+            bool dense=argc>3&&!strcmp(argv[3],"dense");
+            for(int i=0;i<5400&&(roundGolf.phase==Golf::Drive||(dense&&roundGolf.phase==Golf::Bail));i++)@autoreleasepool{
                 pad.x=sin(stress?roundGolf.clock*.48:i*.007);pad.y=stress?.67:.55;
                 [view simulate:2*dt];
                 auto q=Links::lens.position;V eye={q.x,q.y,q.z};
                 if(i)jump=std::max(jump,(eye-prev).len());
                 prev=eye;clearance=std::min(clearance,eye.y-Golf::height(eye));
                 if(i%450==225)shot((stress?2000:10000)+i);
+                if(dense&&i%(stress?6:20)==0)shot((stress?20000:30000)+i);
             }
             printf("Long golf: %d ticks, %.1f m, lens step max %.3f m, terrain clearance %.3f m\n",roundGolf.ticks,roundGolf.travel,jump,clearance);
             assert(clearance>1.55&&jump<1.);
@@ -1440,6 +1448,9 @@ int main(int argc,char**argv){@autoreleasepool{
             tow.step(tow.station>30?1:0);
         }
         syncTow();still(@"RushHour");
+        [view selectEvent:26];roundGolf.phase=Golf::Drive;
+        for(int i=0;i<265;i++)roundGolf.step(0,1);
+        Links::sync();still(@"Golf");
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){

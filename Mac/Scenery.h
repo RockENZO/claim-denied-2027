@@ -15,14 +15,25 @@ static SCNGeometry *geometry(NSString *name){
     auto geo=[SCNGeometry geometryWithSources:@[src(SCNGeometrySourceSemanticVertex,0,3),src(SCNGeometrySourceSemanticNormal,12,3),src(SCNGeometrySourceSemanticTexcoord,24,2)] elements:@[tris]];
     cache[name]=geo;return geo;
 }
+static NSImage *negative(NSString *name){
+    static NSMutableDictionary *cache=[NSMutableDictionary dictionary];if(cache[name])return cache[name];
+    auto from=[NSBitmapImageRep imageRepWithData:surface(name).TIFFRepresentation];
+    NSInteger w=from.pixelsWide,h=from.pixelsHigh,n=from.samplesPerPixel,step=from.bitsPerPixel/8;
+    auto to=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nullptr pixelsWide:w pixelsHigh:h bitsPerSample:8 samplesPerPixel:3 hasAlpha:NO isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:w*3 bitsPerPixel:24];
+    if(from.bitsPerSample!=8||from.isPlanar||n<1)abort();
+    for(NSInteger y=0;y<h;y++){auto a=from.bitmapData+y*from.bytesPerRow;auto b=to.bitmapData+y*w*3;for(NSInteger x=0;x<w;x++)b[3*x]=b[3*x+1]=b[3*x+2]=255-a[x*step];}
+    auto image=[[NSImage alloc]initWithSize:NSMakeSize(w,h)];[image addRepresentation:to];cache[name]=image;return image;
+}
 static SCNMaterial *skin(NSString *base,NSString *normal=nil,NSString *mask=nil){
     SCNMaterial *m=[SCNMaterial material];
     m.diffuse.contents=surface(base);
     m.diffuse.mipFilter=SCNFilterModeLinear;m.diffuse.maxAnisotropy=8;
     if(normal){m.normal.contents=surface(normal);m.normal.intensity=.64;}
     if(mask){
+        // The masks are white where there is leaf. RGBZero reads white as clear, which drew the black card between
+        // the leaves and cut the leaves out, so the mask goes in inverted.
         m.doubleSided=YES;m.transparencyMode=SCNTransparencyModeRGBZero;
-        m.transparent.contents=surface(mask);
+        m.transparent.contents=negative(mask);m.transparent.mipFilter=SCNFilterModeLinear;
         m.shaderModifiers=@{SCNShaderModifierEntryPointFragment:
             @"#pragma transparent\n#pragma body\nif (_output.color.a < 0.46) discard_fragment();"};
     }
