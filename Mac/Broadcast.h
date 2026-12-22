@@ -137,7 +137,7 @@ static void stroke(std::initializer_list<NSPoint> pts,int col,double width,bool 
     for(auto q:pts){if(first)[p moveToPoint:q];else [p lineToPoint:q];first=false;}
     if(fill){[rgb(col) setFill];[p fill];}else{[rgb(col) setStroke];p.lineWidth=width;[p stroke];}
 }
-enum Icon {Finish,FirstAid,Ring,Chain,Jump,Staff};
+enum Icon {Finish,FirstAid,Ring,Chain,Jump,Staff,Slide};
 static void objective(double x,Icon icon,NSString *label,bool complete=false,bool timed=false){
     tile(x,complete,label,126,[&]{
         rotatePrint(28,28,-8);
@@ -145,6 +145,12 @@ static void objective(double x,Icon icon,NSString *label,bool complete=false,boo
             case Finish: checkers(-17,-14);break;
             case FirstAid:disc(0,0,21,paper);panel(-6,-16,12,32,redInk);panel(-16,-6,32,12,redInk);break;
             case Ring:disc(0,0,21,0xffc23b);disc(0,0,14,0x2b2e33);break;
+            case Slide:
+                disc(13,6,6,paper);
+                stroke({{-12,-13},{-6,-3},{7,3}},paper,5);
+                stroke({{-16,1},{-6,-3},{-1,-15}},paper,4);
+                stroke({{-20,10},{-8,10}},0xffc23b,3);
+                stroke({{-12,16},{15,16}},0xffc23b,3);break;
             case Staff:
                 // A groundskeeper in blue, both arms up to stop the cart.
                 disc(0,-15,7,0xf0c9a5);panel(-7,-23,14,5,0x1d3470);panel(-8,-8,16,17,0x2a4b9c);

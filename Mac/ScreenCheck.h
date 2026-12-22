@@ -57,6 +57,11 @@ static int screenCheck(Play *view,bool cuts=false){
     }
     assert([cash(0) isEqual:@"$0"]&&[cash(999) isEqual:@"$999"]&&[cash(1000) isEqual:@"$1,000"]&&[cash(-1234567) isEqual:@"-$1,234,567"]);
     const int events[]={18,20,21,23,22,26};
+    for(int i=0;i<Sheet::EventCount;i++){
+        for(int j=0;j<i;j++)assert(strcmp(Sheet::page(i).record,Sheet::page(j).record));
+        assert(Sheet::submit(Sheet::Event(i),1200+i)==1200+i);
+        assert(Sheet::submit(Sheet::Event(i),900)==1200+i);
+    }
 
     // Menu: every event, its call sheet, and the three states of the payroll strip.
     padUI=false;life=Career{};life.cash=1234567;life.takes=12;
@@ -107,7 +112,27 @@ static int screenCheck(Play *view,bool cuts=false){
     shot(@"short");press(49);assert(!confirmBuy&&life.cash==before&&!life.car&&notice);shot(@"refused");
     life.cash=18000+life.cost();press(49);assert(confirmBuy);press(49);assert(life.car&&life.cash==life.cost());shot(@"owned");
     district.distance=122;syncTown();notice=nil;shot(@"villa");
-    press(35);assert(jobs);shot(@"board");press(53);assert(!jobs&&town);press(53);assert(menu);
-    puts("Screens: menu, call sheet, settings, pause, retry and district checks passed");
+    press(35);assert(jobs);shot(@"board");
+    auto expected=life.cash+life.ready();press(49);assert(life.cash==expected&&!life.ready());
+    shot(@"board-paid");press(49);assert(life.cash==expected);press(53);assert(!jobs&&town);press(53);assert(menu);
+    // Drive the actual settlement paths in capture mode. Never touch player defaults.
+    life=Career{};Sheet::records={};Sheet::submit(Sheet::Checkout,17);
+    [view selectEvent:19];game.phase=match.rival.phase=Game::Result;game.manual=true;game.hits=6;
+    [view simulate:dt];assert(match.settled&&Sheet::records[Sheet::VersusEd]==game.score()&&game.score()>17);
+    assert(Sheet::records[Sheet::Checkout]==17);
+    [view selectEvent:22];matchCars.phase=Bumper::Exit;matchCars.ending=6;matchCars.cars[1].drop=1;
+    [view simulate:dt];assert(Sheet::records[Sheet::Riot]==matchCars.score()&&matchCars.score()>0);
+    [view selectEvent:26];roundGolf.phase=Golf::Drive;roundGolf.ticks=10799;roundGolf.flags=1;
+    [view simulate:dt];assert(Sheet::records[Sheet::Parole]==550);
+    [view selectEvent:20];Booth::slate=4;hill.press();
+    bool captured=false;
+    for(int i=0;i<3600&&hill.state!=Canyon::Done;i++){
+        hill.step(0,0);
+        if(!captured&&hill.chainPayment()&&hill.time-hill.last>.08){
+            syncHill();shot(@"downhill-chain");captured=true;
+        }
+    }
+    assert(captured);
+    puts("Screens: seven records, downhill chain, menu, pause, retry and district passed");
     return 0;
 }

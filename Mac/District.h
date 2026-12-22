@@ -183,15 +183,17 @@ static void jobBoard(){
     overlay(0,0,1280,720,blackInk,.78);
     cut(83,68,602,90,paper);type(@"SPONSOR BOARD",114,72,68,blackInk,0,@"Impact",false);
     type(talent(),1159,78,22,paper,1);type(cash(life.cash),1159,104,36,paper,1);
-    type(@"One fee per performer. Hospital bills not included.",102,180,23);
+    int ready=life.ready();
+    type(ready?[NSString stringWithFormat:@"Ready to collect   %@     /     balance after   %@",cash(ready),cash(life.cash+ready)]:
+         life.paid==(1<<Career::JobCount)-1?@"Every sponsor paid. Try living.":@"One fee per performer. Hospital bills not included.",102,180,23,ready?lime:paper);
     for(int i=0;i<Career::JobCount;i++){
         int y=243+66*i;bool done=life.completed&(1<<i),paid=life.paid&(1<<i);
         cut(88,y,1100,57,done&&!paid?0x236046:blackInk);
         type(shows[i],112,y+12,24);
         type(Sheet::tasks[i],423,y+13,22);
-        type(paid?@"PAID":[NSString stringWithFormat:@"%@    %@",done?@"READY":@"OPEN",cash(Career::fees[i])],1159,y+13,22,done?lime:paper,1);
+        type(paid?@"PAID":done?@"READY":@"OPEN",984,y+13,22,paid?0xb6b1a5:done?lime:paper,1);
+        type(cash(Career::fees[i]),1159,y+13,22,paid?0xb6b1a5:done?lime:paper,1);
     }
-    if(!life.ready())type(life.paid==31?@"Every sponsor paid. Try living.":@"No outstanding payments.",102,590,23);
     std::vector<Hint> keys={{@"back",padUI?@"B":@"ESC"}};
     if(life.ready())keys.push_back({[@"collect " stringByAppendingString:cash(life.ready())],padUI?@"A":@"SPACE",0xffce42});
     footer(keys);

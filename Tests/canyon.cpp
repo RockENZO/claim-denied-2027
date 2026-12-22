@@ -16,7 +16,10 @@ int main(){
     assert(score.hitPart==4&&score.previousPart==-1&&score.peakPart==2);
     assert(replayFrame.hitPart==3&&replayFrame.previousPart==2);
     for(int i=0;i<11;i++){
+        int oldBonus=score.bonus;
         score.time+=.6;score.award(i,8+i);
+        assert(score.chainPayment()==score.bonus-oldBonus);
+        assert(score.chainPayment()==(score.streak%5==0?80:0));
         assert(score.hitPart==i&&score.peakPart==i);
     }
     assert(score.best>=5&&score.bonus==score.best/5*Canyon::comboFee);
@@ -31,7 +34,11 @@ int main(){
         h.press();
         V before{};
         for(int f=0;f<3600;f++){
+            double prior=h.slideYards;V hip=h.man.body[0];
             h.step(std::sin(i*h.time),0);
+            double delta=(h.slideYards-prior)*.9144;
+            assert(delta>=0&&delta<=(h.man.body[0]-hip).len()+1e-8);
+            if(h.time<.15)assert(h.slideYards==0);
             for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.36);
             if(h.state==Canyon::Done)continue;
             auto &b=h.man.body;
@@ -47,7 +54,7 @@ int main(){
             if(f)rollStep=std::max(rollStep,std::acos(std::clamp(dot(side,before),-1.,1.)));
             before=side;
         }
-        assert(h.state==Canyon::Done&&h.hits>0&&h.abrasion>0&&h.peak<50);
+        assert(h.state==Canyon::Done&&h.hits>0&&h.slideYards>0&&h.abrasion>0&&h.peak<50);
         assert(h.gates>=0&&h.gates<=3&&h.extra()==Canyon::gateFee*h.gates);
         if(h.win()&&h.gates)gold++;
         finishes+=h.win();

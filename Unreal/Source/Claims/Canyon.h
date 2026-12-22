@@ -13,6 +13,7 @@ struct Canyon {
     bool sling=false;
     static constexpr double finish=124;
     double time=0, power=0, angle=38, distance=0, last=-9, abrasion=0, peak=0;
+    double slideYards=0;
     int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0;
     double stamp[6]={-9,-9,-9,-9,-9,-9};
     Game man;
@@ -178,6 +179,7 @@ struct Canyon {
     struct Note {int kind=-1,id=0;double power=0,at=-9;};
     std::array<Note,4> notes{};int noted=0;
     void note(int kind,int id,double power=0){notes[noted++%notes.size()]={kind,id,power,time};}
+    int chainPayment()const{return streak>0&&streak%5==0?comboFee:0;}
     void award(int part,double speed){
         int id=part<=2?part:part<=4?3:part<=6?4:5;
         if(speed<1.38||time-last<.14||time-stamp[id]<.51)return;
@@ -190,7 +192,7 @@ struct Canyon {
         last=stamp[id]=time;zone=id;
         best=std::max(best,streak);hits++;throwHits++;note(0,part,speed);
         base+=int(speed*speed*1.5)+10;
-        if(streak%5==0)bonus+=comboFee;
+        bonus+=chainPayment();
         peak=std::max(peak,speed);
     }
     void reach(int goal){
@@ -255,6 +257,8 @@ struct Canyon {
             if(pinned<=.7||std::abs(steer)>.3)around=wayRound(steer);
         }
         if(sling){fly(steer);return;}
+        const V hipStart=p[0];
+        bool onSlope=false;
         double loose=slip();
         for(int i=0;i<11;i++){
             V v=(p[i]-old[i])*.9984;
@@ -291,7 +295,9 @@ struct Canyon {
                 double h=ground(q.x,q.z);
                 if(q.y<h+r*1.8){
                     V n=unit({(h-ground(q.x+.02,q.z))*50,1,(h-ground(q.x,q.z+.02))*50});
-                    contact(n,r-(q.y-h)*n.y,.34);
+                    double depth=r-(q.y-h)*n.y;
+                    if(depth>0)onSlope=true;
+                    contact(n,depth,.34);
                 }
                 for(auto b:rocks){
                     if(std::abs(q.z+b.d)>b.r+r)continue;
@@ -300,6 +306,10 @@ struct Canyon {
             }
         }
         man.trackRoll();
+        // Count horizontal travel once per grounded tick. Solver passes and
+        // individual limbs still affect abrasion, but cannot multiply distance.
+        double travel=std::hypot(p[0].x-hipStart.x,p[0].z-hipStart.z);
+        if(onSlope&&travel>dt*.25)slideYards+=travel/0.9144;
         abrasion+=slide;
         award(part,speed);
         distance=std::max(distance,-p[0].z);

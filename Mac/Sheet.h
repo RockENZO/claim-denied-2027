@@ -3,26 +3,41 @@
 namespace Sheet {
 struct Control{const char *label,*keyboard,*pad;};
 struct Page{const char *title,*gist;std::array<const char*,3> steps;std::vector<Control> controls;int job;const char *record;};
-enum Event {Checkout,Downhill,AirMail,RushHour,Riot,Parole,VersusEd};
+enum Event {Checkout,Downhill,AirMail,RushHour,Riot,Parole,VersusEd,EventCount};
 static const Page &page(int event){
     static const std::vector<Control> roof={{"push / bail","SPACE","A"},{"steer","A D","LS"},{"brake / drag foot","S","LT"},{"hop on the cart","W","Y"}};
     static const Page pages[]={
         {"rooftop checkout","Returns are final. So is the barrier.",{"Push the cart up to full speed.","Bail out before it stops for you.","Flatten five boxes, or ride and park."},
             roof,Career::Checkout,"roofBest"},
-        {"downhill deductible","Gravity does the work. You do the invoice.",{"Reach 124 m inside 30 seconds.","Every hit pays. Chains pay more.","Three gold gates, $300 each."},
+        {"downhill deductible","Gravity does the work. You do the invoice.",{"Reach 124 m inside 30 seconds.","Every hit pays. Chains pay more.","$300 per gate. $80 every fifth hit in a chain."},
             {{"start","SPACE","A"},{"tilt","A D","LS"}},Career::Descent,"hillBest"},
         {"air mail","Handled with the usual care.",{"Three launches in 90 seconds.","Reach any three of eight addresses.","Each neighbour you flatten costs $120."},
             {{"hold / release","SPACE","A"},{"launch low / high","↑ ↓","LS"},{"in-flight direction","A D","LS"},{"hurry the footage","E","RB"},{"savour it","Q","LB"}},Career::Delivery,"airBest"},
         {"rush hour","A commute with fewer seats.",{"Hold the rope for 940 m.","Jump at the gold lines.","Bins, mailboxes and parked cars pay extra."},
             {{"start / jump","SPACE","A"},{"steer","A D","LS"},{"let go","E","RB"},{"ride cam","C","LT"}},Career::Commute,"towBest"},
         {"roof riot","The exit is on every side.",{"Shove three rivals off in 90 seconds.","Vents pay. Guardrails were not in the budget.","Fall off and 85% arrive unconscious."},
-            {{"start","SPACE","A"},{"accelerate","W","A"},{"steer","A D","LS"},{"boost","F","X"},{"reverse","S","LT"},{"bail out","E","RB"}},-1,nullptr},
+            {{"start","SPACE","A"},{"accelerate","W","A"},{"steer","A D","LS"},{"boost","F","X"},{"reverse","S","LT"},{"bail out","E","RB"}},-1,"riotBest"},
         {"parole in one","The club waives nothing.",{"Drive for 90 seconds or bail to finish.","Signs pay $350. Flags pay $550.","Jump for $750. Wade for $450."},
-            {{"start","SPACE","A"},{"accelerate","W","A"},{"steer","A D","LS"},{"reverse","S","LT"},{"bail & finish","E","RB"}},-1,nullptr},
+            {{"start","SPACE","A"},{"accelerate","W","A"},{"steer","A D","LS"},{"reverse","S","LT"},{"bail & finish","E","RB"}},-1,"golfBest"},
         {"rooftop duel","Ed has a cart too. And a lawyer.",{"Three rounds, side by side.","Bail out and flatten more than Ed.","Under five boxes pays nothing. Parking counts."},
-            roof,Career::Versus,nullptr},
+            roof,Career::Versus,"duelBest"},
     };
+    static_assert(std::size(pages)==EventCount);
     return pages[event];
+}
+// Raw fees before career multipliers. A duel record is one player's best round.
+static std::array<int,EventCount> records{};
+static void loadRecords(){
+    for(int i=0;i<EventCount;i++)
+        records[i]=int([NSUserDefaults.standardUserDefaults integerForKey:@(page(i).record)]);
+}
+static int submit(Event event,int fee){
+    int &high=records[event];
+    if(fee>high){
+        high=fee;
+        if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:fee forKey:@(page(event).record)];
+    }
+    return high;
 }
 // What the sponsor board asks for, by Career::Job.
 static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Finish through at least 1 gold gate",
@@ -59,8 +74,7 @@ static void draw(int event,double u){
     const Page &p=page(event);
     int cells=int(p.controls.size())+1,deep=(cells+1)/2;
     double foot=212+42*deep;
-    bool footer=p.job>=0||p.record;
-    paperwork(foot+(p.job>=0?96:44)-(p.record?0:p.job>=0?32:44)+6,u,[&]{
+    paperwork(foot+(p.job>=0?102:50),u,[&]{
         line(@"CALL SHEET",[@(p.title) uppercaseString],20);
         rule(53);
         type(@(p.gist),24,64,23,redInk,0,@"HelveticaNeue-Bold",false,438);
@@ -75,13 +89,10 @@ static void draw(int event,double u){
             double w=keycap(@(padUI?c.pad:c.keyboard),x,y,0);
             type(@(c.label),x+w+9,y+6,17,blackInk,0,@"HelveticaNeue-Bold",false,214-w-9);
         }
-        if(!footer)return;
         rule(foot);
         double y=foot+11;
-        if(p.record){
-            int top=saveEnabled?int([NSUserDefaults.standardUserDefaults integerForKey:@(p.record)]):0;
-            line(@"your best",top?cash(top):@"nothing on file",y);y+=32;
-        }
+        int top=records[event];
+        line(event==VersusEd?@"best round":@"your best",top?cash(top):@"nothing on file",y);y+=32;
         if(p.job<0)return;
         line(@"sponsor",sponsor(p.job),y);
         type(tasks[p.job],24,y+27,17,0x5c574c,0,@"HelveticaNeue-Bold",false,438);

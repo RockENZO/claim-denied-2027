@@ -181,8 +181,8 @@ static void panel(double x,double y,double w,double h,int c){
 #include "Life.h"
 #include "Receipt.h"
 #include "Booth.h"
-#include "FinalTake.h"
 #include "Sheet.h"
+#include "FinalTake.h"
 #include "Show.h"
 #include "Street.h"
 #include "District.h"
@@ -297,13 +297,13 @@ static bool resultVisible(){
     }else if(street){
         if(!avenue){[SCNTransaction begin];[SCNTransaction setDisableActions:YES];makeStreet();[SCNTransaction commit];}
         tow=freshTow();self.scene=avenue;self.pointOfView=chase;
-        streetBest=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"towBest"];
+        streetBest=Sheet::records[Sheet::RushHour];
         syncTow();
     }else if(outdoors){
         bool flat=key==21;
         if(!valley||hill.sling!=flat)makeValley(flat);
         hill=freshHill(flat);Booth::slate=0;self.scene=valley;self.pointOfView=lens;
-        hillHigh=(int)[NSUserDefaults.standardUserDefaults integerForKey:flat?@"airBest":@"hillBest"];
+        hillHigh=Sheet::records[flat?Sheet::AirMail:Sheet::Downhill];
         syncHill();
     }else{
         self.scene=roofScene;self.pointOfView=cam;
@@ -329,6 +329,11 @@ static bool resultVisible(){
     if(k<128)keys[k]=true;
     self.hud.needsDisplay=YES;
     if(life.unconscious()){
+        if(blackout>=FinalTake::reveal()&&(k==34||(k==53&&Receipt::open))){
+            Receipt::open=!Receipt::open;
+            if(!motion.enabled)Receipt::advance(0);
+            return;
+        }
         if((!motion.enabled||blackout>=2.4)&&(k==49||k==36)){
             int previousCast=life.cast;life.wake();menu=true;saveLife();wardrobe();blackout=0;[self enterTown];
             notice=life.cast==previousCast?@"Resuscitation paid. Same face, shorter receipt.":[NSString stringWithFormat:@"%@ wakes up. New face on the payroll.",talent()];
@@ -455,7 +460,7 @@ static bool resultVisible(){
     else if(next.y>.6&&old.y<=.6&&menu){[self action:126];keys[126]=false;}
     else if(next.y<-.6&&old.y>=-.6&&menu){[self action:125];keys[125]=false;}
     if(next.brake&&!old.brake&&street&&!menu&&!town)[self action:8];
-    if(next.details&&!old.details&&(menu||town||resultVisible()))[self action:34];
+    if(next.details&&!old.details&&(menu||town||resultVisible()||life.unconscious()))[self action:34];
     else if(next.districtButton&&!old.districtButton&&!(outdoors&&hill.sling&&hill.state==Canyon::Flying))[self action:48];
     else if(next.menuButton&&!old.menuButton&&!town&&!life.unconscious())[self action:menu?31:36];
     else if(next.b&&!old.b||next.menuButton&&!old.menuButton)[self action:53];
@@ -498,15 +503,15 @@ static bool resultVisible(){
     // Ed is one lane further away.
     scrape(both?scrapeLevel(opponent())*.6f:0,1,both?scrapePan(opponent()):0);
     bool showing=resultVisible();
-    if(!showing)Receipt::reset();
-    else if(Receipt::advance(frameTime))self.hud.needsDisplay=YES;
+    if(!showing&&!life.unconscious())Receipt::reset();
+    else if(showing&&Receipt::advance(frameTime))self.hud.needsDisplay=YES;
     if(!showing||!motion.enabled)billAge=motion.enabled?0:1;
     else if(billAge<.65){billAge+=frameTime;self.hud.needsDisplay=YES;}
 }
 -(double)simulate:(double)acc{
     if(life.unconscious()){
         FinalTake::advance(acc);acc=0;self.hud.needsDisplay=YES;
-        if(blackout>=FinalTake::reveal()+4.25&&life.forcedRestart){[self action:49];keys[49]=false;}
+        if(!Receipt::open&&Receipt::progress==0&&blackout>=FinalTake::reveal()+4.25&&life.forcedRestart){[self action:49];keys[49]=false;}
         return acc;
     }
     if(town){
@@ -534,6 +539,7 @@ static bool resultVisible(){
                 acc-=dt;
                 golfTape.step(roundGolf,horizontal(),pad.brake?-1.:pad.a?1.:vertical());
                 if(roundGolf.phase==Golf::Done){
+                    Sheet::submit(Sheet::Parole,roundGolf.score());
                     payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0);
                     Booth::verdict(Links::ending(roundGolf));break;
                 }
@@ -553,6 +559,7 @@ static bool resultVisible(){
                 matchCars.step(horizontal(),pad.brake?-1.:pad.a?1.:vertical());
                 carTape.push_back(matchCars);
                 if(matchCars.phase==Bumper::Done){
+                    Sheet::submit(Sheet::Riot,matchCars.score());
                     if(matchCars.fell()){
                         life.roofFall(matchCars.score(),arc4random_uniform(100),arc4random_uniform(100));saveLife();blackout=0;
                     }else{
@@ -583,8 +590,7 @@ static bool resultVisible(){
                         // A clean finish still leaves road rash, so the tow is never a risk-free fee.
                         payout(tow.score(),tow.damage,tow.won()?11:0,tow.won()&&tow.cleared>=Tow::jumpGoal?Career::Commute:-1);
                         Booth::verdict(ending(tow));
-                        streetBest=std::max(streetBest,tow.score());
-                        if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:streetBest forKey:@"towBest"];
+                        streetBest=Sheet::submit(Sheet::RushHour,tow.score());
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
                     }
                 }
@@ -614,8 +620,7 @@ static bool resultVisible(){
                         bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
                         payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1);
                         Booth::verdict(ending(hill));
-                        hillHigh=std::max(hillHigh,hill.score());
-                        if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:hillHigh forKey:hill.sling?@"airBest":@"hillBest"];
+                        hillHigh=Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
                         [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
                     }
                 }
@@ -639,7 +644,8 @@ static bool resultVisible(){
                 payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits,
                        booked?(match.enabled?Career::Versus:Career::Checkout):-1);
                 Booth::verdict(ending(game,match));
-                best=std::max(best,game.score());if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:best forKey:@"roofBest"];
+                if(match.enabled)Sheet::submit(Sheet::VersusEd,Duel::points(game));
+                else best=Sheet::submit(Sheet::Checkout,game.score());
                 [[NSSound soundNamed:game.won()?@"Glass":@"Basso"] play];
             }
         }
@@ -669,7 +675,6 @@ int main(int argc,char**argv){@autoreleasepool{
     Play *view=[[Play alloc]initWithFrame:window.contentView.bounds options:nil];window.contentView=view;
     makeWorld(view);syncScene(game);
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
-    best=(int)[NSUserDefaults.standardUserDefaults integerForKey:@"roofBest"];
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
@@ -1049,7 +1054,9 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(town&&life.cast==0&&!life.injury&&life.cash==200&&life.rescues==1);
         life=Career{};life.cash=900000;life.hype=400;life.roofFall(0,0,99);stored=record();
         life=Career{};loadLife(stored);assert(life.coma&&!life.rescueOk&&life.forcedRestart);
-        double fans=life.hype;blackout=3;tap(g.buttonA);
+        double fans=life.hype;blackout=FinalTake::reveal()+1;tap(g.rightTrigger);
+        assert(Receipt::open);[view simulate:6];assert(life.unconscious()&&Receipt::progress==1);
+        tap(g.buttonB);assert(!Receipt::open);tap(g.buttonA);assert(!Receipt::progress);
         assert(town&&life.cast==1&&!life.cash&&std::abs(life.hype-fans*.15)<1e-9);
         tap(g.buttonB);[view selectEvent:22];
         life=Career{};life.car=true;matchCars.phase=Bumper::Driving;
@@ -1178,9 +1185,19 @@ int main(int argc,char**argv){@autoreleasepool{
                 assert(life.coma&&life.forcedRestart==(test>=2));
                 if(test==3){motion.enabled=true;blackout=2.4;shot(@"ending-pulse");
                     reel(237,@"final-take",[](double t){blackout=t;});}
-                blackout=7;
+                blackout=FinalTake::reveal()+1.33;
                 shot(@[@"economy-paid",@"economy-sale",@"economy-failed",@"economy-unpaid"][test]);
-                life.wake();
+                auto prior=record();[view action:34];[view releaseKey:34];assert(Receipt::open);
+                if(motion.enabled){
+                    [view simulate:.23];assert(fabs(Receipt::progress-.5)<.001);
+                    [view action:34];[view releaseKey:34];[view simulate:.085];assert(fabs(Receipt::progress-.25)<.001);
+                    [view action:34];[view releaseKey:34];[view simulate:.46];
+                }
+                assert(Receipt::progress==1);shot([NSString stringWithFormat:@"ward-%d",test]);
+                [view action:53];[view releaseKey:53];[view simulate:.4];
+                assert(!Receipt::open&&!Receipt::progress&&[prior isEqual:record()]);
+                if(life.forcedRestart){[view simulate:4.3];assert(town&&!life.unconscious());}
+                else life.wake();
                 assert(life.cast==(test>=2)&&!life.injury&&!life.home);
                 assert(life.cash==(test==0?5000:test==1?127600:0));
             }
@@ -1658,7 +1675,7 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
-    saveEnabled=true;
+    saveEnabled=true;Sheet::loadRecords();best=Sheet::records[Sheet::Checkout];
     [NSUserDefaults.standardUserDefaults registerDefaults:@{@"commentary.level":@2}];
     Booth::level=std::clamp(int([NSUserDefaults.standardUserDefaults integerForKey:@"commentary.level"]),0,2);
     loadLife([NSUserDefaults.standardUserDefaults dictionaryForKey:@"district.v1"]);

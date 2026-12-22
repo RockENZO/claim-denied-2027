@@ -5,6 +5,9 @@ namespace FinalTake {
 static double reveal(){return !motion.enabled?0:life.bankrupt()?5.67:3.47;}
 static void advance(double elapsed){
     double old=blackout;
+    Receipt::advance(elapsed);
+    // Leave time to read the statement without deferring the host or replaying the pulse.
+    if(Receipt::open||Receipt::progress>0)elapsed=std::min(elapsed,std::max(0.,reveal()+.62-old));
     blackout+=elapsed;
     if(old==0){
         Booth::clear();
@@ -58,12 +61,27 @@ static void draw(){
     cut(-4,-3,textWidth(tag,38)+38,57,ink);
     type(tag,12,0,38,blackInk,0,@"HelveticaNeue-Bold",false);
     [NSGraphicsContext restoreGraphicsState];
-    if(t>=r+.62||!motion.enabled)type(Booth::text(lost?Booth::Recast:Booth::Saved),78,415,36);
-    type([NSString stringWithFormat:@"%@   /   %@ cash   /   hospital %@",talent(),cash(life.cash),cash(life.cost())],80,533,23);
-    NSString *status=lost?@"Cash, car and property reset. Records and 15% of fans stay.":
-        [NSString stringWithFormat:@"%@   /   %@ left",car&&villa?@"Car and villa sold at 70%":villa?@"Villa sold at 70%":car?@"Car sold at 70%":@"Paid in cash",cash(after.cash)];
-    type(status,80,570,23,paper,0,@"HelveticaNeue-Bold",true,1100);
-    if(lost)type(profile(after.cast),80,620,20,ink);
-    footer({{lost?@"next hire":@"wake up",padUI?@"A":@"SPACE"}});
+    if(t>=r+.62||!motion.enabled)type(Booth::text(lost?Booth::Recast:Booth::Saved),78,415,36,paper,0,@"HelveticaNeue-Bold",true,630);
+    NSString *status=lost?@"$0  ·  15% of fans stay  ·  records kept":
+        [NSString stringWithFormat:@"%@   /   %@ left",car&&villa?@"Car and villa sold":villa?@"Villa sold":car?@"Car sold":@"Paid in cash",cash(after.cash)];
+    type(status,80,533,24,paper,0,@"HelveticaNeue-Bold",true,615);
+    if(lost)type(@"Cash, car and property reset.",80,570,22,ink);
+    Sheet::paperwork(lost?386:280,Receipt::progress,[&]{
+        Sheet::line(@"EMERGENCY WARD",talent(),20);Sheet::rule(53);
+        Sheet::line(@"cash on arrival",cash(life.cash),70);
+        Sheet::line(lost?@"bill on file":@"treatment",cash(life.cost()),104);
+        if(lost){
+            Sheet::line(@"assets reset",@"car + property",138);Sheet::rule(181);
+            Sheet::line(@"NEXT HIRE",talent(after.cast),198,21,redInk);
+            auto p=after.performer();using P=Claims::Performer;
+            Sheet::line(@"age / height / weight",[NSString stringWithFormat:@"%d  /  %.0f cm  /  %.0f kg",p.age,p.height*100,p.mass],244);
+            Sheet::line(@"grit / balance",[NSString stringWithFormat:@"%d  /  %d",P::rating(p.toughness),P::rating(p.balance)],280);
+            Sheet::line(@"nerve / healing",[NSString stringWithFormat:@"%d  /  %d",P::rating(p.nerve),P::rating(p.recovery/1.3)],316);
+        }else{
+            Sheet::line(@"asset sales at 70%",cash(after.cash+life.cost()-life.cash),138);
+            Sheet::rule(181);Sheet::line(@"balance",cash(after.cash),206,24);
+        }
+    });
+    footer({{Receipt::open?@"close":@"details",padUI?@"RT":@"I"},{lost?@"next hire":@"wake up",padUI?@"A":@"SPACE",ink}});
 }
 }

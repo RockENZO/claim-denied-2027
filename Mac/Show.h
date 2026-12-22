@@ -158,10 +158,11 @@ static void drawHill(){
         earnings(h.score(),[NSString stringWithFormat:@"launch %d/%d",std::min(Canyon::launches,h.flown+(h.state<Canyon::Flying)),Canyon::launches]);
         type([NSString stringWithFormat:@"%d/%d addresses",h.addresses(),Canyon::quota],1238,107,19,h.win()?lime:paper,1);
     }else{
-        objective(tileX(0,4),Finish,[NSString stringWithFormat:@"%.0f/124 m",h.distance],h.win(),true);
-        objective(tileX(1,4),Ring,[NSString stringWithFormat:@"%d/3 gates",h.gates],h.gates==3);
-        objective(tileX(2,4),FirstAid,[NSString stringWithFormat:@"%d hits",h.hits]);
-        objective(tileX(3,4),Chain,[NSString stringWithFormat:@"best %d×",h.best]);
+        objective(tileX(0,5),Finish,[NSString stringWithFormat:@"%.0f/124 m",h.distance],h.win(),true);
+        objective(tileX(1,5),Ring,[NSString stringWithFormat:@"%d/3 gates",h.gates],h.gates==3);
+        objective(tileX(2,5),Chain,[NSString stringWithFormat:@"best %d×",h.best]);
+        objective(tileX(3,5),FirstAid,cash(h.base));
+        objective(tileX(4,5),Slide,[NSString stringWithFormat:@"%d yd",int(h.slideYards)]);
         earnings(h.score());
     }
     if(h.state==Canyon::Flying&&h.time-h.extraAt<1.1)
@@ -202,7 +203,7 @@ static void drawHill(){
                 type(partName(h.hitPart),1006,548,28,white,1);
                 if(h.previousPart>=0)
                     type([NSString stringWithFormat:@"also hit   /   %@",partName(h.previousPart)],1006,516,21,white,1);
-                int bonus=std::min(h.streak-1,20)*95;
+                int bonus=h.chainPayment();
                 if(bonus>0)type([NSString stringWithFormat:@"+%@ combo",cash(bonus)],1019,480,24,0xffdd94,1);
             });
         }else if(!h.sling||h.touchdown<0)controls({{h.sling?@"in-flight direction":@"tilt",padUI?@"LS":@"A D"}});
