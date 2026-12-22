@@ -71,10 +71,13 @@ static void spill(SCNNode *parent,V pos,double w,double h,double yaw,double alph
     m.lightingModelName=SCNLightingModelConstant;m.blendMode=SCNBlendModeAdd;
 }
 static SCNNode *practical[2],*glow[2];
-static void roomLight(SCNNode *room,V p,int color,double power,double reach){
+// The scans are physically based and answer a near lamp far more strongly than the painted
+// furniture does, so lamps that can be dimmed while somebody lies beside them are kept here.
+static std::vector<std::pair<SCNNode*,double>> bedLamps[2];
+static SCNNode *roomLight(SCNNode *room,V p,int color,double power,double reach){
     auto n=node(room,nil,p,0);n.light=[SCNLight light];n.light.type=SCNLightTypeOmni;
     n.light.color=rgb(color);n.light.intensity=power;
-    n.light.attenuationFalloffExponent=2;n.light.attenuationStartDistance=.58;n.light.attenuationEndDistance=reach;
+    n.light.attenuationFalloffExponent=2;n.light.attenuationStartDistance=.58;n.light.attenuationEndDistance=reach;return n;
 }
 static SCNNode *hillsRoom(){
     auto r=[SCNNode node];
@@ -137,13 +140,10 @@ static SCNNode *hillsRoom(){
     finishBox(r,{4.08,.02,.09},{3.19,.037,3.62},0xd0bba1,cloth);
     finishBox(r,{5.64,1.18,.07},{.19,2.36,4.38},walnut,oak);
     for(int i=0;i<7;i++)finishBox(r,{5.45,.949,-1.15+.404*i},{.21,1.31,.396},0x947760,cloth,.047);
-    finishBox(r,{4.16,.22,.06},{2.48,.36,2.31},walnut,oak,.066);
-    finishBox(r,{4.17,.506,.06},{2.45,.31,2.25},cream,cloth,.118);
-    finishBox(r,{3.89,.679,.06},{1.99,.234,2.32},0xf5efe6,cloth,.115);
-    finishBox(r,{3.44,.81,.06},{.72,.065,2.35},0x70574a,cloth,.029);
+    finishBox(r,{4.16,.13,.06},{2.48,.20,2.31},walnut,oak,.05);
+    finishBox(r,{4.17,.29,.06},{2.40,.16,2.22},cream,cloth,.05);
     for(int side:{-1,1}){
-        finishBox(r,{5.01,.87,.06+side*.544},{.57,.31,1.03},0xfff8e7,cloth,.14).eulerAngles=xyz({.06*side,.05,-.29});
-        finishBox(r,{5.13,.48,.06+side*1.62},{.79,.28,.66},walnut,oak,.027);
+        finishBox(r,{5.13,.34,.06+side*1.62},{.79,.28,.66},walnut,oak,.027);
         pipe3(r,{5.04,1.42,side*1.57},{5.04,3.46,side*1.57},.011,bronze);
         oval(r,{5.04,1.41,side*1.57},{.15,.155,.15},cream).geometry.firstMaterial.selfIllumination.contents=rgb(0xffc17a);
     }
@@ -159,7 +159,7 @@ static SCNNode *hillsRoom(){
     for(int side:{-1,1})spill(set,{5.535,1.27,.06+side*1.61},1.12,2.12,-M_PI_2,.46);
     roomLight(set,{-4.37,.74,-2.34},0xff7829,220,2.5);
     roomShade(set,{4.18,.043,.06},4.39,3.94);
-    roomLight(set,{4.7,1.33,1.51},0xffbb71,365,3.6);
-    roomLight(set,{4.7,1.31,-1.51},0xffb369,300,3.2);
+    bedLamps[1].push_back({roomLight(set,{4.7,1.33,1.51},0xffbb71,365,3.6),365});
+    bedLamps[1].push_back({roomLight(set,{4.7,1.31,-1.51},0xffb369,300,3.2),300});
     return set;
 }

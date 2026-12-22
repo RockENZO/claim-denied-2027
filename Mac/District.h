@@ -118,37 +118,52 @@ static void syncTown(){
             walker.body[7+2*s]={sign*.12,.51,.14*step-.09};
             walker.body[8+2*s]={sign*.13,.15+.12*gait*std::max(0.,sign*cos(d.travel*2.75)),.32*step};
         }
-        walker.stature=life.performer().stature();
+        auto who=life.performer();
+        walker.stature=who.stature();
         walker.time=d.travel/2.45;
+        bool abed=d.indoors&&d.errand==District::Bed&&d.nap>0,atStove=d.indoors&&d.errand==District::Stove&&d.reach>0;
         double facing=d.heading;
         if(d.indoors&&d.seat>0){
-            double sit=Game::ease(d.seat),bend=sin(M_PI*sit),height=walker.stature;
-            // Keep the pelvis on the cushion regardless of the actor's stature.
-            V hip={0,.45/height+.115,0};
-            V seated[11]={hip,hip+V{0,.345,-.054},hip+V{0,.60,-.091}};
+            // Hips on the pouf, shoes on the rug in front of it, whatever the leg length.
+            Rest rest;rest.wear(who);
+            double sit=Game::ease(d.seat),blend=Game::ease(d.seat*5);
+            rest.perch(d.seat,.461,rest.inset(),motion.enabled&&d.seated?.012*sin(d.seatTime*1.89):0);
             walker.time+=d.seatTime;
-            if(motion.enabled){
-                double breath=.009*sin(d.seatTime*1.89);
-                seated[1].y+=breath;seated[2].y+=breath;
-                seated[2].x+=.028*sin(d.seatTime*1.12);
-                seated[2].z+=.015*sin(d.seatTime*.85);
-            }
-            for(int s=0;s<2;s++){
-                double sign=s?1:-1;
-                seated[3+2*s]=hip+V{sign*.265,.165,-.125};
-                seated[4+2*s]=hip+V{sign*.189,.1,-.37};
-                seated[7+2*s]={sign*.176,.516,-.418};
-                seated[8+2*s]={sign*.182,.144,-.49};
-            }
-            for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(1-sit)+seated[i]*sit;
-            walker.body[1].z-=bend*.106;walker.body[2].z-=bend*.164;
+            for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
+            walker.side=rest.side;extra.flat[0]=extra.flat[1]=float(blend);
             facing+=std::remainder(-2.93-facing,2*M_PI)*Game::ease(std::min(1.,2*d.seat));
-            p=p*(1-sit)+(roomOrigin()+V{-1.69,.012,2.025})*sit;
-        }
-        for(auto &q:walker.body)q=q*walker.stature;
+            p=p*(1-sit)+(roomOrigin()+V{-1.626,.024,2.666})*sit;
+        }else if(abed||atStove){
+            Rest rest;rest.wear(who);
+            double blend=Game::ease(abed?d.nap*12:d.reach*4);
+            V shift={0,0,atStove?Rest::standing:0};
+            if(abed){
+                rest.recline(d.nap,d.bedDepth(),motion.enabled?.010*sin(d.asleep*1.7):0);
+                // Eyes shut once the head is down.
+                if(d.nap>.93)walker.time=1.8+3.2-look*.49;
+                p=roomOrigin()+V{d.bedX(),.02*(1-blend),d.bedZ()};
+            }else rest.reach(d.reach,{.12,.845,-Rest::standing-(2.60-District::stoveX)});
+            for(int i=0;i<11;i++)walker.body[i]=(walker.body[i]*walker.stature+V{0,0,abed?-Rest::standing:0})*(1-blend)+(rest.body[i]+shift)*blend;
+            walker.side=rest.side;
+            float level=abed?float(Game::ease((.46-d.nap)/.14)*blend):float(blend);
+            extra.flat[0]=extra.flat[1]=level;
+        }else for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
+        extra.flat[0]=extra.flat[1]=0;
+        if(d.indoors){
+            int id=life.home;
+            beds[id].press(resident,abed?d.nap:0,id?d.bedX()-2.95:-.12-d.bedZ());
+            if(!id)hob.sync(d);
+            // Lamps go down for the night, and for anybody standing right beside one.
+            for(auto &l:bedLamps[id]){
+                double far=std::hypot(d.roomX-l.first.position.x,d.roomZ-l.first.position.z);
+                double dim=std::max(abed?Game::ease(d.nap*5):0,Game::ease((1.7-far)/.9));
+                l.first.light.intensity=l.second*(1-.965*dim);
+            }
+        }
         resident.position=xyz(p);resident.eulerAngles=xyz({0,facing,0});
         footShadow.position=xyz(p+V{0,.023,0});
+        if(abed)footShadow.hidden=YES;
     }
     V eye={p.x*.57,d.driving?5.8:3.45,p.z+(d.driving?10.5:6.7)};
     localCamera.position=xyz(eye);localCamera.camera.fieldOfView=55;
@@ -164,8 +179,20 @@ static void syncTown(){
         eye=roomOrigin()+V{(motion.enabled?.14*d.roomX:0)+(life.home?-1.52:-.28),life.home?2.78:2.12,life.home?7.44:6.2};
         double lean=motion.enabled?Game::ease(d.seat):0;
         eye=eye*(1-lean)+(roomOrigin()+V{-2.87,1.65,5.65})*lean;
-        localCamera.position=xyz(eye);localCamera.camera.fieldOfView=life.home?46:44;
         V focus=V{0,life.home?.76:.91,-.65}*(1-lean)+V{-1.69,.72,1.86}*lean;
+        // Follow into the aisle beyond the bed.
+        double aisle=life.home?1.1*std::max(0.,d.roomX-2.1):0;
+        eye.x+=aisle;focus.x+=aisle;
+        // Move in for the bed and the stove.
+        if(d.errand!=District::Idle){
+            bool abed=d.errand==District::Bed;double t=abed?d.nap*1.7:d.reach;
+            t=motion.enabled?Game::ease(t):t>0;
+            V near=abed?life.home?V{1.95,1.95,4.55}:V{.35,1.85,1.75}:V{.55,1.75,1.75};
+            V aim=abed?life.home?V{4.05,.62,.55}:V{-1.95,.62,-1.25}:V{2.55,1.02,-.62};
+            double k=abed?1:.62;
+            eye=eye*(1-k*t)+(roomOrigin()+near)*(k*t);focus=focus*(1-k*t)+aim*(k*t);
+        }
+        localCamera.position=xyz(eye);localCamera.camera.fieldOfView=life.home?46:44;
         [localCamera lookAt:xyz(roomOrigin()+focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     panorama.scale=d.indoors?xyz({-.31,.31,.31}):sky.scale;
@@ -252,6 +279,15 @@ static void townAction(int k){
     if(district.indoors){
         if(k==53||k==48){
             district.indoors=false;district.heading=0;restFade=0;notice=nil;syncTown();saveLife();
+        }else if(district.errand!=District::Idle){
+            // Already on the way: the only thing to say is get up.
+            if((k==49||k==36)&&restFade<=0&&district.errand==District::Bed&&district.resting){
+                district.getUp();notice=nil;
+                if(!motion.enabled){district.nap=0;district.errand=District::Idle;}
+                syncTown();
+            }
+        }else if(k==15&&!district.villaRoom&&district.useStove()){
+            notice=nil;
         }else if(k==15&&district.villaRoom&&district.atLight()){
             district.seated=!district.seated;
             notice=district.seated?@"Your first stunt with a safety cushion.":nil;
@@ -262,9 +298,13 @@ static void townAction(int k){
             notice=district.lightOn?@"Another bill in the making.":@"Budget cuts.";
             syncTown();
         }else if((k==49||k==36)&&district.atBed()){
-            if(int points=life.rest()){
-                notice=[NSString stringWithFormat:@"Slept off %d. Still on payroll.",points];
-                restFade=motion.enabled?1:0;saveLife();
+            if(!life.grounded()&&district.lieDown(life.performer().stature())){
+                notice=nil;
+                if(!motion.enabled){
+                    auto was=district;auto &d=district;
+                    d.roomX=d.bedX()+(d.villaRoom?0:Rest::standing);d.roomZ=d.bedZ()+(d.villaRoom?Rest::standing:0);
+                    d.heading=d.bedFacing();d.strideBlend=0;d.nap=1;homeEvents(was);syncTown();
+                }
             }
         }
         return;

@@ -2,6 +2,7 @@
 static SCNNode *suite[2];
 static V roomOrigin(){return {0,0,life.home?320.:240.};}
 #include "Interior.h"
+#include "Bedding.h"
 static SCNNode *rental(){
     auto room=[SCNNode node];
     int wood=0x947053,wall=0xb9a38a,trim=0x523c32;
@@ -48,19 +49,10 @@ static SCNNode *rental(){
     for(double y:{sill,2.95})box(room,{centre,y,-2.83},{width+.19,.09,.17},trim);
     for(int i=-2;i<=2;i++)box(room,{centre+i*width*.25,(2.95+sill)*.5,-2.83},{.05,2.95-sill,.09},trim);
     for(int i=0;i<10;i++)box(room,{centre,2.9-i*.07,-2.72},{width,.035,.09},0xd1bfa3);
-    // Narrow rental bed.
-    auto bedding=[&](V pos,V size,int color,double radius){
-        double w=.82,h=1.;
-        finishBox(room,{(-2.46)+pos.x*w,pos.y*h,pos.z},
-            {size.x*w,size.y*h,size.z},color,RoomFinish::Linen,radius*h);
-    };
-    // Upholstery, folded blanket and two pillows.
-    bedding({0,.59,-2.58},{2.02,1.18,.19},wood,.065);
-    bedding({0,.22,-1.36},{1.98,.42,2.48},wood,.07);
-    bedding({0,.53,-1.36},{1.94,.29,2.45},paper,.12);
-    bedding({0,.67,-.98},{1.99,.21,1.79},linen,.095);
-    bedding({0,.765,-.48},{2.01,.1,.53},accent,.045);
-    for(int i=0;i<2;i++)bedding({-.44+.89*i,.79,-2.17},{.84,.24,.52},0xf1e7d3,.11);
+    // Narrow rental bed. The quilt and pillows are soft meshes, see Bedding.h.
+    finishBox(room,{-2.46,.44,-2.62},{1.68,.88,.1},wood,RoomFinish::Oak,.03);
+    finishBox(room,{-2.46,.13,-1.35},{1.58,.20,2.42},wood,RoomFinish::Oak,.03);
+    finishBox(room,{-2.46,.29,-1.35},{1.55,.16,2.40},paper,RoomFinish::Linen,.05);
     box(room,{-.99,.36,-2.44},{.74,.72,.68},wood,.03);
     for(double y:{.24,.54})box(room,{-.99,y,-2.085},{.22,.035,.035},trim);
     {
@@ -113,10 +105,14 @@ static SCNNode *rental(){
         }
         box(room,{3.05,.94,-.07},{.93,.09,3.52},0xeee2c9,.022);
         box(room,{3.02,.99,-.89},{.64,.02,.86},0x48433f);
-        for(double z:{-1.11,-.67})cylinder({3.02,1.01,z},.185,.03,0x181d21);
-        cylinder({3.02,1.13,-.67},.174,.22,0xb73424);
-        cylinder({3.02,1.244,-.67},.178,.018,0xe9dcbe);
-        cylinder({3.02,1.28,-.67},.046,.06,0x282422);
+        for(double z:{-1.11,-.67}){
+            cylinder({3.02,1.008,z},.185,.024,0x181d21);
+            for(int i=0;i<4;i++)box(room,{3.02,1.054,z},{.36,.014,.016},0x0f1113).eulerAngles=xyz({0,i*M_PI_4,0});
+            for(int i=0;i<4;i++)box(room,{3.02+.16*cos(i*M_PI_2),1.035,z+.16*sin(i*M_PI_2)},{.016,.04,.016},0x0f1113);
+            // Gas knobs on the front rail.
+            auto knob=cylinder({2.632,.845,z},.032,.05,0xe4dfcb);knob.eulerAngles=xyz({0,0,M_PI_2});
+            box(room,{2.604,.86,z},{.008,.026,.007},0x8c2a1c);
+        }
         box(room,{3.05,.99,.43},{.59,.025,.78},0x616e72,.01);
         pipe3(room,{3.38,1,.4},{3.38,1.36,.4},.029,0xaab1b0);
         pipe3(room,{3.38,1.36,.4},{3.12,1.36,.4},.029,0xaab1b0);
@@ -134,7 +130,7 @@ static SCNNode *rental(){
     }
     auto set=room.flattenedClone;
     spill(set,{-.99,1.31,-2.966},1.49,2.07,0,.43);
-    roomLight(set,{-.99,1.2,-2.08},0xffb669,275,3.7);
+    bedLamps[0].push_back({roomLight(set,{-.99,1.2,-2.08},0xffb669,275,3.7),275});
     roomShade(set,{-2.46,.004,-1.22},2.98,4.27);
     roomShade(set,{-2.55,.004,.93},2.62,1.62);
     roomShade(set,{3.1,.004,-.01},2.06,5.5);
@@ -146,6 +142,7 @@ static void dressRoom(){
     if(!set){
         set=id?hillsRoom():rental();
         set.position=xyz(roomOrigin());[neighborhood.rootNode addChildNode:set];
+        beds[id].make(set);if(!id)hob.make(set);
         V pos=id?V{-2.06,1.42,1.32}:V{3.21,1.84,-.43};
         if(id){
             pipe3(set,{-2.06,.03,1.32},pos,.018,0x9b7447);
@@ -159,6 +156,20 @@ static void dressRoom(){
     practical[id].hidden=!district.lightOn;
     glow[id].geometry.firstMaterial.selfIllumination.contents=rgb(district.lightOn?0xffcf82:0);
 }
+// What just happened indoors: falling asleep pays out the nap, the stove answers back.
+static void homeEvents(const District &was){
+    auto &d=district;
+    if(was.nap<1&&d.nap>=1&&d.resting){
+        if(int points=life.rest()){
+            notice=[NSString stringWithFormat:@"Slept off %d. Still on payroll.",points];
+            restFade=motion.enabled?1:0;saveLife();
+        }else notice=life.rested?@"One nap per take. Union rules.":@"Shoes stay on. It is a rental attitude.";
+    }
+    if(!was.simmering()&&d.simmering())notice=nil;
+    if(was.burner==d.burner)return;
+    notice=d.burner?@"Dinner for one. Fire extinguisher not included.":
+        d.burnt?@"Dinner is now evidence.":was.simmering()?@"Soup served. No medical benefits.":@"Gas off. Dinner stays theoretical.";
+}
 static void drawHome(){
     bool bed=district.atBed(),lamp=district.atLight();
     int points=life.restPoints();
@@ -167,16 +178,22 @@ static void drawHome(){
     type(life.home?@"DEED ON FILE":[NSString stringWithFormat:@"LEASE   /   %d TAKES LEFT",life.lease],47,61,17,0xffce64);
     type([NSString stringWithFormat:@"injury %d%%    /    care %@",life.injury,cash(life.cost())],1234,36,25,life.grounded()?0xff826a:paper,1);
     overlay(0,595,1280,125,blackInk,.87);
-    NSString *line=lamp?(notice?:life.home?@"Reading light. Books sold separately.":@"Kitchen lights. Dinner not included."):life.grounded()?@"Hospital first. The bed has no license.":
+    auto &d=district;
+    bool abed=d.errand==District::Bed,cooking=d.errand==District::Stove;
+    NSString *line=abed?(d.nap>=1?(notice?:@"Out cold. For once, on purpose."):d.resting?@"Nobody yelled action. Enjoy it.":@"Five more minutes. Denied."):
+        lamp?(notice?:life.home?@"Reading light. Books sold separately.":d.simmering()?@"The lid is trying to leave. Serve it.":d.burner?@"Heating up. So is the insurance.":@"One pot, one burner, no witnesses."):
+        life.grounded()?@"Hospital first. The bed has no license.":
         notice?notice:life.rested?@"One nap per take. Union rules.":!life.injury?@"Nothing hurts. Suspicious.":
         bed?@"The stunt double gets the floor.":life.home?@"Bed on the right. Reading lamp on the left.":@"Bed on the left. Kitchen on the right.";
     type(line,46,616,30,paper,0,@"HelveticaNeue-Bold",false,710);
-    if(points&&!lamp)type([NSString stringWithFormat:@"Free rest   /   injury %d%% → %d%%",life.injury,life.injury-points],47,661,21,0xffce64);
-    std::vector<Hint> options={{@"street",padUI?@"B":@"ESC"},{@"walk",padUI?@"LS":@"WASD"}};
-    if(lamp&&life.home)options.push_back({district.seated?@"stand":@"sit",padUI?@"X":@"R"});
-    if(lamp)options.push_back({district.lightOn?@"light off":@"light on",padUI?@"A":@"SPACE"});
-    if(bed&&points)options.push_back({@"rest",padUI?@"A":@"SPACE"});
-    if(district.seated)options.erase(options.begin()+1);
+    if(points&&!lamp&&!(abed&&!d.resting))type([NSString stringWithFormat:@"Free rest   /   injury %d%% → %d%%",life.injury,life.injury-points],47,661,21,0xffce64);
+    std::vector<Hint> options={{@"street",padUI?@"B":@"ESC"}};
+    if(d.errand==District::Idle&&!d.seated)options.push_back({@"walk",padUI?@"LS":@"WASD"});
+    if(abed){if(d.resting&&restFade<=0)options.push_back({@"get up",padUI?@"A":@"SPACE"});}
+    else if(lamp&&!cooking){
+        options.push_back({life.home?d.seated?@"stand":@"sit":d.simmering()?@"serve":d.burner?@"gas off":@"cook",padUI?@"X":@"R"});
+        options.push_back({d.lightOn?@"light off":@"light on",padUI?@"A":@"SPACE"});
+    }else if(bed&&!life.grounded())options.push_back({points?@"rest":@"lie down",padUI?@"A":@"SPACE"});
     footer(options);
     if(restFade>0&&motion.enabled)overlay(0,0,1280,720,blackInk,.96*motion.envelope(1-restFade,1,.22,.54));
 }

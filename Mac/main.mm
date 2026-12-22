@@ -529,14 +529,16 @@ static bool resultVisible(){
     }
     if(town){
         if(restFade>0){
-            restFade=motion.enabled?std::max(0.,restFade-acc/.62):0;
+            restFade=motion.enabled?std::max(0.,restFade-acc/1.5):0;
             self.hud.needsDisplay=YES;
         }
         if(!confirmBuy&&!jobs){
             double start=district.travel,gait=district.strideBlend,seat=district.seat;
+            auto was=district;
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
             if(district.travel!=start)notice=nil;
-            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&district.seated&&motion.enabled)){syncTown();self.hud.needsDisplay=YES;}
+            if(district.indoors)homeEvents(was);
+            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.busy()||was.busy()||(district.seated&&motion.enabled)))){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }
@@ -1107,6 +1109,62 @@ int main(int argc,char**argv){@autoreleasepool{
             [view poll:g];
             auto tap=[&](GCControllerButtonInput *key){[key setValue:1];[view poll:g];[key setValue:0];[view poll:g];};
             [view enterTown];
+            if(argc>2&&(!strcmp(argv[2],"bodies")||!strcmp(argv[2],"video"))){
+                // Real skinned contact with the bedding and the pouf for every body, or a 24 Hz film.
+                bool film=!strcmp(argv[2],"video");int frame=0;
+                motion.enabled=film;padUI=true;
+                std::vector<int> casts={0,1,2,3};
+                if(!film){
+                    int low=4,tall=4,wide=4;
+                    for(int i=4;i<64;i++){
+                        auto a=Claims::Performer::make(i,721);
+                        if(a.height<Claims::Performer::make(low,721).height)low=i;
+                        if(a.height>Claims::Performer::make(tall,721).height)tall=i;
+                        if(a.girth>Claims::Performer::make(wide,721).girth)wide=i;
+                    }
+                    for(int i:{low,tall,wide})casts.push_back(i);
+                }else casts={0};
+                for(int cast:casts)for(int lot:{Career::Flats,Career::Villa}){
+                    life=Career{};life.cast=cast;life.salt=721;life.injury=42;life.cash=90000;life.lease=6;life.home=lot==Career::Villa;wardrobe();
+                    notice=nil;restFade=0;
+                    auto who=life.performer();
+                    district=District{};district.enter(life.home);
+                    district.roomX=life.home?2:-1;district.roomZ=.2;syncTown();
+                    if(film){
+                        auto roll=[&](double seconds){for(int i=0;i<seconds*24;i++){[view simulate:1./24];shot([NSString stringWithFormat:@"home-%04d",frame++]);}};
+                        roll(.5);townAction(49);roll(6.6);townAction(49);roll(3.1);
+                        if(!life.home){district.roomX=1.6;district.roomZ=.4;townAction(15);roll(10);townAction(15);roll(1.6);}
+                        continue;
+                    }
+                    townAction(49);auto &bed=beds[int(life.home)];
+                    assert(district.nap==1);notice=nil;
+                    printf("%-14s %3.0f cm %3.0f kg  bed %d: sinks %.1f cm, touching %.2f m2, pillow %.1f cm",talent().UTF8String,who.height*100,who.mass,lot,bed.depth*100,bed.area,bed.headDepth*100);
+                    shot([NSString stringWithFormat:@"body-%d-%d",cast,lot]);
+                    bool held=bed.depth>.02&&bed.depth<.105&&bed.area>.12&&bed.headDepth>.01&&bed.headDepth<.21;
+                    // Every pose on the way: how deep the skin presses into the quilt.
+                    double worst=0,spent=0;
+                    for(int i=1;i<50;i++){auto t0=std::chrono::steady_clock::now();district.nap=i/50.;syncTown();
+                        spent+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-t0).count();worst=std::max(worst,bed.depth);
+                        if((i==10||i==16||i==21||i==26||i==30||i==36||i==42)&&(cast==0||cast==57))shot([NSString stringWithFormat:@"step-%d-%d-%02d",cast,lot,i]);}
+                    printf(", worst on the way %.1f cm, %.1f ms a step",worst*100,spent/49);
+                    townAction(49);
+                    if(life.home){
+                        district.roomX=-.9;district.roomZ=1.2;district.seated=true;district.seat=1;syncTown();
+                        auto source=[resident.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+                        auto bytes=(const char*)source.data.bytes+source.dataOffset;
+                        double seat=9,sole=9;
+                        for(NSInteger i=0;i<source.vectorCount;i++){
+                            float v[3];memcpy(v,bytes+i*source.dataStride,12);
+                            if(v[2]>.36&&v[2]<.60&&std::abs(v[0])<.2)seat=std::min(seat,double(v[1]));
+                            if(v[2]<.15)sole=std::min(sole,double(v[1]));
+                        }
+                        printf(", pouf %+.1f cm, soles %+.1f cm",(seat+.012-.461)*100,(sole+.012-.0255)*100);
+                        shot([NSString stringWithFormat:@"pouf-%d",cast]);
+                    }
+                    puts("");assert(held&&worst<.115);
+                }
+                return 0;
+            }
             for(int lot:{Career::Flats,Career::Villa}){
                 life=Career{};life.cash=310000;life.injury=42;life.salt=721;
                 district=District{};district.distance=Career::blocks[lot];syncTown();
@@ -1132,9 +1190,31 @@ int main(int argc,char**argv){@autoreleasepool{
                 [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
                 [view simulate:.2];assert(district.atBed()&&district.strideBlend==0);shot(lot==Career::Flats?@"flat-bed":@"villa-bed");
                 auto cashBefore=life.cash;int expected=42-life.restPoints();
-                motion.enabled=true;tap(g.buttonA);assert(restFade>0);[view simulate:.8];
-                assert(life.rested&&life.injury==expected&&life.cash==cashBefore&&restFade==0);
+                motion.enabled=true;tap(g.buttonA);
+                assert(district.errand==District::Bed&&life.injury==42&&!life.rested);
+                // Nothing is paid out for lying down halfway and leaving.
+                [view simulate:2.];assert(!life.rested);
+                while(district.nap<1)[view simulate:dt*1.001];
+                assert(life.rested&&life.injury==expected&&life.cash==cashBefore&&restFade>0);
+                tap(g.buttonA);assert(district.resting);   // the dark part cannot be skipped into a glitch
+                [view simulate:1.6];assert(restFade==0&&district.nap==1);
                 shot(lot==Career::Flats?@"flat-rest":@"villa-rest");
+                auto slept=record();
+                tap(g.buttonA);assert(!district.resting);[view simulate:2.8];
+                assert(district.errand==District::Idle&&district.atBed()&&[slept isEqual:record()]);
+                shot(lot==Career::Flats?@"flat-up":@"villa-up");
+                // A second lie-down is allowed and heals nothing.
+                tap(g.buttonA);[view simulate:6.5];assert(district.nap==1&&life.injury==expected);
+                tap(g.buttonA);[view simulate:2.8];
+                motion.enabled=false;tap(g.buttonA);assert(district.nap==1);tap(g.buttonA);assert(district.errand==District::Idle);
+                if(!life.home){
+                    district.roomX=2;district.roomZ=.6;motion.enabled=true;
+                    tap(g.buttonX);[view simulate:1.6];assert(district.burner&&[slept isEqual:record()]);shot(@"flat-cook");
+                    for(int i=0;i<270;i++)[view simulate:1./30];assert(district.simmering());syncTown();shot(@"flat-boil");
+                    tap(g.buttonX);[view simulate:1.2];assert(!district.burner);
+                    tap(g.buttonX);for(int i=0;i<900&&!district.burnt;i++)[view simulate:1./30];[view simulate:.6];assert(district.burnt&&!district.burner);shot(@"flat-burnt");
+                }
+                motion.enabled=true;
                 auto save=record();life=Career{};loadLife(save);[view enterTown];
                 assert(district.indoors&&district.villaRoom==(lot==Career::Villa)&&life.rested&&life.residence()==lot&&!life.rest());
                 tap(g.buttonB);assert(town&&!district.indoors&&district.nearby()==lot);

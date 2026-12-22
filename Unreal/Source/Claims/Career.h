@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include "Performer.h"
+#include "Rest.h"
 
 namespace Roof {
 struct Career {
@@ -134,10 +135,85 @@ struct District {
     bool indoors=false,villaRoom=false,lightOn=false,seated=false;
     double seat=0,seatTime=0;
     double roomX=0,roomZ=1.3,strideBlend=0;
-    bool atBed()const{return indoors&&(villaRoom?roomX>1.78&&roomZ> -1.26&&roomZ<1.12:roomX<-.48&&roomZ<.36);}
+    // Things the actor walks over to and does with their own hands and back.
+    enum Errand {Idle,Bed,Stove} errand=Idle;
+    static constexpr double lieTime=3.1,riseTime=2.7,boilTime=7,burnTime=16,wakeAfter=1.7;
+    double build=1;                         // stature, decides where along the bed to sit
+    bool resting=false;double nap=0,asleep=0;   // nap: 0 standing at the bed, 1 lying down
+    double reach=0;bool turned=false;       // hand on the stove knob
+    bool burner=false,burnt=false;double heat=0,boil=0,clock=0;
+    // Lying position in the room: the floor below the edge of the bed, level with the hips.
+    double bedX()const{return villaRoom?5.20-.81*build:-1.65;}
+    double bedZ()const{return villaRoom?1.22:-2.34+.81*build;}
+    double bedDepth()const{return villaRoom?.62:.45;}
+    double bedFacing()const{return villaRoom?M_PI:-M_PI_2;}
+    static constexpr double stoveX=2.14,stoveZ=-.79;
+    bool busy()const{return errand!=Idle||heat>0||burner;}
+    bool simmering()const{return heat>=1&&burner;}
+    bool lieDown(double stature){
+        if(!atBed()||errand!=Idle||seat>0||seated)return false;
+        build=stature;errand=Bed;resting=true;nap=asleep=0;return true;
+    }
+    void getUp(){if(errand==Bed&&resting){if(nap<=0)errand=Idle;resting=false;asleep=0;}}
+    bool useStove(){
+        if(villaRoom||!atLight()||errand!=Idle)return false;
+        errand=Stove;reach=0;turned=false;return true;
+    }
+    // Walk at an indoor pace, then face the given way. True on arrival.
+    bool approach(double x,double z,double facing,double seconds){
+        // Round the foot of the villa bed instead of crossing it.
+        double gx=x,gz=z;
+        if(villaRoom&&x>2.3&&roomZ<1.5){gx=std::min(roomX,2.2);gz=1.62;}
+        double dx=gx-roomX,dz=gz-roomZ,far=std::hypot(dx,dz),stride=2.*seconds;
+        auto face=[&](double want,double rate){
+            double d=std::remainder(want-heading,2*M_PI);
+            heading+=std::clamp(d,-rate*seconds,rate*seconds);return std::abs(d)<=rate*seconds;
+        };
+        if(far>1e-9){
+            double go=std::min(far,stride);
+            roomX+=dx/far*go;roomZ+=dz/far*go;travel+=go;
+            strideBlend=std::min(1.,strideBlend+seconds*8);
+            if(far>.06)face(std::atan2(-dx,-dz),11);
+            return false;
+        }
+        strideBlend=std::max(0.,strideBlend-seconds*8);
+        return face(facing,7)&&strideBlend==0;
+    }
+    void cook(double seconds){
+        clock+=seconds;
+        heat=std::clamp(heat+(burner?seconds/boilTime:-seconds/9),0.,1.);
+        if(simmering())boil+=seconds;
+        if(boil>burnTime){burner=false;burnt=true;boil=0;}
+        if(!burner&&heat<=0){boil=0;burnt=false;}
+    }
+    void attend(double mag,double seconds){
+        if(errand==Stove){
+            if(turned){
+                reach=std::max(0.,reach-seconds/.42);
+                if(reach<=0)errand=Idle;
+            }else if(reach>0||approach(stoveX,stoveZ,-M_PI_2,seconds)){
+                reach=std::min(1.,reach+seconds/.48);
+                if(reach>=1){turned=true;burner=!burner;boil=0;if(burner)burnt=false;}
+            }
+            return;
+        }
+        if(!resting){
+            nap=std::max(0.,nap-seconds/riseTime);
+            if(nap<=0)errand=Idle;
+        }else if(nap>=1){
+            asleep+=seconds;
+            if(asleep>wakeAfter&&mag>.5)getUp();
+        }else{
+            double c=Rest::standing;
+            if(nap>0||approach(bedX()+(villaRoom?0:c),bedZ()+(villaRoom?c:0),bedFacing(),seconds))
+                nap=std::min(1.,nap+seconds/lieTime);
+        }
+    }
+    bool atBed()const{return indoors&&(villaRoom?roomX>1.78&&(roomX>2.3||(roomZ> -1.26&&roomZ<1.12)):roomX<-.48&&roomZ<.36);}
     bool atLight()const{return indoors&&(villaRoom?roomX<-.75&&roomZ>.7:roomX>1.45&&roomZ<1.13);}
     void enter(bool villa=false){
         seated=lightOn=false;seat=seatTime=0;
+        errand=Idle;resting=burner=burnt=turned=false;nap=asleep=reach=heat=boil=0;
         villaRoom=villa;
         indoors=true;driving=false;speed=heading=strideBlend=0;roomX=0;roomZ=1.3;
     }
@@ -149,6 +225,8 @@ struct District {
         double mag=std::hypot(right,forward);
         if(mag>1){right/=mag;forward/=mag;}
         if(indoors){
+            if(!villaRoom)cook(seconds);
+            if(errand!=Idle){attend(mag,seconds);return;}
             if(seat>0||seated){
                 seat=std::clamp(seat+(seated?1:-1)*seconds/.54,0.,1.);
                 seatTime=seat>0?seatTime+seconds:0;
@@ -156,8 +234,10 @@ struct District {
             }
             double a=roomX,b=roomZ;
             // Keep the passage behind the lounge clear, including diagonal steps.
-            roomX=std::clamp(a+right*seconds*2.45,villaRoom?(b>.67?-.96:-1.53):-1.18,villaRoom?2.27:2.12);
-            roomZ=std::clamp(b-forward*seconds*2.45,villaRoom?-2.63:-1.55,
+            roomX=std::clamp(a+right*seconds*2.45,villaRoom?(b>.67?-.96:-1.53):-1.65+Rest::standing,
+                             villaRoom?(b>=1.5?4.5:2.27):2.14);
+            // The far side of the villa bed is a narrow aisle along its open edge.
+            roomZ=std::clamp(b-forward*seconds*2.45,villaRoom?(roomX>2.27?1.5:-2.63):-1.62,
                              villaRoom&&roomX<-.96?.67:1.82);
             if(mag>.01)heading=std::atan2(-right,forward);
             double moved=std::hypot(roomX-a,roomZ-b);
