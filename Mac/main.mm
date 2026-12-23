@@ -735,6 +735,23 @@ int main(int argc,char**argv){@autoreleasepool{
         };
         (void)view.snapshot;shot(0);tap(g.buttonA);[view simulate:1.25];shot(1);
         [view simulate:1.76];assert(roundGolf.phase==Golf::Drive);
+        if(argc>2&&!strcmp(argv[2],"pins")){
+            constexpr int last=Golf::pinCount-1;
+            V at=Golf::holes[last];at.y=Golf::height(at);
+            roundGolf.flags=(1u<<last)-1;
+            roundGolf.pos=at+V{.8,0,6};roundGolf.pos.y=Golf::height(roundGolf.pos);
+            roundGolf.vel={0,0,-8};roundGolf.seat();
+            Links::fixedEye=at+V{-6,2.6,4};Links::fixedAt=at+V{0,1.2,0};Links::fixedLens=true;
+            pad.y=.7;int contact=-1;
+            for(int i=0;i<140;i++){
+                [view simulate:dt];
+                if(i==1)shot(40000);
+                if(contact<0&&roundGolf.pins()==Golf::pinCount)contact=i;
+                if(contact>=0&&(i-contact==12||i-contact==30||i-contact==50))shot(40000+i-contact);
+            }
+            assert(contact>=0&&contact<90&&Links::pins[last].hidden&&roundGolf.score()==550*Golf::pinCount);
+            printf("Final pin collected at tick %d, $%d\n",contact,roundGolf.score());return 0;
+        }
         if(argc>2&&(!strcmp(argv[2],"long")||!strcmp(argv[2],"stress"))){
             bool stress=!strcmp(argv[2],"stress");
             V prev{};double jump=0,clearance=1e6;

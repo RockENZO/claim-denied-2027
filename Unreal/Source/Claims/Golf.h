@@ -8,7 +8,9 @@ struct Golf {
     static constexpr V stamps[]={{-12,0,5},{12,0,-21},{-40,0,24},{44,0,-28}};
     static constexpr V trees[]={{-11,0,40},{-17,0,37},{14,0,33},{18,0,31},{-24,0,12},{-29,0,14},{23,0,11},{27,0,14},{-14,0,-22},{-8,0,-26},{21,0,-14},{32,0,-22},{-33,0,-43},{33,0,-46},{-44,0,32},{-47,0,29},{-12,0,-54},{11,0,-52}};
     static constexpr V signs[]={{0,0,16},{-18,0,19},{16,0,5},{-31,0,-16},{24,0,-35},{0,0,-49},{-41,0,35},{46,0,37},{36,0,-9}};
-    static constexpr V holes[]={{9,0,25},{-17,0,-13},{32,0,21},{-38,0,-36},{6,0,-37}};
+    static constexpr V holes[]={{9,0,25},{-17,0,-13},{32,0,21},{-38,0,-36},{6,0,-37},
+        {-24,0,43},{43,0,10},{-49,0,-20},{23,0,-52}};
+    static constexpr int pinCount=sizeof(holes)/sizeof(holes[0]);
     static constexpr V bunkers[]={{-10,0,29},{14,0,14},{-27,0,-25},{33,0,34},{10,0,-32},{-42,0,11}};
     // Giant fibreglass balls on tees, the course's own landmarks. One stands in the creek.
     static constexpr V statues[]={{-5,0,35},{21,0,23},{-22,0,-6}};
@@ -63,6 +65,7 @@ struct Golf {
     V sway{},swing{};
     // smashed and paidStatues: bits 0-2 the balls, 3-4 the fort and the shark.
     unsigned broken=0,flags=0,smashed=0,paidStatues=0,staffHit=0,membersHit=0;
+    double collected[pinCount]{},direction[pinCount]{};
     double struck[9]{},cracked[3]{};
     // Loose pieces: sign boards and statue shells. Thrown along the blow, they bounce, slide and float.
     struct Chip {V p,v,e,w;double rest=0;};
@@ -161,7 +164,11 @@ struct Golf {
             V out=world(n)-world({}),step=out*std::min(gaps[least],most);
             V v=(p-old)*(1/dt);p=p+step;
             // Give up only the closing speed; easing out of an overlap must not fling anybody.
-            v=v+out*std::max(0.,dot(vel-v,out));old=p-v*dt;q=local(p);any=true;
+            // A rolling panel sweeps the passenger along, even when the axle has stopped.
+            V pivot=world({roll>0?-track:track,0,0}),arm=p-pivot;
+            V x=world({1,0,0})-world({}),y=world({0,1,0})-world({});
+            V face=vel+(y*dot(arm,x)-x*dot(arm,y))*rollRate;
+            v=v+out*std::max(0.,dot(face-v,out));old=p-v*dt;q=local(p);any=true;
         }
         return any;
     }
@@ -505,7 +512,7 @@ struct Golf {
                     }
                 }
                 }
-                if(std::abs(roll)>.5)panelled(p,man.prev[i],r*.6,.012);
+                if(std::abs(roll)>.5)panelled(p,man.prev[i],r*.85,.024);
                 // Trunks and stamps last: a cart sliding into a tree must not press the body through it.
                 double struck=scenery(p,man.prev[i],r);
                 if(struck>man.impact){man.impact=struck;man.worst=i;}
@@ -514,7 +521,7 @@ struct Golf {
         man.trackRoll();
         if(age>=3.6)phase=Done;
     }
-    // Loose pieces against the cart, anyone's limbs and each other. The pieces give way; nothing pushes back on a body.
+    // Loose pieces against the cart, anyone's limbs and each other. Transfer the closing impulse, never the overlap correction.
     void knock(){
         struct Loose {Chip *c;double r;};
         std::array<Loose,9*6+3*8+setCount*blockCount> all;int n=0;
@@ -525,15 +532,26 @@ struct Golf {
         for(int i=0;i<n;i++){
             Chip &c=*all[i].c;double r=all[i].r;
             V old=c.p-c.v*dt;
-            if((c.p-pos).len()<3&&cartBox(c.p,old,r)){c.v=(c.p-old)*(1/dt);wake(c);}
-            auto limb=[&](V b,V bv){
+            // Light foam signs, hollow shells and heavier scenery blocks, in kg.
+            double kg=r<.35?.35:r>.41?1.1:1.8;
+            if((c.p-pos).len()<3&&cartBox(c.p,old,r)){
+                V delta=((c.p-old)*(1/dt)-c.v)*(mass/(mass+kg));
+                c.v=c.v+delta;vel=vel-delta*(kg/mass);wake(c);
+            }
+            auto limb=[&](V b,V &prev){
+                V bv=(b-prev)*(1/dt);
                 V d=c.p-b;double gap=d.len(),reach=r+.16;if(gap>=reach)return;
                 V nrm=gap>1e-6?d*(1/gap):V{0,1,0};c.p=b+nrm*reach;
-                double in=dot(c.v-bv,nrm);if(in<0)c.v=c.v-nrm*(1.25*in);
+                double in=dot(c.v-bv,nrm);if(in<0){
+                    constexpr double limbMass=personMass/11;
+                    V impulse=nrm*(-1.25*in/(1/kg+1/limbMass));
+                    c.v=c.v+impulse*(1/kg);
+                    prev=prev+impulse*(dt/limbMass);
+                }
                 if(in<-.3)wake(c);
             };
-            for(auto &w:people)if((w.body[0]-c.p).len()<2.2)for(int k=0;k<11;k++)limb(w.body[k],(w.body[k]-w.prev[k])*(1/dt));
-            if(phase!=Drive&&(man.body[0]-c.p).len()<2.2)for(int k=0;k<11;k++)limb(man.body[k],(man.body[k]-man.prev[k])*(1/dt));
+            for(auto &w:people)if((w.body[0]-c.p).len()<2.2)for(int k=0;k<11;k++)limb(w.body[k],w.prev[k]);
+            if(phase!=Drive&&(man.body[0]-c.p).len()<2.2)for(int k=0;k<11;k++)limb(man.body[k],man.prev[k]);
         }
         for(int i=0;i<n;i++)for(int j=i+1;j<n;j++){
             Chip &a=*all[i].c,&b=*all[j].c;if(a.rest>.6&&b.rest>.6)continue;
@@ -702,6 +720,10 @@ struct Golf {
                         if(&bits==&broken){
                             struck[i-1]=clock;
                             V base=at;base.y=height(at);burst(chips[i-1],6,base,vel,1.1,1.3,i);dust(base+V{0,.6,0},1.3);
+                        }
+                        if(&bits==&flags){
+                            collected[i-1]=clock;
+                            direction[i-1]=std::hypot(vel.x,vel.z)>.1?std::atan2(vel.x,vel.z):M_PI-yaw;
                         }
                         bits|=bit;vel=vel*.84;hit=clock;
                     }

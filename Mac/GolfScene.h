@@ -31,7 +31,7 @@ static void veil(SCNNode *n){
         m.shaderModifiers=all;
     }}];
 }
-static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*boards[9],*pins[5],*shadow,*splash[16];
+static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*boards[9],*pins[Golf::pinCount],*shadow,*splash[16];
 // Offline captures can hold the lens on a spot instead of chasing the cart.
 static bool fixedLens=false;static V fixedEye,fixedAt;
 static const Golf &current(){return replay?golfTape.shown:roundGolf;}
@@ -45,14 +45,19 @@ static void landscape(SCNNode *root){
         V p=surfaceAt({(i-cells/2)*.44,0,(j-cells/2)*.44});
         pts.push_back(xyz(p));normals.push_back(xyz(Golf::normal(p)));
         uv.push_back(CGPointMake(p.x/5,p.z/5));
-        bool green=false;
-        for(auto at:Golf::holes)if(std::hypot(at.x-p.x,at.z-p.z)<5.7)green=true;
+        double green=0;
+        for(auto at:Golf::holes){
+            double d=std::hypot((at.x-p.x)*.86,at.z-p.z);
+            // A short-cut putting surface with a narrow, darker collar.
+            green=std::max(green,Golf::smooth((6.1-d)/1.2)*(.89+.11*Golf::smooth((4.95-d)/.52)));
+        }
         double path=std::abs(p.x-16*sin(p.z*.081)-12);
         float stripe=.79+.115*tanh(4*sin(p.x*.89+p.z*.19));
         float rough=.58+.12*sin(.15*p.x)*cos(.24*p.z);
         double lane=Golf::smooth((15-std::abs(p.x-5*cos(.13*p.z)))/4);
-        double t=green?1.:rough+(stripe-rough)*lane;
-        double track=green?0:Golf::smooth((1.67-path)/.84);
+        double t=rough+(stripe-rough)*lane;
+        t+=(1.06+.035*sin(3.6*p.x-1.4*p.z)-t)*green;
+        double track=(1-green)*Golf::smooth((1.67-path)/.84);
         double sand=std::max(Golf::sand(p),Golf::smooth((.39-p.y)/.35));
         auto tint=[&](double grass,double road,double beach){
             return float((grass*t*(1-track)+road*track)*(1-sand)+beach*sand);
@@ -244,12 +249,14 @@ static void make(){
     i=0;
     for(auto at:Golf::holes){
         auto n=pins[i++]=node(root,nil,surfaceAt(at),0);
-        pipe3(n,{},{0,3,0},.026,white);
+        for(int j=0;j<6;j++)pipe3(n,{0,.5*j,0},{0,.5*j+.5,0},.026,j%2?white:blackInk);
+        node(n,[SCNSphere sphereWithRadius:.047],{0,3.02,0},0xdaad58);
         auto flag=box(n,{.54,2.67,0},{1.1,.68,.046},0xf04427,.02);
         auto label=node(flag,[SCNPlane planeWithWidth:1.02 height:.61],{0,0,.025},paper);
         int number=i;
         label.geometry.firstMaterial.diffuse.contents=drawn(240,144,^{wash(0,0,240,144,0xeb4127);print([NSString stringWithFormat:@"%02d",number],120,5,111,paper);});
-        node(n,[SCNCylinder cylinderWithRadius:.22 height:.04],{},blackInk);
+        auto cup=node(root,[SCNCylinder cylinderWithRadius:.087 height:.025],surfaceAt(at),blackInk);
+        V up=Golf::normal(at);cup.rotation=SCNVector4Make(up.z,0,-up.x,acos(std::clamp(up.y,-1.,1.)));
     }
     for(auto n:grove)veil(n);for(auto n:markers)veil(n);for(auto n:boards)veil(n);for(auto n:pins)veil(n);for(auto n:balls)veil(n);for(auto n:setNodes)veil(n);
     for(auto &set:splinters)for(auto n:set)veil(n);for(auto &set:shellNodes)for(auto n:set)veil(n);for(auto &set:blockNodes)for(auto n:set)veil(n);
@@ -311,9 +318,17 @@ static void sync(){
             n.hidden=!on||q.y<-.02;if(!n.hidden){n.position=xyz(q);double z=.8+.05*s.size;n.scale=xyz(V{.05,.09,.05}*z);}
         }
     }
-    for(int i=0;i<5;i++){
-        pins[i].hidden=g.flags&(1<<i)?YES:NO;
-        pins[i].eulerAngles=xyz({0,.23*sin(3*g.clock+i)+.12*sin(7*g.clock),0});
+    for(int i=0;i<Golf::pinCount;i++){
+        bool struck=g.flags&(1u<<i);
+        double t=struck?std::clamp((g.clock-g.collected[i])/.38,0.,1.):0;
+        pins[i].hidden=t>=1;
+        double lean=1.41*(1-(1-t)*(1-t));
+        double wind=.23*sin(3*g.clock+i)+.12*sin(7*g.clock);
+        double a=g.direction[i];
+        pins[i].orientation=SCNVector4Make(cos(a)*sin(lean/2)*cos(wind/2)+sin(a)*sin(lean/2)*sin(wind/2),
+            cos(lean/2)*sin(wind/2),-sin(a)*sin(lean/2)*cos(wind/2)+cos(a)*sin(lean/2)*sin(wind/2),cos(lean/2)*cos(wind/2));
+        double scale=1-Golf::smooth((t-.62)/.38);
+        pins[i].scale=xyz({scale,scale,scale});
     }
     for(int i=0;i<16;i++){
         auto n=splash[i];double t=fmod(i*.183+g.clock*2.7,1.);
@@ -379,7 +394,7 @@ static void hud(){
     }
     clockBug(90-g.time,@"parole in one");
     objective(tileX(0,5),Chain,[NSString stringWithFormat:@"%d/9 signs",g.props()],g.props()==9);
-    objective(tileX(1,5),Finish,[NSString stringWithFormat:@"%d/5 pins",g.pins()],g.pins()==5);
+    objective(tileX(1,5),Finish,[NSString stringWithFormat:@"%d/%d pins",g.pins(),Golf::pinCount],g.pins()==Golf::pinCount);
     objective(tileX(2,5),Staff,[NSString stringWithFormat:@"%d/5 staff",g.staff()],g.staff()==5);
     objective(tileX(3,5),Jump,@"air",g.longest>.24);
     objective(tileX(4,5),Ring,@"creek",g.wet>.12);

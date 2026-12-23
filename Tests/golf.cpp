@@ -26,6 +26,27 @@ int main(){
     assert(obstacle.vel.z>0&&obstacle.peak>8);
     auto flag=start(Golf::holes[0]);for(int i=0;i<10800;i++)flag.step(0,0);
     assert(flag.phase==Golf::Done&&flag.score()==550&&flag.time==90);
+    static_assert(Golf::pinCount==9);
+    auto nine=start();
+    for(int i=0;i<Golf::pinCount;i++){
+        V at=Golf::holes[i];assert(Golf::height(at)>.05);
+        nine.pos=at;nine.pos.y=Golf::height(at);nine.vel={0,0,-2};nine.seat();
+        nine.step(0,0);double t=nine.collected[i];nine.step(0,0);
+        assert(nine.collected[i]==t&&t>0&&nine.flags==(1u<<(i+1))-1&&nine.score()==550*(i+1));
+    }
+    printf("Pins: %d, $%d, no repeats\n",nine.pins(),nine.score());
+    {
+        auto g=start();g.broken=1;
+        for(auto &c:g.chips[0])c.p={50,20,0};
+        auto &c=g.chips[0][0];c.p=g.pos+V{1.08,.6,0};c.v={-10,0,0};
+        g.knock();
+        assert(g.vel.x<0&&std::abs(g.vel.x*Golf::mass+.35*(c.v.x+10))<1e-8);
+        g.bail();g.man.body[0]=g.man.prev[0]={10,7.3,0};g.man.body[2]=g.man.prev[2]={10,8,0};
+        c.p={10.45,8,0};c.v={-10,0,0};g.knock();
+        double head=(g.man.body[2].x-g.man.prev[2].x)/dt;
+        assert(head<0&&std::abs(head*Golf::personMass/11+.35*(c.v.x+10))<1e-8);
+        printf("Sign fragment at 10 m/s: cart %.4f, head %.4f m/s\n",g.vel.x,head);
+    }
     double worst=0,deep=0;
     for(double stature:{.90,1.,1.11})for(int tick:{0,240,530,660})for(double steer:{-.26,0.,.26}){
         auto g=start();g.man.stature=stature;g.seat();
@@ -188,7 +209,7 @@ int main(){
             sunk=std::max(sunk,-low);afloat=std::max(afloat,low);through=std::max(through,in);stuck+=in>.05;
         }
         printf("Rolled carts: %d on their side, deepest %.3f m into the ground, highest %.3f m off it; driver at worst %.3f m inside a panel, %d takes over 5 cm\n",over,sunk,afloat,through,stuck);
-        assert(over>=20&&sunk<.03&&afloat<.05&&through<.08&&stuck<=1);
+        assert(over>=20&&sunk<.03&&afloat<.05&&through<.05&&stuck==0);
     }
     // The driver rides the cart rather than being bolted to it: thrown about by a knock, bounded, and settled again.
     {
