@@ -86,7 +86,7 @@ static void settlement(int part,double speed,NSString *heading,NSString *line,NS
     rotatePrint(729+560*(1-slide),54-26*(1-slide),1+4*(1-slide));
     double bottom=552*unroll;
     [NSBezierPath clipRect:NSMakeRect(0,0,486,bottom)];
-    panel(0,0,486,552,0xf6f0df);
+    panel(0,0,486,552,0xf6f0df);sheetNow=552;
     auto entry=[](NSString *label,NSString *value,double y){
         type(label,24,y,19,blackInk,0,@"HelveticaNeue-Bold",false,303);
         type(value,461,y,19,blackInk,1,@"Menlo-Bold",false,128);
@@ -108,6 +108,7 @@ static void settlement(int part,double speed,NSString *heading,NSString *line,NS
         entry(life.grounded()?@"Treatment required":@"Care estimate",cash(life.cost()),478);
         entry(@"Pending sponsor bonus",cash(life.ready()),508);
     }
+    sheetNow=0;
     if(unroll<1)panel(0,bottom-9,486,9,0xc7bea8);
     [NSGraphicsContext restoreGraphicsState];
 }

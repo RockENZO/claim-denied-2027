@@ -44,7 +44,7 @@ static NSString *caption(Script::Moment m){return @(script.caption(m));}
 static void volume(){
     level=(level+1)%3;
     if(!level)[host stop];else host.volume=level*.42f;
-    if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:level forKey:@"commentary.level"];
+    if(saveEnabled)[prefs setInteger:level forKey:@"commentary.level"];
 }
 static void roll(double elapsed){
     double before=slate;

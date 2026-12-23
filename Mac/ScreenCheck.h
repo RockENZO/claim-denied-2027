@@ -121,9 +121,9 @@ static int screenCheck(Play *view,bool cuts=false){
     [view simulate:dt];assert(match.settled&&Sheet::records[Sheet::VersusEd]==game.score()&&game.score()>17);
     assert(Sheet::records[Sheet::Checkout]==17);
     [view selectEvent:22];matchCars.phase=Bumper::Exit;matchCars.ending=6;matchCars.cars[1].drop=1;
-    [view simulate:dt];assert(Sheet::records[Sheet::Riot]==matchCars.score()&&matchCars.score()>0);
+    [view simulate:dt];assert(Sheet::records[Sheet::Riot]==matchCars.score()&&matchCars.score()>0&&Sheet::fresh[Sheet::Riot]);
     [view selectEvent:26];roundGolf.phase=Golf::Drive;roundGolf.ticks=10799;roundGolf.flags=1;
-    [view simulate:dt];assert(Sheet::records[Sheet::Parole]==550);
+    [view simulate:dt];assert(Sheet::records[Sheet::Parole]==550&&Sheet::fresh[Sheet::Parole]&&!Sheet::fresh[Sheet::AirMail]);shot(@"golf-record");
     [view selectEvent:20];Booth::slate=4;hill.press();
     bool captured=false;
     for(int i=0;i<3600&&hill.state!=Canyon::Done;i++){

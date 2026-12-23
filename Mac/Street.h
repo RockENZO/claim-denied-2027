@@ -4,7 +4,6 @@ static bool street=false,helmet=false;
 static Tow tow;
 static TowTape streetTape;
 static Tow freshTow();
-static int streetBest;
 static SCNScene *avenue;
 static SCNNode *handle,*chase,*tug,*skater,*boardNode,*cars[trafficCount],*cable[10],*gates[hurdleCount],*roadLight,*skyline;
 static const Tow& currentTow(){return replay?streetTape.shown:tow;}
@@ -522,7 +521,7 @@ static void drawTow(){
             Booth::caption(ending(t)),
             receipt(t),
             cash(t.score()));
-        if(Receipt::progress==0)type([NSString stringWithFormat:@"best    %@",cash(streetBest)],1144,156,23,paper,1);
+        Sheet::standing(Sheet::RushHour);
         resultPortrait(t.won()?0:1);return;
     }
     clockBug(std::max(0.,Tow::clockLimit-t.time),@"rush hour");

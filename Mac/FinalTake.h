@@ -65,13 +65,16 @@ static void draw(){
     NSString *status=lost?@"$0  ·  15% of fans stay  ·  records kept":
         [NSString stringWithFormat:@"%@   /   %@ left",car&&villa?@"Car and villa sold":villa?@"Villa sold":car?@"Car sold":@"Paid in cash",cash(after.cash)];
     type(status,80,533,24,paper,0,@"HelveticaNeue-Bold",true,615);
-    if(lost)type(@"Cash, car and property reset.",80,570,22,ink);
+    // Only list what there was to take.
+    NSString *seized=life.car&&life.home?@"car + villa":life.home?@"villa":life.car?@"car":life.lease?@"apartment lease":nil;
+    if(lost)type(seized?life.car&&life.home?@"Cash, car and villa reset.":[NSString stringWithFormat:@"Cash and %@ reset.",seized]:
+        life.cash?@"Cash reset. Nothing else to take.":@"Nothing left to repossess.",80,570,22,ink,0,@"HelveticaNeue-Bold",true,615);
     Sheet::paperwork(lost?386:280,Receipt::progress,[&]{
         Sheet::line(@"EMERGENCY WARD",talent(),20);Sheet::rule(53);
         Sheet::line(@"cash on arrival",cash(life.cash),70);
         Sheet::line(lost?@"bill on file":@"treatment",cash(life.cost()),104);
         if(lost){
-            Sheet::line(@"assets reset",@"car + property",138);Sheet::rule(181);
+            Sheet::line(@"assets reset",seized?:@"none on file",138);Sheet::rule(181);
             Sheet::line(@"NEXT HIRE",talent(after.cast),198,21,redInk);
             auto p=after.performer();using P=Claims::Performer;
             Sheet::line(@"age / height / weight",[NSString stringWithFormat:@"%d  /  %.0f cm  /  %.0f kg",p.age,p.height*100,p.mass],244);

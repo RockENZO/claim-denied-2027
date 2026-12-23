@@ -20,6 +20,7 @@
 
 - [计分、赞助与抢救界面对照](Scorecards.jpg)前四行左旧右新，末行是五连击和急诊明细。下山顶部依次显示终点进度、金门、最高连击、基础伤费和触地滑行码数。连续命中每满五次加 $80，和收据使用同一条规则。
 - 七项纪录按单局基础片酬分别保存。双车对决记录本人单轮得分，与单人推车分开。旧版混在单人纪录里的历史成绩继续保留。赞助板列出可领取总额和领取后余额。
+- [小窗口与极值对照](Extremes.jpg)，800 × 450 窗口，左旧右新。七个项目的结算页都显示最佳纪录，刷新时改为绿色的 new best。换角页只列出确实被收走的资产。窗口最小为 800 × 450，此时最小的字仍有 10.6 点。
 - 抢救结果出现后按 **I / Xbox RT** 查治疗费、变卖金额和余额，换角时可查下一位演员资料。**Esc / Xbox B** 合上明细。阅读时自动换角倒计时暂停，**空格 / Xbox A** 可以直接继续。
 - 选关时按 **I / Xbox RT** 打开当前项目的通告单，列出三步玩法、按键、最佳成绩和赞助条件。翻选其他项目时通告单同步换页。比赛暂停时右侧显示同一张通告单。
 - 选关时按 **O / Xbox Menu** 打开设置。**M / Xbox X** 切换评论音量，**N / Xbox Y** 切换完整或减少动态效果，两项都会保存。系统已打开“减少动态效果”时以系统为准。暂停页可用同样的按键。
@@ -171,6 +172,8 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --golf statue   # the giant ball bursts, shell pieces land on the fairway
 "$app" --golf fort     # the toy fort bursts into blocks in a cloud of dust
 "$app" --golf shark    # the fibreglass shark in the creek bursts, blocks float
+"$app" --saves         # seven records across 10 real launches and older saves, in a scratch preferences domain
+"$app" --layout        # 94 pages with the longest name and largest amounts at 800 x 450, exit 1 if text collides, leaves its sheet or drops under 10 pt; add a width such as 1152
 "$app" --district
 "$app" --homes
 "$app" --homes bodies   # seven bodies on both beds and the pouf, contact depths printed

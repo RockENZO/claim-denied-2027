@@ -5,13 +5,23 @@ static void overlay(double x,double y,double w,double h,int col,double alpha){
 }
 // All coordinates are in the 1280 x 720 broadcast safe frame.
 constexpr int paper=0xf9f5e8,blackInk=0x131313,redInk=0xd7193e;
+// --layout reads back every line of text: where it landed, how big it came out and which sheet it is printed on.
+struct Print {NSString *text;NSRect local,page;double size,asked;int sheet;};
+static std::vector<Print> *prints=nullptr;
+static CGAffineTransform pageBase=CGAffineTransformIdentity;
+static int sheetNow=0;
+static void note(NSString *s,NSRect box,double size,double asked){
+    auto toPage=CGAffineTransformConcat(CGContextGetCTM(NSGraphicsContext.currentContext.CGContext),CGAffineTransformInvert(pageBase));
+    prints->push_back({s,box,CGRectApplyAffineTransform(box,toPage),size,asked,sheetNow});
+}
 static void type(NSString *s,double x,double y,double size,int color=paper,double anchor=0,
-                 NSString *face=@"HelveticaNeue-Bold",bool outlined=true,double limit=1240){
+                 NSString *face=@"HelveticaNeue-Bold",bool outlined=true,double limit=1240,double asked=0){
     NSFont *font=[NSFont fontWithName:face size:size]?:[NSFont boldSystemFontOfSize:size];
     NSDictionary *attrs=@{NSFontAttributeName:font,NSForegroundColorAttributeName:rgb(color)};
     double width=[s sizeWithAttributes:attrs].width;
-    if(width>limit&&size>10){type(s,x,y,size*limit/width-.2,color,anchor,face,outlined,limit);return;}
+    if(width>limit&&size>10){type(s,x,y,size*limit/width-.2,color,anchor,face,outlined,limit,asked?:size);return;}
     NSPoint p=NSMakePoint(x-anchor*width,y);
+    if(prints&&s.length)note(s,NSMakeRect(p.x,y+.22*size,width,.76*size),size,asked?:size);
     if(outlined){
         NSShadow *shadow=[NSShadow new];shadow.shadowColor=NSColor.blackColor;
         shadow.shadowBlurRadius=3;shadow.shadowOffset=NSMakeSize(1,-2);

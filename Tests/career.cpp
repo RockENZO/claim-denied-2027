@@ -44,6 +44,9 @@ static void rules(){
     r.wake();assert(r.cash==880000&&r.rescues==1&&!r.coma);
     r.roofFall(0,0,0);assert(r.cash>=880000&&r.cost()==int(r.worth()*12/100*1.5));
     r.wake();r.rescues=5;r.roofFall(0,0,0);assert(r.cost()==int(r.worth()*12/100*3));
+    // A fortune past the int range still gets a positive bill, and one it can pay.
+    Career tycoon;tycoon.cash=900000000000LL;tycoon.rescues=6;tycoon.roofFall(0,0,0);
+    assert(tycoon.coma&&tycoon.cost()==2000000000&&!tycoon.bankrupt());tycoon.wake();assert(tycoon.cash>890000000000LL&&!tycoon.injury);
     Career sell;sell.car=true;sell.home=true;sell.cash=20000;sell.roofFall(0,0,0);
     int64_t bill=sell.cost();assert(bill==std::max<int64_t>(15000,sell.worth()*12/100)&&!sell.forcedRestart);
     sell.wake();assert(!sell.car&&sell.home&&sell.cash==20000+18000*7/10-bill);

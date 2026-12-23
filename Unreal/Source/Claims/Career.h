@@ -48,7 +48,7 @@ struct Career {
     int64_t funds()const{return cash+assets()*7/10;}
     int rescue()const{
         int64_t bill=std::max<int64_t>(15000,worth()*12/100);
-        return int(bill*std::min(3.,std::pow(1.5,rescues)));
+        return int(std::min(2e9,bill*std::min(3.,std::pow(1.5,rescues))));   // stays an int for any fortune
     }
     // Generated hires carry a care multiplier on ordinary treatment.
     int cost()const{return coma?rescue():int(std::lround(treatment(injury)*performer().care));}

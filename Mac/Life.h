@@ -8,6 +8,8 @@ static bool jobs=false;
 static int savedRoom=-1;
 static double restFade=0;
 static bool resumeDuel=false,town=false,confirmBuy=false,saveEnabled=false;
+// Checks swap in a scratch domain, so they can write and relaunch without the player's own save.
+static NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
 static double blackout=0;
 static NSString *notice=nil;
 static NSString *talent(int cast=-1){
@@ -38,7 +40,7 @@ static NSDictionary *record(){
              @"hype":@(life.hype),@"rescues":@(life.rescues),@"rescueOk":@(life.rescueOk)};
 }
 static void saveLife(){
-    if(saveEnabled)[NSUserDefaults.standardUserDefaults setObject:record() forKey:@"district.v1"];
+    if(saveEnabled)[prefs setObject:record() forKey:@"district.v1"];
 }
 static void wardrobe(){
     auto p=life.performer();

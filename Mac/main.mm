@@ -31,7 +31,6 @@ static bool keys[128],replay=false;
 static std::vector<Game> tape;
 static size_t cursor=0;
 static const Game& opponent(){return replay&&cursor<rivalTape.size()?rivalTape[cursor]:match.rival;}
-static int best;
 static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 static SCNCamera *showLens(){
     auto camera=[SCNCamera camera];
@@ -205,6 +204,15 @@ static void panel(double x,double y,double w,double h,int c){
 #include "GolfScene.h"
 #include "GolfAudio.h"
 static bool resultVisible();
+constexpr NSSize smallest={800,450};
+// Everything the player keeps between launches, in one place so the check reads it the same way.
+static void loadSaves(){
+    [prefs registerDefaults:@{@"commentary.level":@2}];
+    Sheet::loadRecords();
+    Booth::level=std::clamp(int([prefs integerForKey:@"commentary.level"]),0,2);
+    calm=[prefs boolForKey:@"motion.reduced"];
+    loadLife([prefs dictionaryForKey:@"district.v1"]);
+}
 static size_t replayStart=0;
 static void toggleReplay(){
     replay=!replay;cursor=0;replayStart=0;
@@ -240,6 +248,7 @@ static void drawPlayback(){
 -(void)drawRect:(NSRect)rect{
 
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
+    if(prints)pageBase=CGContextGetCTM(NSGraphicsContext.currentContext.CGContext);
     if(life.unconscious()){FinalTake::draw();return;}
     if(town){drawTown();return;}
     if(!menu&&!Booth::paused){
@@ -312,13 +321,11 @@ static bool resultVisible(){
     }else if(street){
         if(!avenue){[SCNTransaction begin];[SCNTransaction setDisableActions:YES];makeStreet();[SCNTransaction commit];}
         tow=freshTow();self.scene=avenue;self.pointOfView=chase;
-        streetBest=Sheet::records[Sheet::RushHour];
         syncTow();
     }else if(outdoors){
         bool flat=key==21;
         if(!valley||hill.sling!=flat)makeValley(flat);
         hill=freshHill(flat);Booth::slate=0;self.scene=valley;self.pointOfView=lens;
-        hillHigh=Sheet::records[flat?Sheet::AirMail:Sheet::Downhill];
         syncHill();
     }else{
         self.scene=roofScene;self.pointOfView=cam;
@@ -607,7 +614,7 @@ static bool resultVisible(){
                         // A clean finish still leaves road rash, so the tow is never a risk-free fee.
                         payout(tow.score(),tow.damage,tow.won()?11:0,tow.won()&&tow.cleared>=Tow::jumpGoal?Career::Commute:-1);
                         Booth::verdict(ending(tow));
-                        streetBest=Sheet::submit(Sheet::RushHour,tow.score());
+                        Sheet::submit(Sheet::RushHour,tow.score());
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
                     }
                 }
@@ -637,7 +644,7 @@ static bool resultVisible(){
                         bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
                         payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1);
                         Booth::verdict(ending(hill));
-                        hillHigh=Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
+                        Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
                         [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
                     }
                 }
@@ -662,7 +669,7 @@ static bool resultVisible(){
                        booked?(match.enabled?Career::Versus:Career::Checkout):-1);
                 Booth::verdict(ending(game,match));
                 if(match.enabled)Sheet::submit(Sheet::VersusEd,Duel::points(game));
-                else best=Sheet::submit(Sheet::Checkout,game.score());
+                else Sheet::submit(Sheet::Checkout,game.score());
                 [[NSSound soundNamed:game.won()?@"Glass":@"Basso"] play];
             }
         }
@@ -679,6 +686,8 @@ static bool resultVisible(){
 #include "BoothCheck.h"
 #include "ScreenCheck.h"
 #include "ContactCheck.h"
+#include "LayoutCheck.h"
+#include "SaveCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -690,6 +699,7 @@ int main(int argc,char**argv){@autoreleasepool{
     Delegate *delegate=[Delegate new];app.delegate=delegate;
     auto window=[[NSWindow alloc]initWithContentRect:NSMakeRect(0,0,1152,648) styleMask:NSWindowStyleMaskTitled|NSWindowStyleMaskClosable|NSWindowStyleMaskResizable|NSWindowStyleMaskMiniaturizable backing:NSBackingStoreBuffered defer:NO];
     window.title=@"Claim Denied 2027  •  Stunt Show";window.contentAspectRatio=NSMakeSize(16,9);
+    window.contentMinSize=smallest;   // the finest print is still 10 points here
     Play *view=[[Play alloc]initWithFrame:window.contentView.bounds options:nil];window.contentView=view;
     makeWorld(view);syncScene(game);
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
@@ -704,6 +714,8 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
+    if(argc>1&&!strcmp(argv[1],"--saves"))return saveCheck(argc>2?argv[2]:nullptr,argc>3?argv[3]:nullptr);
+    if(argc>1&&!strcmp(argv[1],"--layout"))return layoutCheck(view,argc>2?atof(argv[2]):0);
     if(argc>1&&!strcmp(argv[1],"--present")){
         bool portrait=argc>2&&!strcmp(argv[2],"face");
         FaceCam::adaptive=portrait&&!(argc>3&&!strcmp(argv[3],"full"));
@@ -1473,7 +1485,7 @@ int main(int argc,char**argv){@autoreleasepool{
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
-        [view selectEvent:23];streetBest=0;
+        [view selectEvent:23];Sheet::records={};
         if(argc>2&&!strcmp(argv[2],"dodge")){
             // Rehearse one near miss with a repeatable off-camera approach.
             assert(!saveEnabled);
@@ -1610,7 +1622,7 @@ int main(int argc,char**argv){@autoreleasepool{
             else tow.step(wide&&tow.station>40&&tow.station<62?-.15:cut&&tow.station>30&&tow.station<60?1.:std::clamp(curve-tow.lateral()*.37,-1.,1.));
             if(tow.won()&&!life.takes)payout(tow.score(),tow.damage,11);
             if((crash||kerb)&&!video?struck&&(i-struck)%(kerb?folkTake&&i-struck>264?60:12:24)==0&&i-struck<=(folkTake?1320:264)&&tow.phase!=Tow::Done:video?i%5==0:i==0||i==180||i==330||i==371||i==430||i==510||i==570||i==660||i==760||i==815||i==844||i==880||i==930||i==1090||i==1210||i==1300||i==1600||(i>1800&&i%240==0)){
-                streetBest=tow.won()?tow.score():0;syncTow();
+                if(tow.won())Sheet::submit(Sheet::RushHour,tow.score());syncTow();
                 [SCNTransaction flush];if(!video||!i)(void)view.snapshot;
                 NSImage *pic=view.snapshot;
                 pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
@@ -1731,7 +1743,7 @@ int main(int argc,char**argv){@autoreleasepool{
         [view selectEvent:20];[view action:49];
         for(int tick=0;tick<3600;tick++){
             hill.step(sin(-hill.time),0);
-            if(hill.state==Canyon::Done)hillHigh=hill.score();
+            if(hill.state==Canyon::Done)Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
             if(tick%4==0||hill.state==Canyon::Done)@autoreleasepool {
                 syncHill();[SCNTransaction flush];NSImage *pic=view.snapshot;
                 pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
@@ -1769,14 +1781,14 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         padUI=false;selection=1;motion.enabled=true;motion.reveal=0;
         for(int k:{20,21}){
-            [view selectEvent:k];hillHigh=0;
+            [view selectEvent:k];Sheet::records={};
             grab(k==20?@"hill":@"air");
             [view action:49];
             if(k==21){for(int i=0;i<80;i++)hill.step(0,0);syncHill();grab(@"charge");[view releaseKey:49];}
             for(int i=0;i<3700&&hill.state!=Canyon::Done;i++){
                 hill.step(k==20?sin(hill.time*-1):0,0);
                 if(i==110||i==245||i==280||i==365||i==460||i==570||i==810||hill.state==Canyon::Done){
-                    if(hill.state==Canyon::Done)hillHigh=hill.score();
+                    if(hill.state==Canyon::Done)Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
                     syncHill();
                     if(k==20&&hill.state==Canyon::Done){
                         for(int frame=0;frame<=21;frame++){
@@ -1881,14 +1893,11 @@ int main(int argc,char**argv){@autoreleasepool{
         return 0;
     }
     FaceCam::adaptive=true;
-    saveEnabled=true;Sheet::loadRecords();best=Sheet::records[Sheet::Checkout];
-    [NSUserDefaults.standardUserDefaults registerDefaults:@{@"commentary.level":@2}];
-    Booth::level=std::clamp(int([NSUserDefaults.standardUserDefaults integerForKey:@"commentary.level"]),0,2);
-    loadLife([NSUserDefaults.standardUserDefaults dictionaryForKey:@"district.v1"]);
+    saveEnabled=true;loadSaves();
     if(life.unconscious())blackout=0;
     else if(savedRoom>=0)[view enterTown];
     [window center];[window makeKeyAndOrderFront:nil];[window makeFirstResponder:view];[app activateIgnoringOtherApps:YES];
-    calm=[NSUserDefaults.standardUserDefaults boolForKey:@"motion.reduced"];Sheet::settleMotion();
+    Sheet::settleMotion();
     [NSTimer scheduledTimerWithTimeInterval:1./60 target:view selector:@selector(tick:) userInfo:nil repeats:YES];
     [app run];(void)delegate;return 0;
 }}

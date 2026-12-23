@@ -390,6 +390,7 @@ static void hud(){
             Booth::caption(ending(g)),
             g.members()?@[@[@"signs & statues",cash(350*g.props()+600*g.statuesBroken())],@[@"flags",cash(550*g.pins())],@[@"groundskeepers",cash(300*g.staff())],@[@"air & water",cash(g.stunts())],@[@"members' complaints",cash(-120*g.members())]]:
                 @[@[@"signs & statues",cash(350*g.props()+600*g.statuesBroken())],@[@"flags",cash(550*g.pins())],@[@"groundskeepers",cash(300*g.staff())],@[@"air & water",cash(g.stunts())]],cash(g.score()));
+        Sheet::standing(Sheet::Parole);
         resultPortrait(g.age?.82:.3);return;
     }
     clockBug(90-g.time,@"parole in one");

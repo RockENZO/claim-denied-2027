@@ -165,6 +165,7 @@ static void drawArena(){
              Booth::caption(ending(b)),
              @[@[@"rivals out",cash((3-b.rivals())*Bumper::rivalFee)],@[@"vent damage",cash(b.smashed()*Bumper::ventFee)],@[@"survivor",cash(b.won()?Bumper::survivorFee:0)]],
              cash(b.score()));
+        Sheet::standing(Sheet::Riot);
         resultPortrait(b.won()?0:1);return;
     }
     clockBug(90-b.time,@"roof riot");

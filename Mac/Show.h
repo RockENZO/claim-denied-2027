@@ -72,8 +72,11 @@ static void showMenu(){
     type([NSString stringWithFormat:@"REC  CAM 0%d",selection+1],1238,45,24,paper,1,@"Menlo-Bold");
     disc(1238-12*14.45-20,61,8,redInk);
     cut(850,86,396,98,blackInk);
-    type(cash(life.cash),1222,92,42,paper,1,@"HelveticaNeue-Bold",false,210);
-    type(talent(),874,104,23,paper,0,@"HelveticaNeue-Bold",false,150);
+    // A long name keeps its size. The money gives way.
+    double name=std::min(170.,textWidth(talent(),23));
+    double room=std::min(210.,1222-874-18-name),figure=std::min(42.,42*room/textWidth(cash(life.cash),42));
+    type(cash(life.cash),1222,92+.6*(42-figure),figure,paper,1,@"HelveticaNeue-Bold",false,room+1);
+    type(talent(),874,104,23,paper,0,@"HelveticaNeue-Bold",false,170);
     type(life.grounded()?[NSString stringWithFormat:@"unfit for work   /   care %@",cash(life.cost())]:
          life.injury?[NSString stringWithFormat:@"injury %d%%   /   care %@",life.injury,cash(life.cost())]:@"in one piece, so far",
          1222,147,20,life.grounded()?0xff725b:life.injury?0xffce42:paper,1,@"HelveticaNeue-Bold",false,346);
@@ -142,7 +145,7 @@ static void drawHill(){
             cash(h.score()));
         if(Receipt::progress>=.45)return;
         rotatePrint(700+600*MenuMotion::ease(Receipt::progress/.45),-48,0);
-        type([NSString stringWithFormat:@"best    %@",cash(hillHigh)],265,185,23,paper,.5);
+        Sheet::standing(h.sling?Sheet::AirMail:Sheet::Downhill,265-500*MenuMotion::ease(Receipt::progress/.45),185,.5);
         if(h.peakPart>=0){
             type([NSString stringWithFormat:@"%@    %.1f m/s",partName(h.peakPart),h.peak],265,480,23,white,.5);
         }
@@ -239,7 +242,7 @@ static void drawRoof(const Game &g){
                   @[g.mounted?@"bail out bonus + ride":@"bail out bonus",cash((g.manual&&g.hits?Game::bailFee:0)+g.ridePay())]],
                 cash(g.score()));
         }
-        if(!match.enabled&&Receipt::progress==0)type([NSString stringWithFormat:@"best    %@",cash(best)],1144,156,23,paper,1);
+        Sheet::standing(match.enabled?Sheet::VersusEd:Sheet::Checkout);
         resultPortrait(std::clamp(g.impact*.10,0.,1.));return;
     }
     clockBug(g.time,match.enabled?@"rooftop duel":@"rooftop checkout");

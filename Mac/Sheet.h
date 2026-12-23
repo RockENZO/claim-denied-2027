@@ -27,17 +27,30 @@ static const Page &page(int event){
 }
 // Raw fees before career multipliers. A duel record is one player's best round.
 static std::array<int,EventCount> records{};
+static std::array<bool,EventCount> fresh{};   // set by the take that just settled
+constexpr int topRecord=999999999;
 static void loadRecords(){
+    // Anything that is not a number reads as no record. Never carry a negative or wrapped one.
     for(int i=0;i<EventCount;i++)
-        records[i]=int([NSUserDefaults.standardUserDefaults integerForKey:@(page(i).record)]);
+        records[i]=int(std::clamp<long long>([prefs integerForKey:@(page(i).record)],0,topRecord));
+    fresh={};
 }
 static int submit(Event event,int fee){
     int &high=records[event];
-    if(fee>high){
+    fee=std::min(fee,topRecord);
+    fresh[event]=fee>high;
+    if(fresh[event]){
         high=fee;
-        if(saveEnabled)[NSUserDefaults.standardUserDefaults setInteger:fee forKey:@(page(event).record)];
+        if(saveEnabled)[prefs setInteger:fee forKey:@(page(event).record)];
     }
     return high;
+}
+// The record above the result portrait. It leaves with the portrait when the receipt opens.
+static void standing(Event event,double x=1144,double y=156,double anchor=1){
+    double shift=MenuMotion::ease(Receipt::progress/.45);
+    if(shift>=1)return;
+    NSString *label=event==VersusEd?@"best round":@"best";
+    type([NSString stringWithFormat:@"%@%@    %@",fresh[event]?@"new ":@"",label,cash(records[event])],x+500*shift,y,23,fresh[event]?lime:paper,anchor);
 }
 // What the sponsor board asks for, by Career::Job.
 static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Finish through at least 1 gold gate",
@@ -62,7 +75,7 @@ template<class Body> static void paperwork(double height,double u,Body body){
     rotatePrint(729+580*(1-f),40,1+3*(1-f));
     overlay(7,9,486,height,blackInk,.45);
     panel(0,0,486,height,0xf6f0df);
-    body();
+    sheetNow=int(height);body();sheetNow=0;
     [NSGraphicsContext restoreGraphicsState];
 }
 static void line(NSString *label,NSString *value,double y,double size=19,int ink=blackInk){
@@ -132,7 +145,7 @@ static void settleMotion(){
 }
 static void toggleMotion(){
     calm=!calm;settleMotion();
-    if(saveEnabled)[NSUserDefaults.standardUserDefaults setBool:calm forKey:@"motion.reduced"];
+    if(saveEnabled)[prefs setBool:calm forKey:@"motion.reduced"];
 }
 static void choice(double y,NSString *label,NSArray *options,int active,NSString *button){
     type(label,85,y,26);
@@ -146,13 +159,14 @@ static void choice(double y,NSString *label,NSArray *options,int active,NSString
     keycap(button,640,y+1,1);
 }
 static void drawPause(int event){
-    overlay(0,0,1280,720,0x08090a,menu?.96:.76);
+    overlay(0,0,1280,720,0x08090a,menu?.96:.76);sheetNow=-1;
     type(menu?@"SETTINGS.":@"CUT.",82,menu?150:120,menu?112:132,paper,0,@"Impact");
     type(menu?@"Safety is not one of them.":Booth::text(Booth::Pause),85,284,34,paper,0,@"HelveticaNeue-Bold",true,600);
     choice(404,@"commentary",@[@"off",@"low",@"full"],Booth::level,padUI?@"X":@"M");
     bool system=systemCalm();
     choice(462,@"motion",system?@[@"reduced by macOS"]:@[@"full",@"reduced"],system?0:calm,padUI?@"Y":@"N");
-    if(!menu)draw(event,1);
+    if(!menu){draw(event,1);sheetNow=-1;}
     footer({{menu?@"done":@"resume",padUI?(menu?@"B":@"MENU"):menu?@"ESC":@"RETURN"}});
+    sheetNow=0;
 }
 }

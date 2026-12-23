@@ -1,7 +1,7 @@
 #include "../Unreal/Source/Claims/Canyon.h"
 static Canyon hill;
 static bool outdoors=false,menu=true,padUI=false;
-static int selection=1,hillHigh=0;
+static int selection=1;
 static std::vector<Canyon> hillTape;
 static const Canyon& runNow(){return replay?hillTape[cursor]:hill;}
 static SCNScene *roofScene,*valley;
