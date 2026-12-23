@@ -30,7 +30,7 @@ static SCNMaterial *rivalFabric;
 static bool keys[128],replay=false;
 static std::vector<Game> tape;
 static size_t cursor=0;
-static const Game& opponent(){return replay?rivalTape[cursor]:match.rival;}
+static const Game& opponent(){return replay&&cursor<rivalTape.size()?rivalTape[cursor]:match.rival;}
 static int best;
 static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 static SCNCamera *showLens(){
@@ -123,7 +123,9 @@ static void syncScene(const Game &g){
     }
     V p=g.body[0];
     double a=std::min(1.,g.fall*2.6);a=a*a*(3-2*a);
-    double side=replay?1.:-1.;
+    // Choose a side for the whole take. Crossing the track mid-brake clips the driver.
+    bool parkReplay=replay&&!tape.empty()&&tape.back().stopped;
+    double side=replay&&!parkReplay?1.:-1.;
     double edge=std::clamp((side*p.x-(match.enabled?3.5:1.8))/(match.enabled?3.:4.8),0.,1.);
     double lift=edge*edge*(3-2*edge);
     double distance=4.5+1.6*a;
@@ -132,7 +134,7 @@ static void syncScene(const Game &g){
                       p.z-1.68+3.4*a+distance*sin(orbit)});
     [cam lookAt:xyz({p.x,.93+(p.y-.8)*a,p.z-.99+.99*a+.76*lift}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     cam.camera.fieldOfView=34+7*a;
-    if(match.enabled&&!replay){
+    if(match.enabled&&(!replay||parkReplay)){
         // Broadside coverage holds both racers until the first impact.
         V other=opponent().body[0];
         // A rider who coasts falls behind; hold the shot on them rather than the empty middle.
@@ -153,7 +155,7 @@ static void syncScene(const Game &g){
         [cam lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
         cam.camera.fieldOfView=(42-14*pull)*(1-close)+(34+7*a)*close;
     }
-    if(!replay&&g.pullback>0&&g.phase!=Game::Fall){
+    if((!replay||parkReplay)&&g.pullback>0&&g.phase!=Game::Fall){
         // Braking: swing out past the parapet, as the original does, and show the cornice below.
         double out=Game::ease(g.pullback);
         V from={cam.position.x,cam.position.y,cam.position.z};
@@ -1810,6 +1812,39 @@ int main(int argc,char**argv){@autoreleasepool{
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--preview")==0){
+        if(versus&&argc>3&&!strcmp(argv[3],"stop")){
+            [[NSFileManager defaultManager] createDirectoryAtPath:@".build/c06" withIntermediateDirectories:YES attributes:nil error:nil];
+            match.reset(game,true);game.phase=Game::Drive;
+            for(int tick=0;tick<720;tick++){
+                match.step(game,tick>=295&&tick<390?1.:0.,game.barGap()<3.4);
+                tape.push_back(game);rivalTape.push_back(match.rival);
+            }
+            assert(tape.back().stopped);
+            for(int t:{340,370,400,430,500,530,565,605})for(int pass=0;pass<2;pass++)@autoreleasepool{
+                cursor=t;game=tape[t];match.rival=rivalTape[t];replay=pass;
+                syncScene(game);
+                if(t==605){
+                    assert(game.rest>0&&game.parkingCue()&&cam.position.x< -20);
+                    for(auto at:{game.body[2],opponent().body[2]}){
+                        auto point=[view projectPoint:xyz(at)];
+                        assert(point.x>0&&point.x<view.bounds.size.width&&point.y>0&&point.y<view.bounds.size.height);
+                    }
+                }
+                if(t<480){
+                    cam.position=xyz({2,1.25,-28});
+                    [cam lookAt:xyz({.3,.92,-24.6}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                    cam.camera.fieldOfView=33;
+                }
+                [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
+                pic.size=view.bounds.size;
+                if(t>=480){[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];}
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                NSString *name=[NSString stringWithFormat:@".build/c06/%d-%d.jpg",t,pass];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}] writeToFile:name atomically:YES])return 1;
+                printf("%d %d x %.2f z %.2f brake %d rest %.2f camera %.2f\n",t,pass,game.cart.x,game.cart.z,game.braking,game.rest,cam.position.x);
+            }
+            return 0;
+        }
         // 10000+n: push to top speed, then hold brake for n ticks (no bail).
         // 30000+n: run n ticks and brake on foot 3.4 m short of the bar.
         for(int frame:{0,46,180,405,-500,516,517,565,607,645,1200,-405,-565,-645,10012,10036,10072,522,530,20015,20035,20100,20170,20405,20600,-530,30440,30470,30500,30540,30580,30660,30900}){

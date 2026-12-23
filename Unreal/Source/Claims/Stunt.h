@@ -108,7 +108,23 @@ struct Game {
         at.y=.145*size+.30*size*arc*arc*(1.4-.8*t);
         return at;
     }
-    bool braking=false;
+    bool braking=false,holdingBrake=false;
+    // The marshal commits once and stays clear even if the player reverses the steering input.
+    double avoid=0;
+    static constexpr double shuffleTime=.8;
+    struct Shuffle {double centre,foot[2],lift[2];};
+    static Shuffle shuffle(double t){
+        Shuffle a{};
+        a.centre=.62*ease(t);
+        for(int i=0;i<2;i++){
+            double u=t*4-i;
+            a.foot[i]=.31*(ease(u)+ease(u-2));
+            a.lift[i]=.085*(sin(M_PI*ease(u))+sin(M_PI*ease(u-2)));
+        }
+        return a;
+    }
+    bool parkingCue()const{return phase==Drive&&(holdingBrake||rest>0);}
+
     // Riding: after a run-up the performer hops onto the lower rack, coasts, and
     // can drag one foot to stop. ride blends running to standing, drag is the foot brake.
     bool mounted=false,stopped=false,released=false;
@@ -422,7 +438,10 @@ struct Game {
         cart=cart+vel*dt;
         double limit=lane==0?7.4:2.65;
         if(std::abs(cart.x-lane)>limit){cart.x=lane+std::copysign(limit,cart.x-lane);vel.x*=-.5;}
+        if(lane<0&&(avoid>0||(cart.z<-14&&cart.x>-2.2)))
+            avoid=std::min(1.,avoid+dt/shuffleTime);
         if(phase==Drive){
+            holdingBrake=brake;
             posture(brake);
             seat();
             leaveMarks();

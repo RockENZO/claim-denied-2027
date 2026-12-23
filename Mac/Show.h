@@ -265,11 +265,12 @@ static void drawRoof(const Game &g){
         else banner(@"bail out and flatten five boxes",@"or brake late and park at the striped barrier");
         controls({{@"events",padUI?@"B":@"ESC"},{@"push",padUI?@"A":@"SPACE"}});
     }else if(g.phase==Game::Drive){
-        if(g.mounted||g.braking||g.rest>0)type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1238,468,27,g.barGap()<7?0xffcc64:paper,1);
+        if(g.mounted||g.parkingCue())type([NSString stringWithFormat:@"barrier  %.1f m",g.barGap()],1238,468,27,g.barGap()<7?0xffcc64:paper,1);
         std::vector<Hint> keys;
         if(g.canMount())keys.push_back({@"hop on",padUI?@"Y":@"W"});
-        keys.insert(keys.end(),{{@"steer",padUI?@"LS":@"A D"},{g.mounted?@"drag foot":@"brake",padUI?@"LT":@"S"},{@"bail out",padUI?@"A":@"SPACE"}});
-        if(g.cart.z< -21.5)cut(987,637,263,47,redInk);
+        keys.insert(keys.end(),{{@"steer",padUI?@"LS":@"A D"},{g.rest>0?@"hold brake":g.mounted?@"drag foot":@"brake",padUI?@"LT":@"S"},{@"bail out",padUI?@"A":@"SPACE"}});
+        if(g.parkingCue())cut(987,595,263,47,redInk);
+        else if(g.cart.z< -21.5)cut(987,637,263,47,redInk);
         controls(keys);
     }else if(g.phase==Game::Result)type(@"waiting for ed",1238,620,26,paper,1);
     else{

@@ -124,6 +124,23 @@ int main(){
                size*178,kicks,100.*ground/ticks,rack,held,step,arm);
         assert(rack<1e-9&&held<1e-9&&kicks>=5&&step<.1&&arm<=1e-9);
     }
+    // Four alternating placements. The supporting ankle never travels during a swing.
+    {
+        Game near(-3.25),clear(-3.25);near.phase=clear.phase=Game::Drive;
+        int active=0;double raise=0;
+        for(int i=0;i<480;i++){
+            auto was=Game::shuffle(near.avoid);
+            near.step(i>=295&&i<390?1.:0.,false);clear.step(0,false);
+            auto now=Game::shuffle(near.avoid);
+            assert(clear.avoid==0&&now.centre>=was.centre);
+            for(int k=0;k<2;k++)if(now.lift[k]>.0001){
+                assert(now.lift[1-k]<1e-8&&std::abs(now.foot[1-k]-was.foot[1-k])<1e-8);
+                raise=std::max(raise,now.lift[k]);active++;
+            }
+        }
+        assert(near.avoid==1&&raise>.08&&active>80);
+        printf("Marshal: %d swing ticks, peak ankle lift %.3f m, centre %.2f m\n",active,raise,Game::shuffle(near.avoid).centre);
+    }
     // Braking on foot: settles once held at a standstill, pays for the gap, and lets go again if released.
     {
         int parked=0,barred=0,top=0;
@@ -138,7 +155,10 @@ int main(){
         }
         assert(parked&&barred);
         Game p;p.crouch();p.phase=Game::Drive;
-        for(int i=0;i<460;i++)p.step(0,i>=300&&i<440);
+        for(int i=0;i<460;i++){
+            bool down=i>=300&&i<440;p.step(0,down);
+            assert(p.parkingCue()==down);
+        }
         assert(p.phase==Game::Drive&&!p.stopped&&p.rest==0&&p.vel.len()>.5);
         printf("brake on foot: %d parked, %d hit the bar, best $%d\n",parked,barred,top);
     }
