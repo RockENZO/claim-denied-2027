@@ -82,7 +82,8 @@
 - 轿车 $18,000。公寓 $2,800 租六次结算，每次恢复 6 点。别墅 $220,000，每次恢复 12 点并替代原租约。结算后先计算住房恢复，再检查医疗费。
 - [回家休息](Homes.jpg) 和 [两处住宅的新布局与灯光](Interiors.jpg)。空格 / A 进门，WASD、方向键或左摇杆行走。公寓床在左，别墅床在右，靠近床按空格 / A 躺下，约 3 秒后躺平，入睡时才恢复伤势并存档，再按一次起身。没睡着就起来不恢复，也不消耗机会。在公寓灶台旁按 R / X 开火煮饭，约 7 秒烧开，再按一次关火盛出，烧开后再放约 16 秒会糊锅冒黑烟。煮饭不影响伤势和金钱，也不写入存档。[躺床与灶台对照](Rest.jpg)前四行左旧右新，其余为新版。走到公寓厨房或别墅阅读灯旁按空格 / A 开关灯。在阅读灯旁按 R / X 坐下，再按一次起身。开灯和坐下不消耗休息机会，灯和坐姿不会写入存档。Esc / B 出门。每次结算后可休息一次，公寓额外恢复 3 点、别墅 6 点，按演员体质调整。不会扣租期，换房也不会刷新次数。80 点起仍须就医。读档回到同一住所入口。别墅玻璃门开着一扇，可以走上露台，走到栏杆前停下会扶着栏杆看风景，出不了栏杆。窗玻璃会实时映出屋内的灯和演员。灶火和开水有声音。[露台与织物对照](Terrace.jpg)前三行左旧右新，后两行为新增露台。
 - **昼夜与通告**，[对比图](NightCall.jpg)，前三行左旧右新，末行为夜间街道和露台。时间只在四种情况下前进：每次结算 3 小时，睡一觉到下次换班（07:00 或 19:00），治疗 2 至 6 小时，昏迷抢救 48 小时。通告单上始终有一个预约项目，显示在选关、街区、住宅和该项目的通告单上。预约时段内拍完该项目，不论输赢，都另付通告费，白天 $600，夜班 $900，乘以预约时的人气倍率。错过会改期，通告费依次降到 75% 和 50%，第三次错过就换人并另排新项目。不影响其他项目，随时都能玩。
-- 每局结算之间只有第一觉能恢复伤势，之后睡觉只推进时间。租约按结算次数计算，睡多久都不扣。床边会先提示会不会睡过通告。换角后从次日 09:00 开工，并有新通告。旧存档按已结算次数推算天数。各项目的比赛场地目前仍是白天。
+- 每局结算之间只有第一觉能恢复伤势，之后睡觉只推进时间。租约按结算次数计算，睡多久都不扣。床边会先提示会不会睡过通告。换角后从次日 09:00 开工，并有新通告。旧存档按已结算次数推算天数。
+- **夜间拍摄**，[昼夜同机位对照](NightSets.jpg)，每两列左昼右夜，依次为推车、双车、下山、弹弓、滑板、碰碰车、高尔夫（两格）。19:00 至次日 07:00 开拍的项目用场灯、车灯和窗光照明，障碍与目标另有灯标，场务戴头灯。时刻在开拍时确定，回放和反应窗沿用，选关封面同步换成夜景。原版没有夜景，这是追加内容，玩法和数值不变。
 - 别墅布局参考 [SAOTA Hillside](https://www.saota.com/project/hillside/) 的开放客厅与露台。木纹、石材、织物和灰泥由 Mac/Interior.h 生成，未引入建筑摄影素材。[演员反应](Acting.jpg) 从左到右为上一版张嘴、本版闭眼、吸气、抿嘴和恢复。
 - 生涯在本机自动保存。首版街区约 150 米，支持街面活动和交易，尚无室内生活或完整城市。四名演员共享基础网格，有独立姓名、配色和造型。
 
@@ -190,6 +191,10 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --homes walk     # walk, turn, stop and stand in the villa from a following lens, .build/walk-*.jpg, 24 fps; add a performer number
 "$app" --district hours 9 19 1   # street, homes and terrace from fixed lenses at these hours, .build/hour-*.jpg
 "$app" --district run   # the same between the lots, .build/run-*.jpg
+"$app" --nights 12 1    # all seven events, three moments each, at these hours, .build/nights/*.jpg; also checks replay light and exact return to day
+"$app" --nights seen    # how far performers, obstacles and targets stand out, day against night
+"$app" --nights cost 3  # snapshot cost, day and night alternating; run it alone
+CLAIMS_HOUR=1 "$app" --street kerb   # any capture at a chosen hour
 "$app" --economy
 "$app" --arena
 mkdir -p .build/derby
