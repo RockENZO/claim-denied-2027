@@ -253,8 +253,8 @@ static void syncKerb(const Tow &t){
             for(int k=0;k<11;k++)shown.body[k]=w.body[k]-w.p;
             bool rising=w.state==Kerb::Walker::Rise;auto &up=t.kerb.up[i];double risen=up.time/up.slow;
             // Getting up, the planted shoe settles first and the kneeling one last.
-            for(int k=0;k<2;k++){double u=std::clamp((risen-(!k?2.4:up.prone?1.8:.3))/.45,0.,1.);extra.flat[k]=down?0:rising?float(u*u*(3-2*u)):1;}
-            extra.turf=rising;
+            for(int k=0;k<2;k++){double u=std::clamp((risen-(!k?2.4:up.prone?1.8:.3))/.45,0.,1.);extra.flat[k]=down?0:rising?float(u*u*(3-2*u)):float(People::level(w,k));}
+            extra.turf=rising;extra.limp=down?1:rising?float(1-Game::ease(risen/.6)):0;
             // Ease the loaded shoe onto the actual kerb, leaving the trailing
             // shoe free until it has cleared the kneeling pose.
             if(!down){

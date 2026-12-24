@@ -433,9 +433,10 @@ static void syncTow(){
         held.on=true;held.up=simd_act(attitude,F3{0,1,0});
         held.under=[level](F3 p){F3 q=simd_act(level,p);double r=std::hypot(q.x,q.z);return r>.485?-1.:Tow::lidTop(r)-q.y;};
     }
+    extra.limp=float(1-planted);
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
         t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
-    held={};
+    held={};extra.limp=-1;
     // Where the drawn palms are, for the tow bar.
     V palms[2];
     for(int s=0;s<2;s++){

@@ -105,8 +105,8 @@ static void fitBody(const Claims::Performer &who){
     auto pose=[&](double y){
         for(int i=0;i<11;i++)w.body[i]=rest.body[i]+V{0,0,Rest::standing};
         w.side=rest.side;extra.flat[0]=extra.flat[1]=1;held.on=held.pavement=true;
-        held.under=[y](F3 q){return y-q.y;};
-        animateRunner(w,resident,fabric);held={};extra.flat[0]=extra.flat[1]=0;
+        held.under=[y](F3 q){return y-q.y;};extra.firm=true;
+        animateRunner(w,resident,fabric);held={};extra.firm=false;extra.flat[0]=extra.flat[1]=0;
     };
     for(int i=0;i<4;i++){
         rest.settle=fit.settle;rest.perch(1,Pouf::top,rest.inset());pose(.0015);
@@ -145,24 +145,45 @@ static void syncTown(){
         spinWheels(ride,d.travel/trim(SedanB).radius);
     }else{
         Game walker;walker.phase=Game::Fall;
-        double gait=d.indoors?d.strideBlend:1,swing=gait*sin(d.travel*2.75);
+        // Walk indoors, run between the lots. Both are the scan's own takes, driven by the ground covered.
+        auto who=life.performer();
+        double gait=Game::ease(d.strideBlend),size=who.stature();
+        const auto &take=d.indoors?Gait::walk:Gait::run;
+        double cycle=d.travel/((d.indoors?Gait::walkStride:.85*Gait::runStride)*size);
         for(int i=0;i<11;i++)walker.body[i]=pose[i]-V{0,0,1.26};
         walker.body[1]={0,1.31,-.025};walker.body[2]={0,1.57,-.04};
         for(int s=0;s<2;s++){
-            double sign=s?1:-1,step=sign*swing;
-            walker.body[3+2*s]={sign*.245,1.12,-.12*step};
-            walker.body[4+2*s]={sign*.245,.88,-.22*step-.1};
-            walker.body[7+2*s]={sign*.12,.51,.14*step-.09};
-            walker.body[8+2*s]={sign*.13,.15+.12*gait*std::max(0.,sign*cos(d.travel*2.75)),.32*step};
+            double sign=s?1:-1;
+            walker.body[3+2*s]={sign*.245,1.12,0};walker.body[4+2*s]={sign*.245,.88,-.1};
+            walker.body[7+2*s]={sign*.12,.51,-.09};walker.body[8+2*s]={sign*.13,.15,0};
         }
-        auto who=life.performer();
-        walker.stature=who.stature();
-        walker.time=d.travel/2.45;
+        if(motion.enabled&&gait<1){
+            // Standing about: breathe, and let the weight wander from one hip to the other.
+            double still=(1-gait)*Game::ease(d.idle),breath=sin(d.idle*1.75),shift=sin(d.idle*.47)*.022*still;
+            walker.body[0].x+=shift;walker.body[1].x+=shift*.35;walker.body[2].x+=shift*.2;
+            walker.body[1].z+=.006*still*breath;walker.body[2].z-=.004*still*breath;
+            for(int k:{3,5}){walker.body[k].y+=.005*still*breath;walker.body[k+1].z+=.008*still*sin(d.idle*.8+k);}
+        }
+        if(gait>0){
+            auto to=[&](V &p,int j,bool r){p=p*(1-gait)+Gait::joint(take,j,r,cycle)*gait;};
+            for(int j=0;j<3;j++)to(walker.body[j],j,false);
+            for(int s=0;s<2;s++){
+                to(walker.body[3+2*s],Gait::Elbow,s);to(walker.body[4+2*s],Gait::Wrist,s);
+                to(walker.body[7+2*s],Gait::Knee,s);to(walker.body[8+2*s],Gait::Ankle,s);
+                V toe=Gait::joint(take,Gait::Toe,s,cycle);
+                extra.ball[s]=(V{(s?.13:-.13),.035,-.1}*(1-gait)+toe*gait)*size;
+            }
+            extra.stride=float(gait);
+        }
+        walker.stature=size;
+        walker.time=d.travel/2.45+d.idle;
         if(d.villaRoom&&d.indoors)fitBody(who);
         // Standing still, both soles rest on whatever floor this is.
         auto footing=[&](double y){held.on=held.pavement=true;held.under=[y](F3 q){return y-q.y;};};
         if(d.indoors){extra.flat[0]=extra.flat[1]=float(1-gait);footing(.0015);}
         bool abed=d.indoors&&d.errand==District::Bed&&d.nap>0,atStove=d.indoors&&d.errand==District::Stove&&d.reach>0;
+        // Poses fitted to furniture keep the back they were measured with.
+        extra.firm=d.indoors&&(d.seat>0||d.lean>0||abed||atStove);
         double facing=d.heading;
         if(d.indoors&&d.seat>0){
             // Hips on the pouf, shoes on the rug in front of it, whatever the leg length.
@@ -208,7 +229,7 @@ static void syncTown(){
             extra.flat[0]=extra.flat[1]=level;
         }else for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
-        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=0;extra.rail=false;held={};
+        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=0;extra.rail=extra.firm=false;held={};
         if(d.indoors){
             int id=life.home;
             beds[id].press(resident,abed?d.nap:0,id?d.bedX()-2.95:-.12-d.bedZ());

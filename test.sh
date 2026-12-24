@@ -38,3 +38,6 @@ clang++ -O2 -std=c++17 Tests/commentary.cpp -o .build/commentary
 
 clang++ -O2 -std=c++17 Tests/rest.cpp -o .build/rest
 .build/rest
+
+clang++ -O2 -std=c++17 Tests/gait.cpp -o .build/gait
+.build/gait

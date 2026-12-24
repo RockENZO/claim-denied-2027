@@ -588,8 +588,8 @@ static void syncYard(const Canyon &c){
         // Whoever the player is using stays out of the crowd.
         bool own=localScan[i]&&look!=localBody[i];extra={own?localBody[i]:-1,localHead[i],own?localScan[i]:localCloth[i]};
         // Soles on the ground while upright. Getting up, the planted shoe settles first and the kneeling one last.
-        double risen=w.up.time/w.up.slow;for(int k=0;k<2;k++)extra.flat[k]=down?0:rising?float(easeIn((risen-(!k?2.4:w.up.prone?1.8:.3))/.45)):1;
-        extra.turf=rising;
+        double risen=w.up.time/w.up.slow;for(int k=0;k<2;k++)extra.flat[k]=down?0:rising?float(easeIn((risen-(!k?2.4:w.up.prone?1.8:.3))/.45)):float(People::level(w,k));
+        extra.turf=rising;extra.limp=down?1:rising?float(1-Game::ease(risen/.6)):0;
         animateRunner(cameo,n,localCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(auto hat=localHats[i]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
