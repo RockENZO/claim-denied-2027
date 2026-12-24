@@ -7,7 +7,8 @@
 
 ## 接手位置
 
-- 最新实现 `1515eda`（Claude，MOTION-01，步态与脊柱的底子在 `6c066a1`）。看 [Motion.jpg](Motion.jpg)，左四格旧、右四格新。Mac/Runner.h 的 flex() 分配骨盆、腰、胸的转动，hung() 让瘫软的小腿、脚和前臂跟随上一节肢体，别改回各自独立定向，否则会一拍内翻转蒙皮。坐着的人要设 Extra::seated，踩在车上由 ride 抑制骨盆转动，漏掉会让腿穿进座椅或车篮。走跑曲线在 Gait.h，转身限速在 Career.h 的 District::aim()。改动作后跑 Tests/gait.cpp、Tests/career.cpp、--contact 四组和 --contact jumps，再用 --homes walk、--district run 出连续帧。室内步速已降为 1.9 米/秒，写死时长的脚本要按 District::pace 换算。本轮锁里登记的任务仍是 LIFE-04，实际做的是 MOTION-01，LIFE-04 未开工。余项见 MOTION-02，下一条 READY 为 LIFE-04。
+- 最新实现 `3de7909`（Claude，LIFE-04）。看 [NightCall.jpg](NightCall.jpg)，前三行左旧右新，末行夜间街道和露台。时间规则全在 Schedule.h，只通过 Career 的 settle、sleep、治疗和抢救推进，别在界面层改 clock。payout() 和 roofFall() 要传 Sheet 的项目编号，漏传就领不到通告费。夜间灯光在 Mac/Night.h 的 lightTown()，darkness() 分级变化；用 flattenedClone 合并带旋转父节点的模型会丢灯，要先单独拍平再登记。改灯光后跑 --district hours 9 19 1，改界面文字跑 --layout，改存档跑 --saves。测试里睡完觉要再推进约 1.6 秒，等黑场淡出后按键才有效。余项见 LIGHT-04，下一条 READY 为 MOTION-02。
+- 较早实现 `1515eda`（Claude，MOTION-01，步态与脊柱的底子在 `6c066a1`）。看 [Motion.jpg](Motion.jpg)，左四格旧、右四格新。Mac/Runner.h 的 flex() 分配骨盆、腰、胸的转动，hung() 让瘫软的小腿、脚和前臂跟随上一节肢体，别改回各自独立定向，否则会一拍内翻转蒙皮。坐着的人要设 Extra::seated，踩在车上由 ride 抑制骨盆转动，漏掉会让腿穿进座椅或车篮。走跑曲线在 Gait.h，转身限速在 Career.h 的 District::aim()。改动作后跑 Tests/gait.cpp、Tests/career.cpp、--contact 四组和 --contact jumps，再用 --homes walk、--district run 出连续帧。室内步速已降为 1.9 米/秒，写死时长的脚本要按 District::pace 换算。本轮锁里登记的任务仍是 LIFE-04，实际做的是 MOTION-01，余项见 MOTION-02。
 - 较早实现 `7ece579`（Codex 开工，LIFE-03；Codex 因额度用完中断，经 Rock 同意由 Claude 接手，沿用原锁和 run）。看 [Terrace.jpg](Terrace.jpg)，前三行左旧右新。Mac/Villa.h 是别墅，Mac/Terrace.h 管露台、玻璃反射和灶声，Mac/Textile.h 是织物，可走范围在 Career.h 的 roamVilla()。玻璃是竖起来的 SCNFloor：材质加着色器修改就会失去反射，实际画出来是标称尺寸的两倍，镜后的东西要用 unmirrored() 排除。室内遮蔽偏置在 Mac/District.h 单独设为 .07–.12，改回 .025 会让新沙发和露台发黑。截图比较前先确认两图像素尺寸相同，遮蔽结果随显示器 1x/2x 变化。坐姿和扶手高度由 fitBody() 按绘制出的身体拟合。改动后跑 --homes clip、--homes terrace。下一条 READY 为 LIFE-04。
 - 较早实现 `efaaa4f`（Claude，UX-05）。看 [Extremes.jpg](Extremes.jpg)，左旧右新。所有偏好读写走 Mac/Life.h 的 prefs，启动读取集中在 main.mm 的 loadSaves()，新增存档字段请放进去并给 Mac/SaveCheck.h 加一步。最佳纪录只存在 Sheet::records，原来的 best、hillHigh、streetBest 已删，结算页用 Sheet::standing() 显示。改任何界面文字后跑 --layout（约 15 秒），它靠 type() 记录每行文字，纸张内容按 sheetNow 单独检查，但不检查文字与图标、场景的遮挡，仍需看图。改存档后跑 --saves。下一条 READY 为 LIFE-03。
 - 较早实现 `f976ef8`（Codex，CART-06）。[停车对照](BrakeReplay.jpg) 左旧右新。Game::shuffle 控制场务脚步，Mac/Crew.h 烘焙 48 帧，停车回放按 tape.back().stopped 选择整局机位，--preview duel stop 检查实战及回放。下一条 READY 为 UX-05。
@@ -53,7 +54,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 LIFE-04，服装余项见 BODY-06，下山余项见 HILL-03，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-08。牵引滑板余项见 TOW-08。面部与性能余项见 FACE-04、FACE-05，住房见 LIFE-04、LIFE-05。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 下一条 READY 是 MOTION-02，服装余项见 BODY-06，下山余项见 HILL-03，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-08。牵引滑板余项见 TOW-08。面部与性能余项见 FACE-04、FACE-05，住房见 LIFE-05，比赛场地夜景见 LIGHT-04。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
