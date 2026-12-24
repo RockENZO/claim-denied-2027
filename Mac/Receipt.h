@@ -1,5 +1,6 @@
 #pragma once
 #include "XRay.h"
+namespace Sheet {static NSString *missed();}
 namespace Receipt {
 static double progress=0;
 static bool open=false;
@@ -72,6 +73,9 @@ static void settlement(int part,double speed,NSString *heading,NSString *line,NS
         }else type(line,x,y,34,paper,0,@"HelveticaNeue-Bold",true,620);
         if(life.grounded())type([NSString stringWithFormat:@"Treatment required   %@",cash(life.cost())],x,554,24,ink);
         else if(life.ready())type([NSString stringWithFormat:@"District pickup   +%@",cash(life.ready())],x,554,23,ink);
+        // The call sheet: turned up for it, or let it go by while filming something else.
+        if(paid&&life.last.call)type([NSString stringWithFormat:@"On time, for once. Call fee +%@",cash(life.last.call)],x,588,23,lime,0,@"HelveticaNeue-Bold",true,620);
+        else if(NSString *lost=paid?Sheet::missed():nil)type(lost,x,588,23,0xff9268,0,@"HelveticaNeue-Bold",true,620);
         CGContextEndTransparencyLayer(context);
         [NSGraphicsContext restoreGraphicsState];
     }
@@ -97,11 +101,15 @@ static void settlement(int part,double speed,NSString *heading,NSString *line,NS
     for(NSArray *pair in rows){entry(pair[0],pair[1],row);row+=31;}
     if(paid){
         panel(24,235,437,1,blackInk);
-        entry(@"Base fee",cash(life.last.fee),249);
-        entry([NSString stringWithFormat:@"Fee ×%.2f%@",life.last.multiplier,life.last.clean?@"  ×0.5 clean":@""],cash(life.last.paid),280);
-        entry(@"Pain bonus",cash(life.last.pain),311);
-        entry(@"Fan stipend",cash(life.last.stipend),342);
-        entry(@"Credited",cash(life.last.total),373);
+        // A call fee adds a line. The others close up to make room.
+        double y=249,pitch=life.last.call?26:31;
+        if(life.last.call)y=246;
+        entry(@"Base fee",cash(life.last.fee),y);y+=pitch;
+        entry([NSString stringWithFormat:@"Fee ×%.2f%@",life.last.multiplier,life.last.clean?@"  ×0.5 clean":@""],cash(life.last.paid),y);y+=pitch;
+        entry(@"Pain bonus",cash(life.last.pain),y);y+=pitch;
+        entry(@"Fan stipend",cash(life.last.stipend),y);y+=pitch;
+        if(life.last.call){entry(@"Call fee",cash(life.last.call),y);y+=pitch;}
+        entry(@"Credited",cash(life.last.total),y);
         panel(24,411,437,2,blackInk);
         entry(@"Wallet",cash(life.cash),419);
         entry(fans(),@"",448);

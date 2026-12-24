@@ -33,6 +33,15 @@ static void rules(){
         d.step(1,1,District::chairSeconds);assert(d.seat==1&&d.roomX==x);
         d.seated=false;d.step(1,1,District::chairSeconds);assert(!d.seat&&d.roomX==x);
         d.enter();d.step(0,1,3);assert(d.roomZ>=-1.62);
+        // Lamp posts are solid on foot, from any side, and never hold anybody.
+        for(int i=0;i<District::lamps;i++)for(int from=0;from<16;from++){
+            double a=from*M_PI/8+.1,px=District::lampSide(i)*District::lampX,pz=District::lampFirst+District::lampGap*i;
+            District w;w.x=px+1.2*std::cos(a);w.distance=pz+1.2*std::sin(a);
+            if(w.distance<0||w.distance>150)continue;
+            for(int k=0;k<240;k++){w.step(-std::cos(a),-std::sin(a),1/120.);assert(std::hypot(w.x-px,w.distance-pz)>.35||w.distance==0||w.distance==150);}
+            for(int k=0;k<60;k++)w.step(-std::sin(a),std::cos(a),1/120.);
+            assert(std::hypot(w.x-px,w.distance-pz)>.6||w.distance<=0||w.distance>=150);
+        }
         // Turning takes the short way round at a human rate, and a stop on the street ends the stride.
         for(bool inside:{true,false}){
             District w;w.distance=62;if(inside)w.enter(true);w.heading=M_PI;double was=w.heading,most=0;int spent=0;

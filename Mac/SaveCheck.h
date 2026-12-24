@@ -13,6 +13,7 @@ static int saveStep(NSString *step){
     std::array<int,EventCount> all{};std::copy_n(sample,int(EventCount),all.begin());
     if([step isEqual:@"write"]){
         expectRecords({});assert(Booth::level==2&&!calm&&!life.cash&&life.salt);
+        assert(life.plan.hour()==9&&life.plan.day()==1&&life.plan.calling()&&life.plan.fee==600);   // first launch: a call straight away
         for(int i=0;i<EventCount;i++){assert(submit(Event(i),sample[i])==sample[i]&&fresh[i]);}
         kill(getpid(),SIGKILL);   // no goodbye, as in a crash or a force quit
     }
@@ -39,10 +40,29 @@ static int saveStep(NSString *step){
         expectRecords({900,800,700,600});
         assert(life.cash==43210&&life.injury==35&&life.lease==4&&life.cast==2&&life.takes==11&&life.car&&!life.home);
         assert(life.salt&&!life.completed&&!life.paid&&!life.hype&&!life.coma&&life.rescueOk&&savedRoom<0);
+        // No clock in the file: eleven takes at three hours each, a call for now, and nothing charged for it.
+        assert(life.plan.clock==35&&life.plan.calling()&&!life.plan.moved&&!life.rested);
         saveLife();return 0;
     }
     if([step isEqual:@"upgraded"]){   // the district save again, after this version rewrote it
-        expectRecords({900,800,700,600});assert(life.cash==43210&&life.lease==4&&life.takes==11&&life.car&&life.salt);return 0;
+        assert(life.plan.clock==35&&life.plan.calling()&&life.plan.booked==1);
+        // Miss it once in bed, then stop dead.
+        life.rest();life.sleep();assert(life.plan.moved==1&&life.rested&&life.injury<35&&life.lease==4);saveLife();
+        [prefs setObject:@[@(life.plan.clock),@(life.plan.event),@(life.plan.slot),@(life.plan.fee),@(life.injury)] forKey:@"expected"];
+        expectRecords({900,800,700,600});assert(life.cash==43210&&life.lease==4&&life.takes==11&&life.car&&life.salt);
+        [prefs synchronize];kill(getpid(),SIGKILL);
+    }
+    if([step isEqual:@"slept"]){
+        NSArray *was=[prefs arrayForKey:@"expected"];auto &p=life.plan;
+        assert(p.clock==[was[0] intValue]&&p.event==[was[1] intValue]&&p.slot==[was[2] intValue]&&p.fee==[was[3] intValue]&&p.moved==1&&p.booked==1);
+        assert(life.rested&&!life.rest()&&life.injury==[was[4] intValue]&&life.lease==4&&p.miss.event<0);
+        return 0;
+    }
+    if([step isEqual:@"torn"]){   // a call sheet nobody could have written
+        assert(life.plan.clock==2+3*7&&life.plan.calling()&&life.plan.fee>=600&&!life.plan.moved&&life.cash==10);return 0;
+    }
+    if([step isEqual:@"stale"]){   // an older version played on and left yesterday's call behind
+        assert(life.plan.clock==500&&life.plan.calling()&&!life.plan.moved);return 0;
     }
     if([step isEqual:@"economy"]){
         expectRecords({900,800,700,600});
@@ -80,7 +100,9 @@ static int saveCheck(const char *step,const char *domain){
     NSDictionary *four=@{@"roofBest":@900,@"hillBest":@800,@"airBest":@700,@"towBest":@600};
     NSMutableDictionary *d=[four mutableCopy];
     d[@"district.v1"]=@{@"cash":@43210,@"injury":@35,@"lease":@4,@"cast":@2,@"takes":@11,@"car":@YES,@"villa":@NO};
-    start(d);launch(@"district");launch(@"upgraded");
+    start(d);launch(@"district");launch(@"upgraded",true);launch(@"slept");
+    start(@{@"district.v1":@{@"cash":@10,@"takes":@7,@"clock":@"noon",@"callEvent":@99,@"callSlot":@[@3],@"callFee":@-5,@"callMoved":@8}});launch(@"torn");
+    start(@{@"district.v1":@{@"cash":@10,@"takes":@9,@"clock":@500,@"callEvent":@2,@"callSlot":@11,@"callFee":@600,@"callMoved":@1}});launch(@"stale");
     d[@"commentary.level"]=@1;d[@"motion.reduced"]=@YES;
     d[@"district.v1"]=@{@"forcedRestart":@NO,@"coma":@YES,@"completed":@13,@"paid":@5,@"cash":@90000,@"injury":@100,@"lease":@0,@"cast":@6,
         @"takes":@40,@"car":@NO,@"villa":@YES,@"hype":@480.5,@"rescues":@2,@"rescueOk":@YES};

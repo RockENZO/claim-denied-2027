@@ -167,10 +167,14 @@ static void dressRoom(){
 static void homeEvents(const District &was){
     auto &d=district;
     if(was.nap<1&&d.nap>=1&&d.resting){
-        if(int points=life.rest()){
-            notice=[NSString stringWithFormat:@"Slept off %d. Still on payroll.",points];
-            restFade=motion.enabled?1:0;saveLife();
-        }else notice=life.rested?@"One nap per take. Union rules.":@"Shoes stay on. It is a rental attitude.";
+        // One nap heals per take. Every one of them lasts until the light changes.
+        int points=life.rest();life.sleep();
+        NSString *slept=points?[NSString stringWithFormat:@"Slept off %d. Still on payroll.",points]:
+            life.rested?@"One nap per take. Union rules.":@"Shoes stay on. It is a rental attitude.";
+        NSString *woke=[NSString stringWithFormat:@"%02d:00, day %d.",life.plan.hour(),life.plan.day()];
+        if(NSString *lost=Sheet::missed())tell(lost,[NSString stringWithFormat:@"%@   %@",woke,slept]);
+        else tell(slept,[NSString stringWithFormat:@"%@   Next call %@.",woke,Sheet::when(life.plan.slot)]);
+        restFade=motion.enabled?1:0;saveLife();
     }
     if(!was.simmering()&&d.simmering())notice=nil;
     if(was.burner==d.burner)return;
@@ -184,6 +188,9 @@ static void drawHome(){
     type(places[life.residence()],46,17,32,paper);
     type(life.home?@"DEED ON FILE":[NSString stringWithFormat:@"LEASE   /   %d TAKES LEFT",life.lease],47,61,17,0xffce64);
     type([NSString stringWithFormat:@"injury %d%%    /    care %@",life.injury,cash(life.cost())],1234,36,25,life.grounded()?0xff826a:paper,1);
+    auto &plan=life.plan;
+    type(Sheet::clockText(wallClock()),590,14,28,paper,.5,@"HelveticaNeue-Bold",false,430);
+    if(plan.event>=0)type([NSString stringWithFormat:@"%@   /   %@   /   %@",Sheet::title(plan.event),Sheet::when(plan.slot),cash(plan.due())],590,59,18,plan.calling()?lime:0xc9c5b9,.5,@"HelveticaNeue-Bold",false,430);
     overlay(0,595,1280,125,blackInk,.87);
     auto &d=district;
     bool abed=d.errand==District::Bed,cooking=d.errand==District::Stove;
@@ -192,8 +199,15 @@ static void drawHome(){
         life.grounded()?@"Hospital first. The bed has no license.":
         notice?notice:life.rested?@"One nap per take. Union rules.":!life.injury?@"Nothing hurts. Suspicious.":
         bed?@"The stunt double gets the floor.":life.home?@"Bed on the right. Reading lamp on the left.":@"Bed on the left. Kitchen on the right.";
+    // Say what the bed costs before anybody lies down on it.
+    bool offered=!life.grounded()&&((bed&&!lamp&&d.errand==District::Idle)||(abed&&d.resting&&d.nap<1)),clash=offered&&plan.calling();
+    if(clash&&!abed&&!notice)line=[NSString stringWithFormat:@"On call for %@. The bed objects.",Sheet::title(plan.event)];
     type(line,46,616,30,paper,0,@"HelveticaNeue-Bold",false,710);
-    if(points&&!lamp&&!(abed&&!d.resting))type([NSString stringWithFormat:@"Free rest   /   injury %d%% → %d%%",life.injury,life.injury-points],47,661,21,0xffce64);
+    double foot=47;
+    auto small=[&](NSString *s,int ink){type(s,foot,661,21,ink,0,@"HelveticaNeue-Bold",false,680);foot+=textWidth(s,21)+26;};
+    if(points&&!lamp&&!(abed&&!d.resting))small([NSString stringWithFormat:@"Free rest   /   injury %d%% → %d%%",life.injury,life.injury-points],0xffce64);
+    if(offered)small([NSString stringWithFormat:clash?@"Asleep until %02d:00, misses the call":@"Asleep until %02d:00",Schedule::closes(plan.shift())],clash?0xff826a:0xc9c5b9);
+    else if(abed&&d.nap>=1&&detail())small(detail(),0xc9c5b9);
     std::vector<Hint> options={{@"street",padUI?@"B":@"ESC"}};
     if(d.errand==District::Idle&&!d.seated)options.push_back({@"walk",padUI?@"LS":@"WASD"});
     if(abed){if(d.resting&&restFade<=0)options.push_back({@"get up",padUI?@"A":@"SPACE"});}
@@ -202,5 +216,5 @@ static void drawHome(){
         options.push_back({d.lightOn?@"light off":@"light on",padUI?@"A":@"SPACE"});
     }else if(bed&&!life.grounded())options.push_back({points?@"rest":@"lie down",padUI?@"A":@"SPACE"});
     footer(options);
-    if(restFade>0&&motion.enabled)overlay(0,0,1280,720,blackInk,.96*motion.envelope(1-restFade,1,.22,.54));
+    blink();
 }

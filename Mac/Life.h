@@ -12,6 +12,10 @@ static bool resumeDuel=false,town=false,confirmBuy=false,saveEnabled=false;
 static NSUserDefaults *prefs=NSUserDefaults.standardUserDefaults;
 static double blackout=0;
 static NSString *notice=nil;
+// A second, smaller line that only lives as long as the notice it was given with.
+static NSString *aside=nil,*asideOf=nil;
+static void tell(NSString *line,NSString *more=nil){notice=asideOf=line;aside=more;}
+static NSString *detail(){return notice&&notice==asideOf?aside:nil;}
 static NSString *talent(int cast=-1){
     auto p=Claims::Performer::make(cast<0?life.cast:cast,life.salt);
     return [NSString stringWithFormat:@"%s %s",Claims::Performer::firsts[p.first],Claims::Performer::lasts[p.last]];
@@ -37,7 +41,8 @@ static NSString *fans(){
 static NSDictionary *record(){
     return @{@"room":@(town&&district.indoors?life.residence():-1),@"rested":@(life.rested),@"forcedRestart":@(life.forcedRestart),@"coma":@(life.coma),@"completed":@(life.completed),@"paid":@(life.paid),@"cash":@(life.cash),@"injury":@(life.injury),@"lease":@(life.lease),
              @"cast":@(life.cast),@"salt":@(life.salt),@"takes":@(life.takes),@"car":@(life.car),@"villa":@(life.home),
-             @"hype":@(life.hype),@"rescues":@(life.rescues),@"rescueOk":@(life.rescueOk)};
+             @"hype":@(life.hype),@"rescues":@(life.rescues),@"rescueOk":@(life.rescueOk),
+             @"clock":@(life.plan.clock),@"callEvent":@(life.plan.event),@"callSlot":@(life.plan.slot),@"callFee":@(life.plan.fee),@"callMoved":@(life.plan.moved),@"callsBooked":@(life.plan.booked)};
 }
 static void saveLife(){
     if(saveEnabled)[prefs setObject:record() forKey:@"district.v1"];
@@ -79,11 +84,23 @@ static void loadLife(NSDictionary *d){
     life.hype=std::max(0.,[d[@"hype"] doubleValue]);
     life.rescues=std::max(0,[d[@"rescues"] intValue]);
     life.rescueOk=d[@"rescueOk"]?[d[@"rescueOk"] boolValue]:true;
+    // Saves from before the call sheet: the days those takes would have filled, and a call for right now.
+    auto number=[&](NSString *key,long long low,long long high,long long other)->int{
+        id v=d[key];return int(std::clamp([v isKindOfClass:NSNumber.class]?[v longLongValue]:other,low,high));
+    };
+    Schedule &p=life.plan;p=Schedule{};
+    p.clock=number(@"clock",0,Schedule::latest,Schedule::morning+Schedule::takeHours*(long long)std::max(0,life.takes));
+    p.booked=number(@"callsBooked",0,Schedule::latest,0);
+    p.event=number(@"callEvent",-1,Schedule::events,-1);p.slot=number(@"callSlot",-1,INT_MAX,-1);
+    p.fee=number(@"callFee",0,Schedule::topFee,0);p.moved=number(@"callMoved",0,Schedule::chances-1,0);
+    if(p.event<0||p.event>=Schedule::events||p.slot<p.shift()||p.slot>p.shift()+2||!p.fee){
+        p.event=-1;p.book(life.salt,Career::multiplier(life.hype),true);
+    }
     life.forcedRestart=([d[@"forcedRestart"] boolValue]||life.coma)&&life.bankrupt();
     wardrobe();
 }
-static void payout(int money,double speed,int contacts,int job=-1){
-    life.settle(money,speed,contacts,job);
+static void payout(int money,double speed,int contacts,int job=-1,int event=-1){
+    life.settle(money,speed,contacts,job,event);
     saveLife();
     blackout=0;
 }

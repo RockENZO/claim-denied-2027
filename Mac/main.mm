@@ -358,7 +358,8 @@ static bool resultVisible(){
         }
         if((!motion.enabled||blackout>=2.4)&&(k==49||k==36)){
             int previousCast=life.cast;life.wake();menu=true;saveLife();wardrobe();blackout=0;[self enterTown];
-            notice=life.cast==previousCast?@"Resuscitation paid. Same face, shorter receipt.":[NSString stringWithFormat:@"%@ wakes up. New face on the payroll.",talent()];
+            if(life.cast==previousCast)tell(@"Resuscitation paid. Same face, shorter receipt.",Sheet::missed()?:@"Two days gone. Nobody called.");
+            else tell([NSString stringWithFormat:@"%@ wakes up. New face on the payroll.",talent()],[NSString stringWithFormat:@"First call: %@, %@.",Sheet::title(life.plan.event),Sheet::when(life.plan.slot)]);
         }
         return;
     }
@@ -538,7 +539,8 @@ static bool resultVisible(){
         return acc;
     }
     if(town){
-        if(restFade>0){
+        bool fading=restFade>0;
+        if(fading){
             restFade=motion.enabled?std::max(0.,restFade-acc/1.5):0;
             self.hud.needsDisplay=YES;
         }
@@ -548,7 +550,7 @@ static bool resultVisible(){
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
             if(district.travel!=start)notice=nil;
             if(district.indoors)homeEvents(was);
-            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))||(motion.enabled&&!district.driving&&district.idle>0)){syncTown();self.hud.needsDisplay=YES;}
+            if(fading||district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))||(motion.enabled&&!district.driving&&district.idle>0)){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }
@@ -565,7 +567,7 @@ static bool resultVisible(){
                 golfTape.step(roundGolf,horizontal(),pad.brake?-1.:pad.a?1.:vertical());
                 if(roundGolf.phase==Golf::Done){
                     Sheet::submit(Sheet::Parole,roundGolf.score());
-                    payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0);
+                    payout(roundGolf.score(),std::max(roundGolf.peak,roundGolf.man.impact),0,-1,Sheet::Parole);
                     Booth::verdict(Links::ending(roundGolf));break;
                 }
             }
@@ -586,9 +588,9 @@ static bool resultVisible(){
                 if(matchCars.phase==Bumper::Done){
                     Sheet::submit(Sheet::Riot,matchCars.score());
                     if(matchCars.fell()){
-                        life.roofFall(matchCars.score(),arc4random_uniform(100),arc4random_uniform(100));saveLife();blackout=0;
+                        life.roofFall(matchCars.score(),arc4random_uniform(100),arc4random_uniform(100),Sheet::Riot);saveLife();blackout=0;
                     }else{
-                        payout(matchCars.score(),std::max(matchCars.peak,matchCars.rider.impact),0);
+                        payout(matchCars.score(),std::max(matchCars.peak,matchCars.rider.impact),0,-1,Sheet::Riot);
                     }
                     Booth::verdict(ending(matchCars));
                     break;
@@ -613,7 +615,7 @@ static bool resultVisible(){
                     if(prior!=tow.cleared)[[NSSound soundNamed:@"Pop"] play];
                     if(tow.phase==Tow::Done){
                         // A clean finish still leaves road rash, so the tow is never a risk-free fee.
-                        payout(tow.score(),tow.damage,tow.won()?11:0,tow.won()&&tow.cleared>=Tow::jumpGoal?Career::Commute:-1);
+                        payout(tow.score(),tow.damage,tow.won()?11:0,tow.won()&&tow.cleared>=Tow::jumpGoal?Career::Commute:-1,Sheet::RushHour);
                         Booth::verdict(ending(tow));
                         Sheet::submit(Sheet::RushHour,tow.score());
                         [[NSSound soundNamed:tow.won()?@"Glass":@"Basso"] play];
@@ -643,7 +645,7 @@ static bool resultVisible(){
                     if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
                         bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
-                        payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1);
+                        payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1,hill.sling?Sheet::AirMail:Sheet::Downhill);
                         Booth::verdict(ending(hill));
                         Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
                         [[NSSound soundNamed:hill.win()?@"Glass":@"Basso"] play];
@@ -667,7 +669,7 @@ static bool resultVisible(){
             if(match.settled){
                 bool booked=game.won()&&(!match.enabled||Duel::points(game)>Duel::points(match.rival));
                 payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits,
-                       booked?(match.enabled?Career::Versus:Career::Checkout):-1);
+                       booked?(match.enabled?Career::Versus:Career::Checkout):-1,match.enabled?Sheet::VersusEd:Sheet::Checkout);
                 Booth::verdict(ending(game,match));
                 if(match.enabled)Sheet::submit(Sheet::VersusEd,Duel::points(game));
                 else Sheet::submit(Sheet::Checkout,game.score());
@@ -1185,6 +1187,33 @@ int main(int argc,char**argv){@autoreleasepool{
             }
             printf("%s: %d frames\n",argv[2],frame);return 0;
         }
+        if(argc>2&&!strcmp(argv[2],"hours")){
+            // --district hours [hour ...]: the street, both homes and the terrace from fixed lenses, round the clock.
+            Booth::level=0;motion.enabled=false;padUI=false;
+            std::vector<int> hours;for(int i=3;i<argc;i++)hours.push_back(atoi(argv[i])%24);
+            if(hours.empty())hours={9,17,18,19,1,7};
+            for(int hour:hours){
+                auto stage=[&](bool villa,double at){
+                    life=Career{};life.cash=310000;life.injury=42;life.salt=721;life.car=true;life.home=villa;life.lease=villa?0:6;
+                    life.plan.clock=24+(hour+17)%24;life.plan.book(life.salt,1);
+                    [view enterTown];district.distance=at;notice=nil;
+                };
+                auto save=[&](const char *what){syncTown();assert(life.plan.hour()==hour);shot([NSString stringWithFormat:@"hour-%02d-%s",hour,what]);
+                    std::vector<double> cost;
+                    for(int i=0;i<40;i++)@autoreleasepool{double from=CACurrentMediaTime();(void)view.snapshot;cost.push_back(CACurrentMediaTime()-from);}
+                    std::sort(cost.begin(),cost.end());printf("%02d:00 %-10s %5.1f ms a snapshot, read-back included\n",hour,what,cost[20]*1000);};
+                stage(false,14);district.x=-4;save("ward");
+                stage(false,62);district.x=3.2;save("street");
+                stage(false,100);district.driving=true;save("drive");
+                stage(false,86);district.enter(false);save("flat");district.roomX=1.7;district.lightOn=true;save("flat-lamp");
+                stage(true,122);district.enter(true);save("villa");
+                district.roomX=-1;district.lightOn=true;save("villa-lamp");
+                district.lightOn=false;district.roomZ=District::rail+.34;district.lean=1;save("terrace");
+            }
+            auto dome=[NSBitmapImageRep imageRepWithData:nightCity().TIFFRepresentation];
+            [[dome representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}] writeToFile:@".build/hour-sky.jpg" atomically:YES];
+            printf("Hours: %d pictures\n",int(hours.size())*8);return 0;
+        }
         if(!strcmp(argv[1],"--homes")){
             Booth::level=0;
             auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
@@ -1274,7 +1303,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 return 0;
             }
             for(int lot:{Career::Flats,Career::Villa}){
-                life=Career{};life.cash=310000;life.injury=42;life.salt=721;
+                life=Career{};life.cash=310000;life.injury=42;life.salt=721;life.plan.book(life.salt,1,true);
                 district=District{};district.distance=Career::blocks[lot];syncTown();
                 townAction(49);townAction(49);assert(life.owned(Career::Place(lot)));
                 padUI=true;notice=nil;syncTown();shot(lot==Career::Flats?@"flat-door":@"villa-door");
@@ -1304,17 +1333,20 @@ int main(int argc,char**argv){@autoreleasepool{
                 [view simulate:2.];assert(!life.rested);
                 while(district.nap<1)[view simulate:dt*1.001];
                 assert(life.rested&&life.injury==expected&&life.cash==cashBefore&&restFade>0);
+                // Down at nine, up at seven in the evening. The set changes behind the black.
+                assert(life.plan.clock==12&&life.plan.moved==1&&life.plan.miss.why==Schedule::Slept&&wallClock()==2&&detail());
                 tap(g.buttonA);assert(district.resting);   // the dark part cannot be skipped into a glitch
-                [view simulate:1.6];assert(restFade==0&&district.nap==1);
+                [view simulate:1.6];assert(restFade==0&&district.nap==1&&wallClock()==12&&darkness()>.8);
                 shot(lot==Career::Flats?@"flat-rest":@"villa-rest");
                 auto slept=record();
                 tap(g.buttonA);assert(!district.resting);[view simulate:2.8];
                 assert(district.errand==District::Idle&&district.atBed()&&[slept isEqual:record()]);
                 shot(lot==Career::Flats?@"flat-up":@"villa-up");
                 // A second lie-down is allowed and heals nothing.
-                tap(g.buttonA);[view simulate:6.5];assert(district.nap==1&&life.injury==expected);
+                tap(g.buttonA);[view simulate:6.5];assert(district.nap==1&&life.injury==expected&&life.plan.clock==24&&life.lease==(life.home?0:6));
+                [view simulate:1.6];assert(restFade==0);
                 tap(g.buttonA);[view simulate:2.8];
-                motion.enabled=false;tap(g.buttonA);assert(district.nap==1);tap(g.buttonA);assert(district.errand==District::Idle);
+                motion.enabled=false;tap(g.buttonA);assert(district.nap==1&&life.plan.clock==36);tap(g.buttonA);assert(district.errand==District::Idle);slept=record();
                 if(!life.home){
                     district.roomX=2;district.roomZ=.6;motion.enabled=true;
                     tap(g.buttonX);[view simulate:1.6];assert(district.burner&&[slept isEqual:record()]);shot(@"flat-cook");
@@ -1423,6 +1455,8 @@ int main(int argc,char**argv){@autoreleasepool{
         // Exercise the same end-of-event transitions as the display timer, without writing defaults.
         for(int mode:{18,19,20,21,23}){
             life=Career{};life.cash=10000;
+            const std::map<int,int> events={{18,Sheet::Checkout},{19,Sheet::VersusEd},{20,Sheet::Downhill},{21,Sheet::AirMail},{23,Sheet::RushHour}};
+            life.plan.book(1,1,true);life.plan.event=events.at(mode);const int called=life.plan.due();
             [view selectEvent:mode];tap(profile.buttonA);
             int frames=0,turn=Booth::script.turn;
             while(!life.takes&&frames<(mode==21?11500:3700))@autoreleasepool {
@@ -1431,7 +1465,8 @@ int main(int argc,char**argv){@autoreleasepool{
             }
             int money=street?tow.score():outdoors?hill.score():match.enabled?Duel::points(game):game.score();
             assert(Booth::script.turn==turn+1);   // one verdict per live take
-            assert(life.takes==1&&life.last.fee==money&&life.last.total==life.last.paid+life.last.pain&&life.cash==10000+life.last.total);
+            assert(life.takes==1&&life.last.fee==money&&life.last.total==life.last.paid+life.last.pain+called&&life.last.call==called&&life.cash==10000+life.last.total);
+            assert(life.plan.clock==5&&life.plan.event!=events.at(mode)&&!life.plan.calling());
             printf("Event %d: $%d fee + $%d pain at %d ticks, %d injury\n",mode,money,life.last.pain,frames,life.injury);
             if(mode==20&&argc>2&&!strcmp(argv[2],"video")){
                 assert(hill.peakPart>=0&&hill.peak>0);

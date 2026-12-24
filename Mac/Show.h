@@ -64,6 +64,11 @@ static void showMenu(){
         cut(0,2,54,34,lift>.5?redInk:blackInk);
         type([NSString stringWithFormat:@"0%d",i+1],13,4,22);
         type(names[i],12,68+34*lift,22,paper,0,@"HelveticaNeue-Bold",true,171);
+        // The booked event wears its call on the film strip. Ed's duel shares the rooftop frame.
+        if(life.plan.event==i||(i==0&&life.plan.event==Sheet::VersusEd)){
+            bool on=life.plan.calling();
+            cut(on?104:122,4,on?84:66,28,on?lime:paper);type(on?@"ON CALL":@"CALL",on?146:155,7,17,blackInk,.5,@"HelveticaNeue-Bold",false,72);
+        }
         [NSGraphicsContext restoreGraphicsState];
     }
     // Who is on the payroll, what they hold, and whether they can still work. Steps aside for the call sheet.
@@ -80,6 +85,7 @@ static void showMenu(){
     type(life.grounded()?[NSString stringWithFormat:@"unfit for work   /   care %@",cash(life.cost())]:
          life.injury?[NSString stringWithFormat:@"injury %d%%   /   care %@",life.injury,cash(life.cost())]:@"in one piece, so far",
          1222,147,20,life.grounded()?0xff725b:life.injury?0xffce42:paper,1,@"HelveticaNeue-Bold",false,346);
+    Sheet::callCard(850,192,396,life.plan.clock);
     CGContextEndTransparencyLayer(strip.CGContext);[strip restoreGraphicsState];
     Sheet::draw(selection,Sheet::progress);
     std::vector<Hint> keys={{@"select",padUI?@"LS":@"← →"},{Sheet::open?@"close":@"call sheet",padUI?@"RT":@"I"},{@"settings",padUI?@"MENU":@"O"},

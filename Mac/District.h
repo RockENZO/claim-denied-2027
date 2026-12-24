@@ -6,16 +6,18 @@ static NSArray *places=@[@"Mercy Hospital",@"Repo Motors",@"Sunset Flats",@"The 
 static NSArray *benefits=@[@"Clear all injuries",@"Own a sedan   /   drive anywhere on this road",
                            @"Recover 6 per take for 6 takes",@"Recover 12 per take forever. Replaces rental."];
 static int colors[]={0xae1733,0xc86b20,0x196663,0x403058};
+#include "Night.h"
 #include "Home.h"
 static void makeTown(){
     neighborhood=[SCNScene scene];auto stage=neighborhood.rootNode;
     localCamera=node(stage,nil,{},0);localCamera.camera=showLens();localCamera.camera.zFar=190;
-    panorama=[sky clone];unmirrored(panorama,true);[stage addChildNode:panorama];
+    panorama=[sky clone];nightSky(panorama);unmirrored(panorama,true);[stage addChildNode:panorama];
     neighborhood.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
     neighborhood.fogColor=rgb(0xd8c5ae);neighborhood.fogStartDistance=40;neighborhood.fogEndDistance=120;
     townSun=[keyLight clone];townSun.light=[keyLight.light copy];[stage addChildNode:townSun];
     auto fill=townFill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=690;
     auto square=node(stage,nil,{},0);
+    lateLights=node(stage,nil,{},0);auto lit=[SCNNode node];
     auto road=node(stage,[SCNPlane planeWithWidth:11 height:202],{0,0,-75},white);
     road.eulerAngles=xyz({-M_PI_2,0,0});
     auto asphalt=[SCNMaterial material];
@@ -36,6 +38,7 @@ static void makeTown(){
             bool poi=j>=0&&j<=6&&j%2==0&&side==(j%4?1:-1);
             if(!poi&&j>=0&&j%3==0){
                 bungalow(stage,{side*17.3,.065,z},-side*M_PI_2,j);
+                litHouse({side*17.3,.065,z},-side*M_PI_2,j);
                 box(square,{side*13.,.086,z},{7.,.06,1.55},0xc5bdb2);
                 continue;
             }
@@ -49,6 +52,7 @@ static void makeTown(){
                 for(int k=-2;k<=2;k++){
                     box(block,{0,1.59+3*f,k*2.86},{.14,2.24,2.48},(j+k+f)%9?0x304454:0xb3875e);
                     box(block,{0,1.59+3*f,k*2.86},{.19,2.24,.065},0x777674);
+                    litWindow(lit,{side*11.92,1.59+3*f,z+k*2.86},2.36,2.12,-side*M_PI_2,(j+20)*64+f*8+k+2+(side>0?4096:0));
                 }
                 box(block,{0,3.04+3*f,0},{poi&&i==3?3.:.72,.23,15.5},0xc2b8ad);
             }
@@ -64,6 +68,7 @@ static void makeTown(){
                 board.geometry.firstMaterial.diffuse.contents=sign;
                 board.geometry.firstMaterial.lightingModelName=SCNLightingModelConstant;
                 board.eulerAngles=xyz({0,-side*M_PI_2,0});
+                signGlow(lit,side,z,colors[i],i==0);
                 if(i==0){
                     box(block,{0,6,0},{.5,3,.94},redInk);
                     box(block,{0,6,0},{.51,.94,3},redInk);
@@ -89,10 +94,13 @@ static void makeTown(){
     }
     for(int i=0;i<4;i++)for(int k=-5;k<=5;k++)
         box(square,{k*.92,.01,-Career::blocks[i]-4},{.48,.009,2.6},0xd3d1c5);
+    lampPosts(square,lit);
     [stage addChildNode:square.flattenedClone];[square removeFromParentNode];
+    [lateLights addChildNode:lit.flattenedClone];
+    curbLamp=roomLight(stage,{},0xffb765,0,9);
     resident=node(stage,nil,{},0);
     footShadow=oval(stage,{}, {.4,.006,.32},blackInk);footShadow.opacity=.28;
-    ride=motor(stage,SedanB,0x255289,true);
+    ride=motor(stage,SedanB,0x255289,true);headlamps(ride);
 }
 // Scans differ in how much cloth, rucksack or glove sits between bone and surface. Pose each performer once
 // against the pouf and the railing, read the skin back, and keep the correction.
@@ -134,6 +142,8 @@ static void fitBody(const Claims::Performer &who){
 static void syncTown(){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     auto &d=district;
+    // Whoever is asleep misses the light changing, and so does the camera.
+    if(!(motion.enabled&&restFade>.76))stageClock=life.plan.clock;
     V p={d.x,std::abs(d.x)>5.5?.06:0.,-d.distance};
     if(d.indoors){
         dressRoom();p=roomOrigin()+V{d.roomX,d.floorY(),d.roomZ};
@@ -289,9 +299,7 @@ static void syncTown(){
     }
     panorama.scale=d.indoors?xyz({-.31,.31,.31}):sky.scale;
     panorama.eulerAngles=d.indoors?xyz({0,life.home?1.69:2.35,0}):sky.eulerAngles;
-    townFill.light.intensity=d.indoors?442:690;
-    townFill.light.color=rgb(d.indoors?0xe3e8ff:0xffffff);
-    townSun.light.intensity=d.indoors?1450:1120;
+    lightTown(d,p);
     V centre=d.indoors?roomOrigin():p;
     townSun.position=xyz(centre+(d.indoors?V{4.2,7,-15}:V{-12,12,-7}));
     [townSun lookAt:xyz(centre)];panorama.position=xyz(eye);
@@ -334,6 +342,7 @@ static void drawTown(){
              life.grounded()?0xff725b:life.injury?0xffce42:paper,1,@"HelveticaNeue-Bold",false,340);
     }
     int near=district.nearby();
+    Sheet::callCard(36,290,334,wallClock());
     for(int i=0;i<4;i++){
         double y=96+47*i,delta=Career::blocks[i]-district.distance;
         bool mine=i&&life.owned(Career::Place(i))&&!(i==Career::Flats&&life.home);
@@ -358,7 +367,7 @@ static void drawTown(){
             if(!missing)prompt(confirmBuy?@"pay":@"review",padUI?@"A":@"SPACE",602,572);
         }
     }
-    if(notice)banner(notice,nil,blackInk,paper,800);
+    if(notice)banner(notice,detail(),blackInk,paper,800);
     if(confirmBuy){controls({{@"cancel",padUI?@"B":@"ESC"}});return;}
     Sheet::drawStaff(Sheet::progress);
     std::vector<Hint> keys={{Sheet::open?@"close file":@"personnel file",padUI?@"RT":@"I"},
@@ -366,6 +375,7 @@ static void drawTown(){
     if(life.car)keys.push_back({district.driving?@"walk":@"call sedan",padUI?@"X":@"R"});
     keys.insert(keys.end(),{{district.driving?@"drive":@"walk",padUI?@"LS":@"WASD"},{resumeDuel?@"duel":@"events",padUI?@"B":@"ESC"}});
     controls(keys);
+    blink();
 }
 static void townAction(int k){
     if(district.indoors){
@@ -426,8 +436,10 @@ static void townAction(int k){
     if(!confirmBuy){confirmBuy=true;Sheet::close();notice=nil;syncTown();return;}
     confirmBuy=false;district.speed=0;syncTown();
     if(life.buy(p)){
-        saveLife();
-        notice=@[Booth::text(Booth::Care),@"Keys are yours. Try the brakes.",@"Six takes. No drums.",Booth::text(Booth::Villa)][near];
+        if(p==Career::Hospital&&motion.enabled)restFade=1;
+        syncTown();saveLife();
+        tell(@[Booth::text(Booth::Care),@"Keys are yours. Try the brakes.",@"Six takes. No drums.",Booth::text(Booth::Villa)][near],p!=Career::Hospital?nil:
+             Sheet::missed()?:[NSString stringWithFormat:@"Discharged at %02d:00.",life.plan.hour()]);
         if(p==Career::Villa||p==Career::Hospital)Booth::say(p==Career::Villa?Booth::Villa:Booth::Care);
     }else notice=@"Not enough after reserving hospital costs.";
 }

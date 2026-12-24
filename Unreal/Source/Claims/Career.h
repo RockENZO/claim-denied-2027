@@ -4,6 +4,7 @@
 #include <cstdint>
 #include "Performer.h"
 #include "Rest.h"
+#include "Schedule.h"
 
 namespace Roof {
 struct Career {
@@ -29,7 +30,7 @@ struct Career {
     Claims::Performer performer()const{return Claims::Performer::make(cast,salt);}
     double hype=0;
     // What the last settlement actually credited, for the receipt.
-    struct Receipt{int fee=0,paid=0,pain=0,stipend=0,total=0,take=-1;double multiplier=1;bool clean=false;} last;
+    struct Receipt{int fee=0,paid=0,pain=0,stipend=0,total=0,take=-1,call=0;double multiplier=1;bool clean=false;} last;
     bool car=false,home=false,coma=false,forcedRestart=false,rescueOk=true;
     // Treatment rises faster than injury, so stacking takes without care costs more.
     static int treatment(int points){return points*20+points*points*3/10;}
@@ -57,6 +58,12 @@ struct Career {
     bool grounded()const{return injury>=critical;}
     // A nap is an extra benefit, independent of automatic recovery at settlement.
     bool rested=false;
+    // One booking at a time. Time only moves with a take, a sleep, treatment or a coma.
+    // The lease and the nap count takes, not days, so sleeping costs neither.
+    Schedule plan;
+    void elapse(int hours,Schedule::Why why){plan.pass(hours,why,salt,multiplier(hype));}
+    void sleep(){elapse(plan.left(),Schedule::Slept);}
+    int careHours()const{return 2+injury/25;}
     int residence()const{return home?Villa:lease>0?Flats:-1;}
     int restPoints()const{
         if(rested||residence()<0||grounded()||unconscious())return 0;
@@ -75,7 +82,7 @@ struct Career {
         // Keep enough for existing injuries. Only a new stunt can bankrupt a player.
         if(coma||owned(p)||cash<price(p)+(p==Hospital?0:cost()))return false;
         cash-=price(p);
-        if(p==Hospital)injury=0;
+        if(p==Hospital){elapse(careHours(),Schedule::Care);injury=0;}
         if(p==Dealer)car=true;
         if(p==Flats)lease=6;
         if(p==Villa){home=true;lease=0;}
@@ -85,7 +92,7 @@ struct Career {
         if(speed<=0&&contacts<=0)return 0;
         return std::clamp(int(std::round((std::max(0.,speed)*1.4+3*std::sqrt(std::max(0,contacts)))*scale)),1,75);
     }
-    int settle(int payout,double speed,int contacts,int job=-1){
+    int settle(int payout,double speed,int contacts,int job=-1,int event=-1){
         if(unconscious()||grounded())return 0;
         auto who=performer();
         int hurt=damage(speed,contacts,who.damageScale());
@@ -95,19 +102,20 @@ struct Career {
         double m=multiplier(hype);
         bool clean=hurt<boredBelow;
         int fee=int(std::round(std::max(0,payout)*m*(clean?cleanCut:1))),pain=int(std::round(hurt*painFee*m)),bonus=stipend(hype);
-        int earned=fee+pain+bonus;
+        int call=plan.attend(event,salt,m);
+        int earned=fee+pain+bonus+call;
         cash+=earned;
-        last={std::max(0,payout),fee,pain,bonus,earned,takes,m,clean};
+        last={std::max(0,payout),fee,pain,bonus,earned,takes,call,m,clean};
         hype=hype*(hurt<boredBelow?boredDecay:decay)+std::pow(hurt,1.5)/3.5+(job>=0?10:0)+std::min(4.,worth()/250000.);
-        ++takes;rested=false;
+        ++takes;rested=false;elapse(Schedule::takeHours,Schedule::Worked);
         if(job>=0&&job<JobCount)completed|=1<<job;
         return earned;
     }
     static constexpr unsigned comaPercent=85,rescuePercent=85;
     // Both rolls happen at the fall so a reload or replay cannot change the outcome.
-    void roofFall(int award,unsigned roll,unsigned rescueRoll=0){
+    void roofFall(int award,unsigned roll,unsigned rescueRoll=0,int event=-1){
         if(unconscious()||grounded())return;
-        settle(award,0,0);
+        settle(award,0,0,-1,event);
         hype+=150;
         coma=roll<comaPercent;
         rescueOk=rescueRoll<rescuePercent;
@@ -120,12 +128,12 @@ struct Career {
             int bill=cost();
             if(cash<bill&&car){car=false;cash+=prices[Dealer]*7/10;}
             if(cash<bill&&home){home=false;lease=0;cash+=prices[Villa]*7/10;}
-            cash-=bill;injury=0;coma=false;++rescues;return;
+            cash-=bill;injury=0;coma=false;++rescues;elapse(Schedule::comaHours,Schedule::Care);return;
         }
         int next=cast+1;uint32_t seed=salt;
-        double legacy=hype*.15;
+        double legacy=hype*.15;auto diary=plan;
         *this=Career{};
-        cast=next;salt=seed;hype=legacy;
+        cast=next;salt=seed;hype=legacy;plan=diary;plan.rehire(salt,multiplier(hype));
     }
 };
 struct District {
@@ -269,6 +277,11 @@ struct District {
         villaRoom=villa;
         indoors=true;driving=false;speed=heading=strideBlend=0;roomX=0;roomZ=1.3;
     }
+    // Lamp posts on the kerb, one every 18 m, on alternating sides. Solid on foot.
+    static constexpr double lampFirst=5,lampGap=18,lampX=5.95;
+    static constexpr int lamps=9;
+    static double lampSide(int i){return i%2?-1:1;}
+    int lamp()const{return std::clamp(int(std::lround((distance-lampFirst)/lampGap)),0,lamps-1);}
     int nearby()const{
         for(int i=0;i<4;i++)if(std::abs(distance-Career::blocks[i])<6)return i;
         return -1;
@@ -311,6 +324,14 @@ struct District {
             if(mag>.01)aim(std::atan2(-right,forward),seconds);
         }
         distance=std::clamp(distance,0.,150.);
+        if(!driving){
+            double px=lampSide(lamp())*lampX,pz=lampFirst+lampGap*lamp(),far=std::hypot(x-px,distance-pz);
+            constexpr double clear=.36;
+            if(far<clear){
+                if(far<1e-6){x=px-clear;}
+                else{x=px+(x-px)*clear/far;distance=pz+(distance-pz)*clear/far;}
+            }
+        }
         if(!driving&&x>6.7&&std::abs(distance-50)<5.8){
             if(old<=6.7)x=6.7;
             else distance=start<50?44.2:55.8;

@@ -25,6 +25,40 @@ static const Page &page(int event){
     static_assert(std::size(pages)==EventCount);
     return pages[event];
 }
+static_assert(EventCount==Schedule::events);
+static NSString *title(int event){return @(page(event).title);}
+static NSString *clockText(int clock){
+    Schedule s;s.clock=clock;return [NSString stringWithFormat:@"DAY %d   %02d:00",s.day(),s.hour()];
+}
+// When a shift is, as somebody standing in this one would say it.
+static NSString *when(int slot){
+    auto &p=life.plan;int ahead=slot-p.shift();
+    return ahead<=0?[NSString stringWithFormat:@"now, until %02d:00",Schedule::closes(slot)]:
+        ahead==1?p.night()?@"in the morning":@"tonight":p.night()?@"tomorrow night":@"tomorrow";
+}
+// Who lost the booking, and to what. Empty when the last stretch of time cost nothing.
+static NSString *missed(){
+    auto &p=life.plan;auto &m=p.miss;if(m.event<0)return nil;
+    NSString *what=title(m.event),*name=[[what substringToIndex:1].uppercaseString stringByAppendingString:[what substringFromIndex:1]];
+    if(m.dropped)return [name stringByAppendingString:@" went to somebody punctual."];
+    NSString *day=when(p.slot);if([day hasPrefix:@"in "])day=[day substringFromIndex:3];
+    NSString *next=[NSString stringWithFormat:@"Moved to %@, for %@.",day,cash(p.due())];
+    return m.why==Schedule::Slept?[NSString stringWithFormat:@"Slept through %@. %@",what,next]:
+        m.why==Schedule::Care?[NSString stringWithFormat:@"%@ waited. The ward did not. %@",name,next]:
+        [NSString stringWithFormat:@"Missed %@. %@",what,next];
+}
+// The clock and the booking, wherever there is room for one card.
+static void callCard(double x,double y,double w,int clock){
+    auto &p=life.plan;bool on=p.calling();
+    cut(x,y,w,88,blackInk);
+    type(clockText(clock),x+19,y+9,18,0xffce64,0,@"HelveticaNeue-Bold",false,w*.5);
+    if(p.event<0){type(@"no calls booked",x+19,y+42,22,paper,0,@"HelveticaNeue-Bold",false,w-40);return;}
+    type(on?@"ON CALL":@"NEXT CALL",x+w-17,y+9,18,on?lime:0xb6b1a5,1,@"HelveticaNeue-Bold",false,w*.4);
+    type(title(p.event),x+19,y+31,25,on?lime:paper,0,@"HelveticaNeue-Bold",false,w-150);
+    type(cash(p.due()),x+w-17,y+31,25,on?lime:paper,1,@"HelveticaNeue-Bold",false,108);
+    type(when(p.slot),x+19,y+62,17,paper,0,@"HelveticaNeue-Bold",false,w*.55);
+    if(p.moved)type(p.moved==1?@"moved once":@"last chance",x+w-17,y+62,17,0xff9268,1,@"HelveticaNeue-Bold",false,w*.38);
+}
 // Raw fees before career multipliers. A duel record is one player's best round.
 static std::array<int,EventCount> records{};
 static std::array<bool,EventCount> fresh{};   // set by the take that just settled
@@ -87,7 +121,8 @@ static void draw(int event,double u){
     const Page &p=page(event);
     int cells=int(p.controls.size())+1,deep=(cells+1)/2;
     double foot=212+42*deep;
-    paperwork(foot+(p.job>=0?102:50),u,[&]{
+    bool called=life.plan.event==event;
+    paperwork(foot+(p.job>=0?102:50)+32*called,u,[&]{
         line(@"CALL SHEET",[@(p.title) uppercaseString],20);
         rule(53);
         type(@(p.gist),24,64,23,redInk,0,@"HelveticaNeue-Bold",false,438);
@@ -106,6 +141,7 @@ static void draw(int event,double u){
         double y=foot+11;
         int top=records[event];
         line(event==VersusEd?@"best round":@"your best",top?cash(top):@"nothing on file",y);y+=32;
+        if(called){line(@"on call",[NSString stringWithFormat:@"%@, %@",when(life.plan.slot),cash(life.plan.due())],y,19,redInk);y+=32;}
         if(p.job<0)return;
         line(@"sponsor",sponsor(p.job),y);
         type(tasks[p.job],24,y+27,17,0x5c574c,0,@"HelveticaNeue-Bold",false,438);

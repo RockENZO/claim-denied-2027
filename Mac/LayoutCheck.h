@@ -46,6 +46,9 @@ static int layoutCheck(Play *view,double width){
     const int every=(1<<Career::JobCount)-1;
     auto fill=[&](long long money,int injury){
         life=Career{};life.salt=721;life.cast=longest;life.cash=money;life.injury=injury;life.takes=9999;life.hype=2150;wardrobe();
+        // Longest event name, a five-figure day count, the largest fee and the last postponement.
+        life.plan.clock=299994+(injury==79?12:0);life.plan.event=Sheet::Downhill;life.plan.fee=99990;life.plan.moved=injury==100?2:1;
+        life.plan.slot=life.plan.shift()+(injury==0?0:injury==79?2:1);
     };
     for(int pass=0;pass<2;pass++){
         padUI=pass;NSString *hand=pass?@"pad":@"key";
@@ -86,16 +89,27 @@ static int layoutCheck(Play *view,double width){
         }
         fill(rich,79);life.completed=every;life.lease=6;[view enterTown];Sheet::open=true;Sheet::progress=1;look(name(@"staff"));
         Sheet::open=false;Sheet::progress=0;
+        // Discharged late: a notice, its second line and the card at once.
+        fill(rich,79);life.plan.slot=life.plan.shift();life.elapse(12,Schedule::Care);[view enterTown];
+        tell(Booth::text(Booth::Care),Sheet::missed());look(name(@"discharged"));
         // Both homes, by the bed and by the lamp.
         for(int i=0;i<2;i++){
             fill(rich,79);if(i)life.home=true;else life.lease=6;
             [view enterTown];district.enter(i);syncTown();look(name([NSString stringWithFormat:@"home%d",i]));
+            // Beside the bed with a call running, and waking up having missed it.
+            life.plan.slot=life.plan.shift();life.injury=60;
+            if(i){district.roomX=2.1;district.roomZ=1;}else{district.roomX=-1;district.roomZ=.2;}
+            syncTown();assert(district.atBed());look(name([NSString stringWithFormat:@"bed%d",i]));
+            district.errand=District::Bed;district.resting=true;district.nap=.999;auto was=district;district.nap=1;
+            homeEvents(was);syncTown();assert(life.plan.miss.event>=0&&detail());look(name([NSString stringWithFormat:@"woke%d",i]));
         }
         // Receipts after the largest fee, clean and hurt.
         for(int i=0;i<6;i++){
             fill(rich,i==1?100:79);life.completed=every;town=false;
             const int keys[]={18,22,20,19,23,26};[view selectEvent:keys[i]];
-            life.last={99999,407000,9150,6000,422150,life.takes-1,4.07,i==0};
+            // Half of them answered a call, the others let the longest one go by.
+            life.last={99999,407000,9150,6000,i%2?425810:422150,life.takes-1,i%2?3660:0,4.07,i==0};
+            if(i%2==0)life.plan.miss={Sheet::Downhill,Schedule::Worked,i==4};
             if(i==0){game.phase=Game::Result;game.manual=true;game.hits=30;match.settled=true;}
             else if(i==1){matchCars.phase=Bumper::Done;for(int k=1;k<4;k++)matchCars.cars[k].drop=1;}
             else if(i==3){
