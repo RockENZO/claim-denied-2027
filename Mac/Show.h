@@ -1,15 +1,20 @@
+static bool lateCovers();   // NightSets.h
 
 static void showMenu(){
     static NSArray *covers=@[surface(@"Checkout"),surface(@"Downhill"),surface(@"Airmail"),surface(@"RushHour"),surface(@"Riot"),surface(@"Golf")];
+    // The same six stills, shot after dark. Read from disk the first time a night call is up.
+    static NSArray *evenings;bool late=lateCovers();
+    if(late&&!evenings)evenings=@[surface(@"CheckoutNight"),surface(@"DownhillNight"),surface(@"AirmailNight"),surface(@"RushHourNight"),surface(@"RiotNight"),surface(@"GolfNight")];
     NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot",@"parole in one"];
     NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Mind the mail.",@"Four cars. One roof. No guardrails.",@"Break the signs. Take the flags. Bail out."];
     panel(0,0,1280,720,blackInk);
-    auto photo=[](NSImage *im,NSRect dst,double opacity=1){
+    auto photo=[&](int which,NSRect dst,double opacity=1){
+        NSImage *im=covers[which];NSImage *shown=late?evenings[which]:im;
         NSSize sz=im.size;
         bool roofCover=im==covers[0]&&dst.size.width>500;
         double w=sz.width*(im==covers[5]?.95:roofCover?.81:.60),h=w*dst.size.height/dst.size.width;
         if(!roofCover&&im!=covers[5]&&h>sz.height*.66){h=sz.height*.66;w=h*dst.size.width/dst.size.height;}
-        [im drawInRect:dst fromRect:NSMakeRect((sz.width-w)*(roofCover?.34:dst.size.width>500?.13:.43),(sz.height-h)*(roofCover?.48:dst.size.width>500?.15:.40),w,h) operation:NSCompositingOperationSourceOver fraction:opacity respectFlipped:YES hints:nil];
+        [shown drawInRect:dst fromRect:NSMakeRect((sz.width-w)*(roofCover?.34:dst.size.width>500?.13:.43),(sz.height-h)*(roofCover?.48:dst.size.width>500?.15:.40),w,h) operation:NSCompositingOperationSourceOver fraction:opacity respectFlipped:YES hints:nil];
     };
     // Normalize source-over weights so quick reversals never flash black.
     double sum=0;
@@ -18,7 +23,7 @@ static void showMenu(){
         if(w<=0)continue;
         sum+=w;
         double margin=22*(1-w);
-        photo(covers[i],NSMakeRect(-margin*.45,-margin*.5625,
+        photo(i,NSMakeRect(-margin*.45,-margin*.5625,
                                    1280+margin*2,720+margin*1.125),w/sum);
     }
     overlay(0,0,1280,720,blackInk,.17);
@@ -59,7 +64,7 @@ static void showMenu(){
         overlay(3,6,191,height,blackInk,.55*lift);
         panel(0,0,191,height,0x605f5c);
         overlay(0,0,191,height,paper,lift);
-        photo(covers[i],NSMakeRect(4,4,183,height-8));
+        photo(i,NSMakeRect(4,4,183,height-8));
         overlay(4,4,183,height-8,blackInk,.43*(1-lift));
         cut(0,2,54,34,lift>.5?redInk:blackInk);
         type([NSString stringWithFormat:@"0%d",i+1],13,4,22);

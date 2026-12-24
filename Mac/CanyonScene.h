@@ -212,6 +212,7 @@ static void syncHill(){
         [lens lookAt:xyz({p.x,p.y-.55,p.z-1.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     distant.position=lens.position;sunlight.position=xyz((c.sling?V{p.x*.5,0,p.z-5}:p)+(c.sling?V{-19,30,21}:V{-9,12,4}));
+    nightFollow(p,{0,0,-1});
     if(!c.sling)for(int i=0;i<19;i++){
         // Fade a boulder only where it really covers the hips, head or a foot, and keep it readable.
         bool covers=false;

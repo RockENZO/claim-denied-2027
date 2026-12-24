@@ -53,8 +53,11 @@ static SCNNode *rollingHills(SCNNode *stage){
     return n;
 }
 static int streetDents[trafficCount];
+// Shop buildings are merged row by row. The night crew needs to know where each one stands.
+struct Shopfront {simd_float4x4 at;double side,top;};
+static std::vector<Shopfront> shopfronts;
 static void makeStreet(){
-    avenue=[SCNScene scene];auto stage=avenue.rootNode;
+    shopfronts.clear();avenue=[SCNScene scene];auto stage=avenue.rootNode;
     chase=node(stage,nil,{},0);chase.camera=showLens();chase.camera.zFar=176;
     skater=node(stage,nil,{},0);
     skyline=[sky clone];[stage addChildNode:skyline];
@@ -240,10 +243,10 @@ static void makeStreet(){
             fascia.eulerAngles=xyz({0,-s*M_PI_2,0});fascia.geometry.firstMaterial=signs[shop];
             for(double zEdge:{-4.1,4.1})box(facade,{-s*.535,2.93,zEdge},{1.1,1.03,.06},paint[shop]);
             facade.position=[row convertPosition:xyz({s*12.6,0,z}) toNode:batch];
-            facade.eulerAngles=xyz({0,yaw,0});
+            facade.eulerAngles=xyz({0,yaw,0});shopfronts.push_back({facade.simdTransform,s,top});
             pipe3(row,{s*10.95,0,z},{s*10.95,5.6,z},.07,0x4e5457);
             pipe3(row,{s*10.95,5.6,z},{s*8,5.6,z},.06,0x4e5457);
-            box(row,{s*8,5.56,z},{.9,.15,.29},white,.05);
+            box(row,{s*8,5.56,z},{.9,.15,.29},white,.05).name=@"streetlamp";
             auto sapling=[tree clone];[row addChildNode:sapling];
             sapling.position=xyz({s*11.44,.11,z-6});
             sapling.eulerAngles=xyz({0,j*2.39+s,0});
@@ -507,7 +510,7 @@ static void syncTow(){
     [chase lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     if(pov)chase.simdOrientation=simd_mul(chase.simdOrientation,simd_quaternion(float(t.bank),F3{0,0,1}));
     roadLight.position=xyz(subject+V{-12,12,-7});skyline.position=chase.position;
-    hills.position=xyz({eye.x,0,eye.z});
+    hills.position=xyz({eye.x,0,eye.z});nightFollow(subject,back*-1);
     [SCNTransaction commit];
 }
 static NSArray *receipt(const Tow &t){

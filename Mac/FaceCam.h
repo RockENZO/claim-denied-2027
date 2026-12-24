@@ -23,6 +23,10 @@ static double lastClock=-1,lastWall=0,shownAt=-1,renderMs=0;
 static int renders=0;
 static bool failed=false,adaptive=false;
 static int reused=0;
+// 0 in daylight, 1 when the take is shot under the crew's lamps.
+static double late=0;
+struct Practical {SCNLight *light;double day,night;NSColor *noon;int dark;};
+static std::vector<Practical> practicals;
 static const F3 pivot={0,1.462f,-.012f};
 
 // Expression deltas in bind space, calibrated to the scanned head: eye line at
@@ -113,16 +117,17 @@ static bool prepare(){
     bust=node(stage,nil,{},0);
     neck=node(stage,nil,{pivot.x,pivot.y,pivot.z},0);
     bindSpace=node(neck,nil,{-pivot.x,-pivot.y,-pivot.z},0);
-    auto light=[&](SCNLightType type,double intensity,int color,V at){
+    auto light=[&](SCNLightType type,double intensity,int color,V at,double night,int dark){
         auto n=node(stage,nil,at,0);n.light=[SCNLight light];n.light.type=type;
         n.light.intensity=intensity;n.light.color=rgb(color);
         if(type!=SCNLightTypeAmbient)[n lookAt:xyz({0,1.52,0})];
+        practicals.push_back({n.light,intensity,night,n.light.color,dark});
         return n;
     };
-    light(SCNLightTypeDirectional,1150,0xfff0dc,{-.9,2.3,1.4});
-    light(SCNLightTypeDirectional,620,0xbcd6ff,{1.2,1.9,-1.1});
-    light(SCNLightTypeDirectional,260,0xffe2c4,{.8,1.2,1.2});
-    light(SCNLightTypeAmbient,380,0xd9dde6,{});
+    light(SCNLightTypeDirectional,1150,0xfff0dc,{-.9,2.3,1.4},1080,0xfff1dd);
+    light(SCNLightTypeDirectional,620,0xbcd6ff,{1.2,1.9,-1.1},760,0x86a4ff);
+    light(SCNLightTypeDirectional,260,0xffe2c4,{.8,1.2,1.2},110,0xffb070);
+    light(SCNLightTypeAmbient,380,0xd9dde6,{},190,0x94a4d8);
     lens=node(stage,nil,{-.15,1.585,.80},0);lens.camera=[SCNCamera camera];
     lens.camera.zNear=.05;lens.camera.zFar=4;lens.camera.fieldOfView=30;
     [lens lookAt:xyz({0,1.552,0})];
@@ -245,6 +250,11 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     static SCNMaterial *paintedSkin;
     static double paintedInjury=-1;
     static float paintedBulk=0;
+    static double paintedLate=0;
+    if(late!=paintedLate)for(auto &p:practicals){
+        p.light.intensity=late>0?p.day+(p.night-p.day)*late:p.day;
+        p.light.color=late>0?[p.noon blendedColorWithFraction:late ofColor:rgb(p.dark)]:p.noon;
+    }
     bool restart=clock>=0&&(clock<lastClock-1e-6||lastClock<0||now-shownAt>.5);
     double dt;
     if(clock<0){dt=lastWall>0?now-lastWall:0;}
@@ -265,11 +275,11 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     dress();
     // Always integrate at simulation speed. Reuse only a quiet portrait for
     // one 60 Hz beat. Capture runs retain every requested sample.
-    if(adaptive&&!restart&&frame&&paintedSkin==skin&&paintedInjury==injury&&paintedBulk==bulk&&
+    if(adaptive&&!restart&&frame&&paintedSkin==skin&&paintedInjury==injury&&paintedBulk==bulk&&paintedLate==late&&
        face.canHold(painted)){
         ++reused;return frame;
     }
-    painted=face;paintedSkin=skin;paintedInjury=injury;paintedBulk=bulk;
+    painted=face;paintedSkin=skin;paintedInjury=injury;paintedBulk=bulk;paintedLate=late;
     double start=CACurrentMediaTime();
     pose(std::clamp(injury/80.,0.,1.));
     frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(320,320) antialiasingMode:SCNAntialiasingModeMultisampling4X];

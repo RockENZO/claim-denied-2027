@@ -24,7 +24,7 @@ static void bungalow(SCNNode *parent,V site,double yaw,int variant){
     // Four paint jobs, each merged once and shared by every house that wears it.
     static SCNNode *finished[4];
     if(auto same=finished[variant%4]){
-        auto built=[same clone];built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
+        auto built=[same clone];built.name=@"bungalow";built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
         [parent addChildNode:built];return;
     }
     auto lot=[SCNNode node];
@@ -68,7 +68,7 @@ static void bungalow(SCNNode *parent,V site,double yaw,int variant){
     repeatMap(chimney.geometry.firstMaterial.diffuse,surface(@"Brick"),.6,1.5);
     box(lot,{3.6,5.39,-.8},{.98,.13,.95},0x625b55);
     finished[variant%4]=lot.flattenedClone;
-    auto built=[finished[variant%4] clone];
+    auto built=[finished[variant%4] clone];built.name=@"bungalow";
     built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];
 }
@@ -124,7 +124,7 @@ static void walkup(SCNNode *parent,V site,double yaw,int variant){
         oval(lot,{-4.6,7.35,-2.85},{.38,.38,.08},0xd9dad6);
         finished[variant%2]=lot.flattenedClone;
     }
-    auto built=[finished[variant%2] clone];built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
+    auto built=[finished[variant%2] clone];built.name=@"walkup";built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];
 }
 // A backyard shed: painted boards, a gable roof of corrugated sheet and a padlocked door. Faces local +Z.

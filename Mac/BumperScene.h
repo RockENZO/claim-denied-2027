@@ -176,7 +176,7 @@ static void syncArena(){
     if(!b.bailed&&!b.fell())aim=aim+b.cars[0].out*std::min(1.6,b.cars[0].lean*3.2);
     if(b.fell()){aim.x=std::clamp(aim.x,-37.,37.);aim.z=std::clamp(aim.z,-37.,37.);}
     [boom lookAt:xyz(aim) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-    arenaSky.position=boom.position;arenaKey.position=xyz({-12,12,-7});
+    arenaSky.position=boom.position;arenaKey.position=xyz({-12,12,-7});nightFollow(p,forward);
     [SCNTransaction commit];
 }
 static Booth::Script::Moment ending(const Bumper &b){

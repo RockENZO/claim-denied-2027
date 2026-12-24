@@ -384,7 +384,7 @@ static void sync(){
     for(SCNMaterial *m in veiled)[m setValue:[NSValue valueWithSCNVector3:sight] forKey:@"sight"];
     if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;}
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});
-    sun.position=xyz(target+V{-12,12,-7});[sun lookAt:xyz(target)];
+    sun.position=xyz(target+V{-12,12,-7});[sun lookAt:xyz(target)];nightFollow(p*(1-follow)+g.man.body[0]*follow,front);
     [SCNTransaction commit];
 }
 static Booth::Script::Moment ending(const Golf &g){

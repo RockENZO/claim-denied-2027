@@ -45,6 +45,7 @@ static void disc(double x,double y,double r,int c){
 static bool liveFaces=true,calm=false;   // calm: the player asked for less motion
 static double careerInjury();
 static void headshot(double x,double y,double w,double angle,double stress=0,double clock=-1,double injury=-1,double hitAge=-1){
+    FaceCam::late=onAir();
     if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,injury<0?careerInjury():injury,hitAge):nil){
         if(y+w<714){
             // A window that floats above the screen edge fades out at the chest instead of a hard crop.

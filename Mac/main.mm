@@ -39,6 +39,8 @@ static SCNCamera *showLens(){
     camera.screenSpaceAmbientOcclusionBias=.025;
     return camera;
 }
+static void nightFollow(V at,V toward);   // keeps the night lamp on the performer, NightSets.h
+static double onAir();                    // how dark the take on screen is, 0 by day
 #include "Runner.h"
 #include "Scenery.h"
 #include "Models.h"
@@ -169,7 +171,7 @@ static void syncScene(const Game &g){
     }
     V eye={cam.position.x,cam.position.y,cam.position.z};
     sky.position=cam.position;
-    keyLight.position=xyz(p+V{-12,12,-7});
+    keyLight.position=xyz(p+V{-12,12,-7});nightFollow(p,{0,0,-1});
     // Keep the runner visible if the tracking camera moves behind a service unit.
     V line=p-eye;
     for(int i=0;i<30;i++){
@@ -203,6 +205,7 @@ static void panel(double x,double y,double w,double h,int c){
 #include "BumperScene.h"
 #include "GolfScene.h"
 #include "GolfAudio.h"
+#include "NightSets.h"
 static bool resultVisible();
 constexpr NSSize smallest={800,450};
 // Everything the player keeps between launches, in one place so the check reads it the same way.
@@ -299,6 +302,7 @@ static bool resultVisible(){
 }
 -(void)selectEvent:(int)key{
     Receipt::reset();Booth::clear();Sheet::close();
+    Dark::rest();
     int nextCover=key==26?5:key==22?4:key==23?3:key>=20?key-19:0;
     if(menu){
         motion.cross(false);
@@ -331,6 +335,7 @@ static bool resultVisible(){
         self.scene=roofScene;self.pointOfView=cam;
         match.reset(game,key==19);syncScene(game);
     }
+    Dark::shoot();
     self.hud.needsDisplay=YES;
 }
 -(void)enterTown{
@@ -343,7 +348,7 @@ static bool resultVisible(){
         district.distance=Career::blocks[savedRoom];district.enter(life.home);
     }
     savedRoom=-1;
-    if(!neighborhood)makeTown();
+    Dark::rest();if(!neighborhood)makeTown();
     self.scene=neighborhood;self.pointOfView=localCamera;syncTown();
     self.hud.needsDisplay=YES;
 }
@@ -386,7 +391,7 @@ static bool resultVisible(){
         townAction(k);
         if(!town||jobs||confirmBuy||district.indoors)[Booth::host stop];
         if(!town&&resumeDuel){
-            menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);
+            menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);Dark::shoot();
         }
         if(menu)motion.reveal=motion.enabled?0:1;
         return;
@@ -427,7 +432,7 @@ static bool resultVisible(){
     if(street){
         if(k==8){helmet=!helmet;syncTow();return;}
         if(k==15||(k==49&&tow.phase==Tow::Done&&!replay)){
-            replay=false;tow=freshTow();streetTape.clear();syncTow();
+            replay=false;tow=freshTow();streetTape.clear();syncTow();Dark::shoot();
         }else if(k==35&&tow.phase==Tow::Done&&!streetTape.empty()){
             toggleReplay();syncTow();
         }else if(!replay&&k==49)streetTape.jump(tow);
@@ -436,7 +441,7 @@ static bool resultVisible(){
     }
     if(outdoors){
         if(k==15||(k==49&&hill.state==Canyon::Done&&!replay)){
-            Booth::slate=4;replay=false;hill=freshHill(hill.sling);hillTape.clear();syncHill();return;
+            Booth::slate=4;replay=false;hill=freshHill(hill.sling);hillTape.clear();syncHill();Dark::shoot();return;
         }
         if(k==35&&hill.state==Canyon::Done&&!hillTape.empty()){
             toggleReplay();syncHill();
@@ -448,13 +453,13 @@ static bool resultVisible(){
         if(match.enabled&&!match.settled)match.setup(game);
         else match.reset(game,match.enabled);
         tape.clear();rivalTape.clear();replay=false;
-        syncScene(game);self.hud.needsDisplay=YES;
+        syncScene(game);Dark::shoot();self.hud.needsDisplay=YES;
     }
     if((k==13||k==126)&&!replay&&game.mount()){self.hud.needsDisplay=YES;return;}
     if(k==35&&match.done(game)&&!tape.empty()){toggleReplay();syncScene(replay?tape[0]:game);}
     if(k==49&&!replay){
         if(match.enabled&&match.settled){
-            match.advance(game);tape.clear();rivalTape.clear();
+            match.advance(game);tape.clear();rivalTape.clear();Dark::shoot();
         }else if(match.done(game))[self action:15];
         else if(game.phase==Game::Ready){game.phase=Game::Drive;Booth::say(Booth::Action);}
         else game.eject(true);
@@ -692,6 +697,7 @@ static bool resultVisible(){
 #include "HomeCheck.h"
 #include "LayoutCheck.h"
 #include "SaveCheck.h"
+#include "NightCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -709,6 +715,8 @@ int main(int argc,char**argv){@autoreleasepool{
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
+    // And the hour the take is shot at.
+    if(const char *at=getenv("CLAIMS_HOUR"))Dark::hourOverride=atoi(at)%24;
     if(argc>1&&!strcmp(argv[1],"--contact")){
         // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair] | --contact handover [dodgem|golf|kick|lid] [performer]
         bool shots=false;const char *only=nullptr;int k=0,n=1;
@@ -718,6 +726,7 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
+    if(argc>1&&!strcmp(argv[1],"--nights"))return nightCheck(view,argc,argv);
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
     if(argc>1&&!strcmp(argv[1],"--screens"))return screenCheck(view);
     if(argc>1&&!strcmp(argv[1],"--saves"))return saveCheck(argc>2?argv[2]:nullptr,argc>3?argv[3]:nullptr);
@@ -1553,6 +1562,7 @@ int main(int argc,char**argv){@autoreleasepool{
         auto still=[&](NSString *name){
             [SCNTransaction flush];(void)view.snapshot;
             auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+            if(lateCovers())name=[name stringByAppendingString:@"Night"];
             NSData *jpeg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
             if(![jpeg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
         };
@@ -1575,6 +1585,9 @@ int main(int argc,char**argv){@autoreleasepool{
         [view selectEvent:26];roundGolf.phase=Golf::Drive;
         for(int i=0;i<265;i++)roundGolf.step(0,1);
         Links::sync();still(@"Golf");
+        [view selectEvent:22];matchCars.phase=Bumper::Driving;
+        for(int i=0;i<150;i++)matchCars.step(0,1);
+        syncArena();still(@"Riot");
         return 0;
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
