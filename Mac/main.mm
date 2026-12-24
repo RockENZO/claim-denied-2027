@@ -548,7 +548,7 @@ static bool resultVisible(){
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
             if(district.travel!=start)notice=nil;
             if(district.indoors)homeEvents(was);
-            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))){syncTown();self.hud.needsDisplay=YES;}
+            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))||(motion.enabled&&!district.driving&&district.idle>0)){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }

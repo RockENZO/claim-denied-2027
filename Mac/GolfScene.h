@@ -349,7 +349,8 @@ static void sync(){
         cameo.phase=Game::Fall;cameo.released=false;cameo.stature=1;cameo.side=w.side;cameo.time=g.clock+k*.7;cameo.fall=cameo.impact=0;
         for(int j=0;j<11;j++)cameo.body[j]=w.body[j]-w.p;
         extra={-1,k%3,keeperCloth[k]};
-        double risen=w.up.time/w.up.slow;for(int j=0;j<2;j++)extra.flat[j]=down?0:rising?float(easeIn((risen-(!j?2.4:w.up.prone?1.8:.3))/.45)):1;
+        double risen=w.up.time/w.up.slow;for(int j=0;j<2;j++)extra.flat[j]=down?0:rising?float(easeIn((risen-(!j?2.4:w.up.prone?1.8:.3))/.45)):float(People::level(w,j));
+        extra.limp=down?1:rising?float(1-Game::ease(risen/.6)):0;
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(auto hat=caps[k]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
@@ -360,9 +361,9 @@ static void sync(){
         driver.simdTransform=car.simdTransform;Buggy::dress(driver,seat,strain);
     }else{
         // Out of the seat: start from the pose that was drawn and let the tumbling body take over.
-        auto actor=g.man;actor.time=g.clock;double keep=1-Game::ease(g.age/.28);
+        auto actor=g.man;actor.time=g.clock;double keep=1-Game::ease(g.age/.28);extra.limp=float(1-keep);
         if(keep>0){auto from=g.seated();for(int i=0;i<11;i++)actor.body[i]=actor.body[i]+(g.world(seat.body[i])-g.world(from[i]))*keep;}
-        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.limp=-1;
     }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};

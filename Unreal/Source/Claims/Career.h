@@ -162,6 +162,9 @@ struct District {
         return at(a)*(1-f)+at(b)*f+V{0,.078*sin(M_PI*f),0};
     }
     double roomX=0,roomZ=1.3,strideBlend=0;
+    double idle=0;                                    // seconds spent standing about
+    // Walking pace indoors. The run between lots covers four metres a second.
+    static constexpr double pace=1.9;
     // The villa's glass has one open bay. Outside, a daybed and the planting close the two ends.
     static constexpr double doorLeft=-1.92,doorRight=-.01,rail=-6.76;
     double lean=0,leanTime=0;                          // hands on the terrace railing
@@ -172,7 +175,7 @@ struct District {
     void roamVilla(double a,double b,double right,double forward,double seconds){
         constexpr double inner=-3.22,outer=-3.92,left=doorLeft+.30,open=doorRight-.30;
         bool within=b>=inner,without=b<=outer;
-        double x=a+right*seconds*2.45,z=b-forward*seconds*2.45;
+        double x=a+right*seconds*pace,z=b-forward*seconds*pace;
         x=within?std::clamp(x,b>.67?-.96:-1.53,b>=1.5?4.5:2.27):without?std::clamp(x,-3.02,.92):std::clamp(x,left,open);
         bool door=x>=left&&x<=open;
         double low=within?x>2.27?1.5:door?rail+.34:inner:rail+.34;
@@ -282,14 +285,15 @@ struct District {
             double a=roomX,b=roomZ;
             if(villaRoom)roamVilla(a,b,right,forward,seconds);
             else{
-                roomX=std::clamp(a+right*seconds*2.45,-1.65+Rest::standing,2.14);
-                roomZ=std::clamp(b-forward*seconds*2.45,-1.62,1.82);
+                roomX=std::clamp(a+right*seconds*pace,-1.65+Rest::standing,2.14);
+                roomZ=std::clamp(b-forward*seconds*pace,-1.62,1.82);
             }
             if(mag>.01)heading=std::atan2(-right,forward);
             double moved=std::hypot(roomX-a,roomZ-b);
             strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);
             lean=std::clamp(lean+(atRail()&&moved<=1e-6&&strideBlend==0?seconds/.8:-seconds/.3),0.,1.);
             leanTime=lean>0?leanTime+seconds:0;
+            idle=strideBlend==0?idle+seconds:0;
             travel+=moved;return;
         }
         double start=distance,old=x;
@@ -310,7 +314,9 @@ struct District {
             else distance=start<50?44.2:55.8;
         }
         if(distance==0||distance==150)speed=0;
-        travel+=std::hypot(distance-start,x-old);
+        double moved=std::hypot(distance-start,x-old);travel+=moved;
+        strideBlend=driving?0:std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*6,0.,1.);
+        idle=!driving&&strideBlend==0?idle+seconds:0;
     }
 };
 }

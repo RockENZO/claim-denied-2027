@@ -1,5 +1,6 @@
 #pragma once
 #include "Vehicle.h"
+#include "Gait.h"
 #include <cstdint>
 namespace Roof {
 // Passers-by shared by the street and the yard: how they stand, take fright and get knocked over.
@@ -21,22 +22,27 @@ struct People {
     static double legs(Role r){return r==Cane?.75:2.5;}
     // Facing local -z, like every other pose in the game.
     static void stance(Role role,double phase,double alarm,double swing,double urgency,V *out){
-        double c=std::cos(phase),n=std::sin(phase);
+        // The recorded walk, shortened to this person's step: the right foot is out in front at phase 0.
+        double t=phase/(2*M_PI)+Gait::walkReach+.5,step=role==Cane?.37:.70,go=swing*(1-alarm);
+        auto moved=[&](int j,bool r){return (Gait::joint(Gait::walk,j,r,t)-Gait::mean(Gait::walk,j,r))*go;};
         out[0]={0,.95-.05*alarm,0};out[1]={0,1.35-.06*alarm,-.02+.05*alarm};out[2]={0,1.61-.06*alarm,-.03+.06*alarm};
+        for(int j=0;j<3;j++){V m=moved(j,false);out[j]=out[j]+V{m.x*.8,m.y*step,m.z*step};}
         if(role==Cane){out[1].z-=.09;out[2].z-=.15;out[2].y-=.03;}
         for(int k=0;k<2;k++){
-            double sign=k?1:-1,step=k?c:-c,lift=std::max(0.,(k?-n:n))*swing;
-            double reach=role==Cane?.13:.25;
-            V ankle={sign*(.12+.1*alarm),.15+.09*lift*(1-alarm),-step*reach*swing*(1-alarm)+sign*.12*alarm};
+            double sign=k?1:-1;
+            V foot=moved(Gait::Ankle,k),raised=Gait::joint(Gait::walk,Gait::Ankle,k,t);
+            V ankle={sign*(.12+.1*alarm),.15+std::max(0.,raised.y-.172)*step*go,foot.z*step+sign*.12*alarm};
             out[8+2*k]=ankle;
             V hip=out[0]+V{sign*.1,-.09,0},leg=ankle-hip;V along=unit(leg),bend=unit(V{0,0,-1}-along*dot(V{0,0,-1},along));
             out[7+2*k]=(hip+ankle)*.5+bend*std::sqrt(std::max(.0004,.395*.395-dot(leg,leg)*.25));
-            V elbow={sign*.27,1.06,.02+step*.10*swing},wrist={sign*.26,.83,-.10+step*.2*swing};
+            V fore=moved(Gait::Elbow,k),palm=moved(Gait::Wrist,k);
+            double arm=role==Cane?.45:.85;
+            V elbow=V{sign*.27,1.06,.02}+fore*arm,wrist=V{sign*.26,.83,-.10}+palm*arm;
             if(role==Sweeper){
                 // Both hands on the handle, brushing across the pavement.
                 double brush=.16*std::sin(phase);
                 elbow={sign*.27,1.06,-.14};wrist={brush*(k?1:.6)+.04*sign,k?.92:1.14,-.33};
-            }else if(role==Cane&&k){elbow={.25,1.07,-.08};wrist={.26,.86,-.26+.05*step*swing};}
+            }else if(role==Cane&&k){elbow={.25,1.07,-.08};wrist={.26,.86,-.26+palm.z*.2};}
             // One hand shields the face, the other reaches out for balance.
             double flail=.04*std::sin(phase*2+k*2);
             V wideElbow={sign*.36,1.19+flail,-.12};
@@ -49,6 +55,8 @@ struct People {
             out[4+2*k]=out[3+2*k]+unit(wrist-out[3+2*k])*(pose[4]-pose[3]).len();
         }
     }
+    // How level a walking shoe is drawn: flat while it bears weight, free to peel and swing once it lifts.
+    static double level(const Walker &w,int k){return 1-.85*Game::ease((w.body[8+2*k].y-w.p.y-.158)/.05)*w.gait*(1-w.alarm);}
     // Commit to a direction, then brake even if the threat disappears in one tick.
     static V evade(Walker &w,double speed){
         V delta=w.escape*speed-w.drift;
