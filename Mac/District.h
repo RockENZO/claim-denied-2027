@@ -10,7 +10,7 @@ static int colors[]={0xae1733,0xc86b20,0x196663,0x403058};
 static void makeTown(){
     neighborhood=[SCNScene scene];auto stage=neighborhood.rootNode;
     localCamera=node(stage,nil,{},0);localCamera.camera=showLens();localCamera.camera.zFar=190;
-    panorama=[sky clone];[stage addChildNode:panorama];
+    panorama=[sky clone];unmirrored(panorama,true);[stage addChildNode:panorama];
     neighborhood.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;
     neighborhood.fogColor=rgb(0xd8c5ae);neighborhood.fogStartDistance=40;neighborhood.fogEndDistance=120;
     townSun=[keyLight clone];townSun.light=[keyLight.light copy];[stage addChildNode:townSun];
@@ -94,12 +94,49 @@ static void makeTown(){
     footShadow=oval(stage,{}, {.4,.006,.32},blackInk);footShadow.opacity=.28;
     ride=motor(stage,SedanB,0x255289,true);
 }
+// Scans differ in how much cloth, rucksack or glove sits between bone and surface. Pose each performer once
+// against the pouf and the railing, read the skin back, and keep the correction.
+struct Fit {int cast=-1;uint32_t salt=0;double settle=0,gripY=0,gripZ=0,belly=0;};
+static Fit fit;
+static void fitBody(const Claims::Performer &who){
+    if(fit.cast==life.cast&&fit.salt==life.salt)return;
+    fit={life.cast,life.salt};
+    Rest rest;rest.wear(who);Game w;w.phase=Game::Fall;w.stature=who.stature();
+    auto pose=[&](double y){
+        for(int i=0;i<11;i++)w.body[i]=rest.body[i]+V{0,0,Rest::standing};
+        w.side=rest.side;extra.flat[0]=extra.flat[1]=1;held.on=held.pavement=true;
+        held.under=[y](F3 q){return y-q.y;};
+        animateRunner(w,resident,fabric);held={};extra.flat[0]=extra.flat[1]=0;
+    };
+    for(int i=0;i<4;i++){
+        rest.settle=fit.settle;rest.perch(1,Pouf::top,rest.inset());pose(.0015);
+        fit.settle=std::clamp(fit.settle+Pouf::deepest(resident)-Pouf::give(who.mass),-.14,.08);
+    }
+    constexpr double height=1.096+.008,far=.34;   // above the deck, in front of the feet
+    for(int i=0;i<6;i++){
+        rest.gripY=fit.gripY;rest.gripZ=fit.gripZ;rest.belly=fit.belly;rest.railing(1,height-.016,far);extra.rail=true;pose(-.018);extra.rail=false;
+        auto src=[resident.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        auto bytes=(const char*)src.data.bytes+src.dataOffset;double tip=9,palm=9,front=9;
+        for(int pass=0;pass<2;pass++)for(NSInteger k=0;k<src.vectorCount;k++){
+            float q[3];memcpy(q,bytes+k*src.dataStride,12);
+            if(std::abs(q[0])<.17&&std::abs(q[1]-1.09)<.06)front=std::min(front,double(q[2]));
+            if(std::abs(q[0])<.17||q[1]<.92||q[1]>1.3||q[2]>-.12)continue;
+            if(!pass)tip=std::min(tip,double(q[2]));
+            else if(std::abs(q[2]+far)<.028)palm=std::min(palm,double(q[1]));
+        }
+        // Finger ends reach four centimetres past the middle of the rail.
+        // A big stomach stops two centimetres short of it.
+        if(front<9)fit.belly=std::clamp(fit.belly-(front+far-.044),0.,.16);
+        if(tip<9)fit.gripZ=std::clamp(fit.gripZ-.8*(tip+far+.04),-.14,.14);
+        if(palm<9)fit.gripY=std::clamp(fit.gripY-.8*(palm-(1.096-.004)),-.10,.10);
+    }
+}
 static void syncTown(){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     auto &d=district;
     V p={d.x,std::abs(d.x)>5.5?.06:0.,-d.distance};
     if(d.indoors){
-        dressRoom();p=roomOrigin()+V{d.roomX,.02,d.roomZ};
+        dressRoom();p=roomOrigin()+V{d.roomX,d.floorY(),d.roomZ};
     }
     for(int i=0;i<2;i++)if(suite[i])suite[i].hidden=!d.indoors||i!=int(life.home);
     resident.hidden=footShadow.hidden=d.driving;ride.hidden=!d.driving;
@@ -121,39 +158,61 @@ static void syncTown(){
         auto who=life.performer();
         walker.stature=who.stature();
         walker.time=d.travel/2.45;
+        if(d.villaRoom&&d.indoors)fitBody(who);
+        // Standing still, both soles rest on whatever floor this is.
+        auto footing=[&](double y){held.on=held.pavement=true;held.under=[y](F3 q){return y-q.y;};};
+        if(d.indoors){extra.flat[0]=extra.flat[1]=float(1-gait);footing(.0015);}
         bool abed=d.indoors&&d.errand==District::Bed&&d.nap>0,atStove=d.indoors&&d.errand==District::Stove&&d.reach>0;
         double facing=d.heading;
         if(d.indoors&&d.seat>0){
             // Hips on the pouf, shoes on the rug in front of it, whatever the leg length.
-            Rest rest;rest.wear(who);
-            double sit=Game::ease(d.seat),blend=Game::ease(d.seat*5);
-            rest.perch(d.seat,.461,rest.inset(),motion.enabled&&d.seated?.012*sin(d.seatTime*1.89):0);
+            Rest rest;rest.wear(who);rest.settle=fit.settle;
+            double blend=Game::ease(d.approach()*5);
+            rest.perch(d.lower(),Pouf::top,rest.inset(),motion.enabled&&d.seated?.012*sin(d.seatTime*1.89):0);
             walker.time+=d.seatTime;
             for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
-            walker.side=rest.side;extra.flat[0]=extra.flat[1]=float(blend);
-            facing+=std::remainder(-2.93-facing,2*M_PI)*Game::ease(std::min(1.,2*d.seat));
-            p=p*(1-sit)+(roomOrigin()+V{-1.626,.024,2.666})*sit;
+            walker.side=rest.side;extra.flat[0]=extra.flat[1]=1;
+            facing=d.chairYaw(d.approach());
+            V base=d.chairPath(d.approach());p=roomOrigin()+base;
+            for(int leg=0;leg<2;leg++){
+                V delta=d.chairFoot(leg,walker.stature)-base;
+                V foot={delta.x*cos(facing)-delta.z*sin(facing),delta.y,delta.x*sin(facing)+delta.z*cos(facing)};
+                V &ankle=walker.body[8+2*leg];
+                walker.body[7+2*leg]=walker.body[7+2*leg]+(foot-ankle)*(.5*blend);
+                ankle=ankle+(foot-ankle)*blend;
+                extra.toe[leg]=float(d.chairToe(leg)-facing);
+            }
+            footing(.0255-base.y);
+        }else if(d.indoors&&d.lean>0){
+            Rest rest;rest.wear(who);rest.gripY=fit.gripY;rest.gripZ=fit.gripZ;rest.belly=fit.belly;
+            rest.railing(d.lean,1.096-d.floorY(),d.roomZ-District::rail,motion.enabled?.008*sin(d.leanTime*1.6):0);
+            double blend=Game::ease(d.lean*4);
+            for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
+            walker.side=rest.side;footing(-.01-d.floorY());extra.rail=true;
+            facing=std::remainder(facing,2*M_PI)*(1-Game::ease(d.lean));
         }else if(abed||atStove){
-            Rest rest;rest.wear(who);
+            Rest rest;rest.wear(who);if(abed&&d.villaRoom)rest.ground=District::bedRug;
             double blend=Game::ease(abed?d.nap*12:d.reach*4);
             V shift={0,0,atStove?Rest::standing:0};
             if(abed){
                 rest.recline(d.nap,d.bedDepth(),motion.enabled?.010*sin(d.asleep*1.7):0);
                 // Eyes shut once the head is down.
                 if(d.nap>.93)walker.time=1.8+3.2-look*.49;
-                p=roomOrigin()+V{d.bedX(),.02*(1-blend),d.bedZ()};
+                p=roomOrigin()+V{d.bedX(),0,d.bedZ()};
+                for(auto &q:walker.body)q.y+=d.floorY()/walker.stature;
+                footing(rest.ground+.0015);
             }else rest.reach(d.reach,{.12,.845,-Rest::standing-(2.60-District::stoveX)});
             for(int i=0;i<11;i++)walker.body[i]=(walker.body[i]*walker.stature+V{0,0,abed?-Rest::standing:0})*(1-blend)+(rest.body[i]+shift)*blend;
             walker.side=rest.side;
-            float level=abed?float(Game::ease((.46-d.nap)/.14)*blend):float(blend);
+            float level=abed?float(Game::ease((.46-d.nap)/.14)):1.f;
             extra.flat[0]=extra.flat[1]=level;
         }else for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
-        extra.flat[0]=extra.flat[1]=0;
+        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=0;extra.rail=false;held={};
         if(d.indoors){
             int id=life.home;
             beds[id].press(resident,abed?d.nap:0,id?d.bedX()-2.95:-.12-d.bedZ());
-            if(!id)hob.sync(d);
+            if(!id)hob.sync(d);else pouf.press(resident,d.lower());
             // Lamps go down for the night, and for anybody standing right beside one.
             for(auto &l:bedLamps[id]){
                 double far=std::hypot(d.roomX-l.first.position.x,d.roomZ-l.first.position.z);
@@ -163,10 +222,12 @@ static void syncTown(){
         }
         resident.position=xyz(p);resident.eulerAngles=xyz({0,facing,0});
         footShadow.position=xyz(p+V{0,.023,0});
-        if(abed)footShadow.hidden=YES;
+        if(abed||d.outside())footShadow.hidden=YES;
+        static bool beyond=false;
+        if(beyond!=d.outside()){beyond=d.outside();unmirrored(resident,beyond);}
     }
     V eye={p.x*.57,d.driving?5.8:3.45,p.z+(d.driving?10.5:6.7)};
-    localCamera.position=xyz(eye);localCamera.camera.fieldOfView=55;
+    localCamera.camera.screenSpaceAmbientOcclusionBias=.025;localCamera.position=xyz(eye);localCamera.camera.fieldOfView=55;
     [localCamera lookAt:xyz({p.x*.86,1,p.z-3.1})];
     int location=d.nearby();
     if(confirmBuy&&location>=0){
@@ -175,6 +236,7 @@ static void syncTown(){
         localCamera.position=xyz(eye);
         [localCamera lookAt:xyz({side*11,3.4,z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
+    double glazed=0;   // how much of the view is glass
     if(d.indoors){
         eye=roomOrigin()+V{(motion.enabled?.14*d.roomX:0)+(life.home?-1.52:-.28),life.home?2.78:2.12,life.home?7.44:6.2};
         double lean=motion.enabled?Game::ease(d.seat):0;
@@ -183,6 +245,13 @@ static void syncTown(){
         // Follow into the aisle beyond the bed.
         double aisle=life.home?1.1*std::max(0.,d.roomX-2.1):0;
         eye.x+=aisle;focus.x+=aisle;
+        // Step up to the glass, then through the open bay.
+        if(d.villaRoom){
+            double out=Game::ease((-2.2-d.roomZ)/1.9);
+            eye=eye*(1-out)+(roomOrigin()+V{std::clamp(.8*d.roomX-.45,-2.6,1.4),1.92,-1.05})*out;
+            focus=focus*(1-out)+V{d.roomX,.90,d.roomZ-.7}*out;
+            glazed=out;
+        }
         // Move in for the bed and the stove.
         if(d.errand!=District::Idle){
             bool abed=d.errand==District::Bed;double t=abed?d.nap*1.7:d.reach;
@@ -192,6 +261,8 @@ static void syncTown(){
             double k=abed?1:.62;
             eye=eye*(1-k*t)+(roomOrigin()+near)*(k*t);focus=focus*(1-k*t)+aim*(k*t);
         }
+        // At the outdoor bias, creased cloth and anything behind a mirror pane shade themselves black.
+        localCamera.camera.screenSpaceAmbientOcclusionBias=.07+.05*glazed;
         localCamera.position=xyz(eye);localCamera.camera.fieldOfView=life.home?46:44;
         [localCamera lookAt:xyz(roomOrigin()+focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }

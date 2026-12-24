@@ -72,5 +72,42 @@ int main(){
         assert(!d.busy()&&!d.burnt);
         d.enter(true);assert(!d.useStove());
     }
-    puts("Bed, seat and stove passed for 64 bodies");
+    // Terrace: the doorway is the only way out, the railing the only end of it.
+    {
+        auto stroll=[](District &d,double x,double y,int n,double dt){
+            for(int i=0;i<n;i++){
+                double from=d.roomZ;d.step(x,y,dt);
+                // Between the panes only inside the opening.
+                if(d.roomZ<-3.22&&d.roomZ>-3.92)assert(d.roomX>=District::doorLeft+.299&&d.roomX<=District::doorRight-.299);
+                assert(d.roomZ>=District::rail+.34-1e-9&&(!d.outside()||(d.roomX>=-3.02-1e-9&&d.roomX<=.92+1e-9)));
+                assert(std::abs(d.roomZ-from)<=2.45*dt+1e-9);
+            }
+        };
+        for(double dt:{1/120.,1/20.}){
+            int n=int(5/dt);
+            for(double x:{-1.5,.5,2.}){                       // behind the glass: no way through
+                District d;d.enter(true);d.roomX=x;d.roomZ=-2;stroll(d,0,1,n,dt);
+                assert(d.outside()==(x==-1.5));
+            }
+            District d;d.enter(true);d.roomX=-1;d.roomZ=0;stroll(d,0,1,n,dt);
+            assert(d.outside()&&d.atRail()&&!d.atBed()&&!d.atLight()&&!d.lieDown(1)&&!d.useStove());
+            stroll(d,0,0,int(3/dt),dt);assert(d.lean==1);
+            stroll(d,-1,0,1,dt);assert(d.lean<1);             // walking off lets go
+            for(int corner=0;corner<4;corner++)stroll(d,corner&1?1:-1,corner&2?1:-1,n,dt);
+            unsigned seed=7;
+            for(int k=0;k<400;k++){seed=seed*1664525u+1013904223u;
+                stroll(d,(int(seed>>8)%3)-1,(int(seed>>16)%3)-1,int(.4/dt),dt);}
+            District flat;flat.enter();flat.roomX=-1;for(int i=0;i<n;i++)flat.step(0,1,dt);
+            assert(!flat.outside()&&!flat.atRail()&&flat.lean==0);
+        }
+        for(int i=0;i<64;i++){
+            auto who=Claims::Performer::make(i,721);Rest r;r.wear(who);r.railing(1,1.088,.34);assert(r.strain<.01);
+            for(double x:{-1.53,-.96,-.76})for(double z:{.71,1.8})for(int leg=0;leg<2;leg++)for(int k=0;k<288;k++){
+                District d;d.enter(true);d.roomX=x;d.roomZ=z;assert(d.atLight());
+                d.seat=k/288.;V a=d.chairFoot(leg,who.stature());
+                d.seat=(k+1)/288.;V b=d.chairFoot(leg,who.stature());assert((a-b).len()*120<6.2);   // a brisk step, never a jump
+            }
+        }
+    }
+    puts("Bed, seat, stove and terrace passed for 64 bodies");
 }

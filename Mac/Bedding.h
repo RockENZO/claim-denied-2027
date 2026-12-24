@@ -223,3 +223,72 @@ struct Hob {
     }
 };
 static Hob hob;
+
+// A rounded upholstered shell, separate from the static villa so the welt moves with the seat.
+struct Pouf {
+    SCNNode *cover=nil;
+    double depth=0;
+    static constexpr double top=.461;
+    static constexpr int N=41;
+    double dent[N][N]{};
+    double sample(double x,double z)const{
+        double a=std::clamp(x*50+20,0.,39.999),b=std::clamp(z*50+20,0.,39.999);
+        int i=int(a),j=int(b);double u=a-i,v=b-j;
+        return (dent[i][j]*(1-u)+dent[i+1][j]*u)*(1-v)+(dent[i][j+1]*(1-u)+dent[i+1][j+1]*u)*v;
+    }
+    // Every bit of skin over the seat, as footprint position and distance below the top of the cushion.
+    template<class F> static void under(SCNNode *actor,F each){
+        auto src=[actor.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        const char *bytes=(const char*)src.data.bytes+src.dataOffset;
+        for(NSInteger k=0;k<src.vectorCount;k++){
+            float q[3];memcpy(q,bytes+k*src.dataStride,12);
+            if(q[1]>top+.2||q[2]<.39||q[2]>.96)continue;
+            double x=.154+cos(-2.93)*q[0]+sin(-2.93)*q[2],z=.716-sin(-2.93)*q[0]+cos(-2.93)*q[2];
+            if(std::abs(x)<=.39&&std::abs(z)<=.39)each(x,z,top-(q[1]+.024));
+        }
+    }
+    static double deepest(SCNNode *actor){double d=-.2;under(actor,[&](double,double,double v){d=std::max(d,v);});return d;}
+    // Heavier people sit deeper.
+    static double give(double mass){return std::clamp(.020+.0009*(mass-70),.014,.065);}
+    void press(SCNNode *actor,double lowering){
+        if(!cover||(!lowering&&!depth&&cover.geometry))return;
+        double old=depth;depth=0;
+        if(lowering>0||old>0)memset(dent,0,sizeof dent);
+        if(lowering>0){
+            under(actor,[&](double x,double z,double d){
+                if(d<=0||d>.14)return;
+                depth=std::max(depth,d);
+                int a=int(x*50+20),b=int(z*50+20);
+                for(int i=std::max(0,a-8);i<=std::min(40,a+9);i++)
+                    for(int j=std::max(0,b-8);j<=std::min(40,b+9);j++){
+                        double dx=(i-20)*.02-x,dz=(j-20)*.02-z;
+                        dent[i][j]=std::max(dent[i][j],d*(1-Game::ease((sqrt(dx*dx+dz*dz)-.025)/.15)));
+                    }
+            });
+        }
+        if(!old&&!depth&&cover.geometry)return;
+        constexpr int cols=81,rows=32;
+        std::vector<V> points;std::vector<simd_float3> tint;
+        for(int i=0;i<rows;i++)for(int j=0;j<cols;j++){
+            double angle=2*M_PI*j/(cols-1),x=cos(angle),z=sin(angle);
+            double radius=1/std::pow(x*x*x*x+z*z*z*z,.25);
+            double edge=std::max(0.,(i-20)/11.);
+            double r=i<=20?.001+.016*i:.321+.073*sin(edge*M_PI);
+            double crease=pow(.5+.5*cos(29*angle+.6*sin(9*edge)),7);
+            r+=(depth*.19-.006*crease)*sin(edge*M_PI);
+            if(i==21||i==29)r+=.006;
+            x*=r*radius;z*=r*radius;
+            double depression=sample(x,z);
+            double h=top-.355*Game::ease(edge)-depression*(1-Game::ease(edge*2));
+            points.push_back({x,h,z});
+            auto color=Bedding::shade(i==21||i==29?0x61341f:i<=20?0xb77d52:0xa36542);
+            tint.push_back(color*float(1-.11*crease*edge-std::min(.34,3*depression)));
+        }
+        SCNMaterial *m=cover.geometry?cover.geometry.firstMaterial:Bedding::linen();
+        cover.geometry=Bedding::mesh(points,tint,rows,cols,true,.041);cover.geometry.firstMaterial=m;
+    }
+    void make(SCNNode *room){
+        cover=node(room,nil,{-1.78,0,1.95},0);press(nil,0);
+    }
+};
+static Pouf pouf;

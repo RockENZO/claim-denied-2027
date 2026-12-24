@@ -134,7 +134,54 @@ struct District {
     // The street position stays parked outside. Indoor coordinates use the same controls.
     bool indoors=false,villaRoom=false,lightOn=false,seated=false;
     double seat=0,seatTime=0;
+    static constexpr double chairSeconds=2.4;
+    double approach()const{return std::min(1.,seat/.7);}
+    double lower()const{return std::max(0.,(seat-.7)/.3);}
+    // Eight alternating steps along the open side of the pouf. Same path on the way out.
+    V chairPath(double t)const{
+        double u=Game::ease(t);
+        return {roomX+(-1.626-roomX)*u+.29*sin(M_PI*u),.02+.004*u,roomZ+(2.666-roomZ)*u};
+    }
+    double chairYaw(double t)const{return heading+std::remainder(-2.93-heading,2*M_PI)*Game::ease(t);}
+    // Where this foot was last put down, where it goes next, and how far along it is.
+    double chairStep(int leg,double &from,double &to)const{
+        double u=8*approach();int step=2*int(std::floor((u-leg)/2))+leg;
+        if(step<0||step>=8){from=to=step>=8;return 0;}
+        from=std::max(0,step-1)/8.;to=step>=6?1.:(step+1)/8.;
+        return Game::ease(u-step);
+    }
+    double chairToe(int leg)const{
+        double a,b,f=chairStep(leg,a,b);return chairYaw(a)+(chairYaw(b)-chairYaw(a))*f;
+    }
+    V chairFoot(int leg,double k)const{
+        auto at=[&](double t){
+            double yaw=chairYaw(t),x=(leg?1:-1)*.115*k;
+            return chairPath(t)+V{x*cos(yaw),Rest::ankle*k,-x*sin(yaw)};
+        };
+        double a,b,f=chairStep(leg,a,b);
+        return at(a)*(1-f)+at(b)*f+V{0,.078*sin(M_PI*f),0};
+    }
     double roomX=0,roomZ=1.3,strideBlend=0;
+    // The villa's glass has one open bay. Outside, a daybed and the planting close the two ends.
+    static constexpr double doorLeft=-1.92,doorRight=-.01,rail=-6.76;
+    double lean=0,leanTime=0;                          // hands on the terrace railing
+    bool outside()const{return indoors&&villaRoom&&roomZ<-3.6;}
+    bool atRail()const{return outside()&&roomZ<=rail+.35&&std::abs(std::remainder(heading,2*M_PI))<.6;}
+    double floorY()const{return outside()?.008:villaRoom&&roomX>2.4?bedRug:.02;}
+    static constexpr double bedRug=.0385;
+    void roamVilla(double a,double b,double right,double forward,double seconds){
+        constexpr double inner=-3.22,outer=-3.92,left=doorLeft+.30,open=doorRight-.30;
+        bool within=b>=inner,without=b<=outer;
+        double x=a+right*seconds*2.45,z=b-forward*seconds*2.45;
+        x=within?std::clamp(x,b>.67?-.96:-1.53,b>=1.5?4.5:2.27):without?std::clamp(x,-3.02,.92):std::clamp(x,left,open);
+        bool door=x>=left&&x<=open;
+        double low=within?x>2.27?1.5:door?rail+.34:inner:rail+.34;
+        double high=without&&!door?outer:x<-.96&&b<=.67?.67:1.82;
+        z=std::clamp(z,low,high);
+        // Coming in, the lounge is a touch narrower than the opening.
+        if(z>inner)x=std::max(x,-1.53);
+        roomX=x;roomZ=z;
+    }
     // Things the actor walks over to and does with their own hands and back.
     enum Errand {Idle,Bed,Stove} errand=Idle;
     static constexpr double lieTime=3.1,riseTime=2.7,boilTime=7,burnTime=16,wakeAfter=1.7;
@@ -209,10 +256,10 @@ struct District {
                 nap=std::min(1.,nap+seconds/lieTime);
         }
     }
-    bool atBed()const{return indoors&&(villaRoom?roomX>1.78&&(roomX>2.3||(roomZ> -1.26&&roomZ<1.12)):roomX<-.48&&roomZ<.36);}
+    bool atBed()const{return indoors&&(villaRoom?roomZ>-3.&&roomX>1.78&&(roomX>2.3||(roomZ> -1.26&&roomZ<1.12)):roomX<-.48&&roomZ<.36);}
     bool atLight()const{return indoors&&(villaRoom?roomX<-.75&&roomZ>.7:roomX>1.45&&roomZ<1.13);}
     void enter(bool villa=false){
-        seated=lightOn=false;seat=seatTime=0;
+        seated=lightOn=false;seat=seatTime=lean=leanTime=0;
         errand=Idle;resting=burner=burnt=turned=false;nap=asleep=reach=heat=boil=0;
         villaRoom=villa;
         indoors=true;driving=false;speed=heading=strideBlend=0;roomX=0;roomZ=1.3;
@@ -228,20 +275,21 @@ struct District {
             if(!villaRoom)cook(seconds);
             if(errand!=Idle){attend(mag,seconds);return;}
             if(seat>0||seated){
-                seat=std::clamp(seat+(seated?1:-1)*seconds/.54,0.,1.);
+                seat=std::clamp(seat+(seated?1:-1)*seconds/chairSeconds,0.,1.);
                 seatTime=seat>0?seatTime+seconds:0;
                 strideBlend=0;return;
             }
             double a=roomX,b=roomZ;
-            // Keep the passage behind the lounge clear, including diagonal steps.
-            roomX=std::clamp(a+right*seconds*2.45,villaRoom?(b>.67?-.96:-1.53):-1.65+Rest::standing,
-                             villaRoom?(b>=1.5?4.5:2.27):2.14);
-            // The far side of the villa bed is a narrow aisle along its open edge.
-            roomZ=std::clamp(b-forward*seconds*2.45,villaRoom?(roomX>2.27?1.5:-2.63):-1.62,
-                             villaRoom&&roomX<-.96?.67:1.82);
+            if(villaRoom)roamVilla(a,b,right,forward,seconds);
+            else{
+                roomX=std::clamp(a+right*seconds*2.45,-1.65+Rest::standing,2.14);
+                roomZ=std::clamp(b-forward*seconds*2.45,-1.62,1.82);
+            }
             if(mag>.01)heading=std::atan2(-right,forward);
             double moved=std::hypot(roomX-a,roomZ-b);
             strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);
+            lean=std::clamp(lean+(atRail()&&moved<=1e-6&&strideBlend==0?seconds/.8:-seconds/.3),0.,1.);
+            leanTime=lean>0?leanTime+seconds:0;
             travel+=moved;return;
         }
         double start=distance,old=x;

@@ -15,6 +15,8 @@ struct Rest {
     static constexpr double bed=.50;                    // top of the bedding, both homes
     double stature=1,heft=1;
     double back=.127,rear=.237,palm=.03;                         // body thickness behind the spine and below the hips
+    double ground=0;                        // rug under the feet, when the bed stands on one
+    double settle=0,gripY=0,gripZ=0,belly=0;        // fitted on the skinned body: seat height, wrists on the railing, room for the stomach
     std::array<V,11> body{};
     V side{1,0,0};
     double strain=0;   // furthest any limb target was beyond its reach, metres
@@ -75,10 +77,10 @@ struct Rest {
         }
     }
     Pose stand()const{
-        double k=stature;Pose p;p.hip={0,.955*k,-standing-.01};p.pitch=.02;
+        double k=stature;Pose p;p.hip={0,.955*k+ground,-standing-.01};p.pitch=.02;
         for(int s=0;s<2;s++){
             double sign=s?1:-1;
-            p.foot[s]={sign*.115*k,ankle*k,-standing};p.knee[s]={sign*.1,0,-1};
+            p.foot[s]={sign*.115*k,ankle*k+ground,-standing};p.knee[s]={sign*.1,0,-1};
             p.hand[s]=p.hip+V{sign*.27*k,-.075*k,-.07*k};p.elbow[s]={sign*.5,-.2,1};
         }
         return p;
@@ -89,7 +91,7 @@ struct Rest {
         p.hip={0,height-give+rear*k,inset};p.pitch=.16;p.nod=.05;
         for(int s=0;s<2;s++){
             double sign=s?1:-1;
-            p.foot[s]={sign*.135*k,ankle*k,-standing};p.knee[s]={sign*.12,.9,-.6};
+            p.foot[s]={sign*.135*k,ankle*k+ground,-standing};p.knee[s]={sign*.12,.9,-.6};
             p.hand[s]={sign*.17*k,p.hip.y+.085*k,inset-.25*k};p.elbow[s]={sign*1.,-.35,.5};
         }
         return p;
@@ -113,6 +115,8 @@ struct Rest {
         double k=stature;
         Pose key[7];constexpr double at[]={0,.15,.31,.42,.60,.80,1};
         key[0]=stand();key[2]=sit(bed,.15*k*k*k,sink()*1.25);key[6]=lie(depth);
+        // Short legs perch on the edge: further back, the thighs would press through it.
+        key[2].hip.z-=.9*std::max(0.,.95-k);
         // Lowering: hips back and trunk forward keep the weight over the feet.
         key[1]=(key[0]+key[2])*.5;key[1].hip.z-=.02;key[1].pitch=.62;key[1].nod=-.2;
         for(int s=0;s<2;s++)key[1].hand[s]=key[1].hip+V{(s?1:-1)*.2*k,.06*k,-.31*k};
@@ -143,7 +147,7 @@ struct Rest {
         double h=at[i+1]-at[i],u=(t-at[i])/h,u2=u*u,u3=u2*u;
         Pose p=key[i]*(2*u3-3*u2+1)+tangent(i)*(h*(u3-2*u2+u))+key[i+1]*(3*u2-2*u3)+tangent(i+1)*(h*(u3-u2));
         // Planted soles stay planted until the legs lift.
-        if(t<=at[2])for(int s=0;s<2;s++)p.foot[s]={(s?1:-1)*(.115+.02*Game::ease(t/at[2]))*k,ankle*k,-standing};
+        if(t<=at[2])for(int s=0;s<2;s++)p.foot[s]={(s?1:-1)*(.115+.02*Game::ease(t/at[2]))*k,ankle*k+ground,-standing};
         // Keep shoes above the bedding whenever they are over it, and off its side on the way.
         double sole=bed+(.14-.058*Game::ease((t-.7)/.3))*k;
         if(t>at[2])for(auto &f:p.foot)f.y+=std::max(0.,sole-f.y)*Game::ease((f.z+.30)/.26);
@@ -156,9 +160,21 @@ struct Rest {
     void perch(double t,double height,double inset,double breath=0){
         double u=Game::ease(t);
         Pose a=stand(),b=sit(height,inset,.03);
+        b.hip.y+=settle;
         a=a*(1-u)+b*u;a.pitch+=.5*std::sin(M_PI*u)+breath;a.nod-=.2*std::sin(M_PI*u);
-        for(int s=0;s<2;s++)a.foot[s]={(s?1:-1)*(.115+.02*u)*stature,ankle*stature,-standing};
+        for(int s=0;s<2;s++)a.foot[s]={(s?1:-1)*.115*stature,ankle*stature,-standing};
         solve(a);
+    }
+    // Both hands on a railing: height above the floor, distance in front of the feet.
+    void railing(double t,double height,double far,double breath=0){
+        double k=stature,u=Game::ease(t);
+        Pose p=stand();p.hip.z+=(belly-.035)*u;p.pitch+=(.10+.10*k+breath)*u;p.nod-=.12*u;
+        for(int s=0;s<2;s++){
+            double sign=s?1:-1;V wrist={sign*(.29+.03*k),height+.02+palm+gripY,-standing-far+.075+gripZ};
+            p.hand[s]=p.hand[s]+(wrist-p.hand[s])*u+V{0,.16*std::sin(M_PI*u),0};
+            p.elbow[s]=V{sign*.5,-.2,1}*(1-u)+V{sign*.9,-.7,.5}*u;
+        }
+        solve(p);
     }
     // Stand and touch a point in front with the right hand. The trunk leans only as far as needed.
     void reach(double t,V target){

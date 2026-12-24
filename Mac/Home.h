@@ -3,6 +3,9 @@ static SCNNode *suite[2];
 static V roomOrigin(){return {0,0,life.home?320.:240.};}
 #include "Interior.h"
 #include "Bedding.h"
+#include "Textile.h"
+#include "Terrace.h"
+#include "Villa.h"
 static SCNNode *rental(){
     auto room=[SCNNode node];
     int wood=0x947053,wall=0xb9a38a,trim=0x523c32;
@@ -42,10 +45,13 @@ static SCNNode *rental(){
         auto print=node(room,[SCNPlane planeWithWidth:.98 height:.56],{x,2.15,-2.875},white);
         print.geometry.firstMaterial.diffuse.contents=surface(i?@"Downhill":@"Checkout");
     }
-    for(int side:{-1,1})for(int fold=0;fold<6;fold++){
-        double x=centre+side*(width*.5+.04*fold);
-        box(room,{x,1.51+sill*.5,-2.66-.045*(fold%2)},{.07,3.05-sill,.09},fold%2?linen:0xb2a388,.027);
+    auto soft=[SCNNode node];
+    for(int side:{-1,1}){
+        double x=centre+side*(width*.5+.075);
+        Textile::curtain(soft,x-.165,x+.165,-2.595,3.045,.90,linen,accent);
+        oval(room,{centre+side*1.62,3.06,-2.60},{.034,.034,.034},trim);
     }
+    pipe3(room,{centre-1.62,3.06,-2.60},{centre+1.62,3.06,-2.60},.014,trim);
     for(double y:{sill,2.95})box(room,{centre,y,-2.83},{width+.19,.09,.17},trim);
     for(int i=-2;i<=2;i++)box(room,{centre+i*width*.25,(2.95+sill)*.5,-2.83},{.05,2.95-sill,.09},trim);
     for(int i=0;i<10;i++)box(room,{centre,2.9-i*.07,-2.72},{width,.035,.09},0xd1bfa3);
@@ -78,8 +84,7 @@ static SCNNode *rental(){
             double z=.02+i*.32;
             pipe3(room,{-3.43,1.85,z},{-3.25,1.88,z},.026,trim);
             if(i==1||i==3){
-                for(int j=0;j<5;j++)box(room,{-3.31+.014*(j%2),1.41,z+.055*(j-2)},
-                    {.066,.9-.034*(j%2),.065},i==1?linen:accent,.022);
+                Textile::towel(soft,{-3.31,1.90,z},.86,i==1?linen:accent,i==1?accent:paper,i);
             }
         }
         for(int i=0;i<14;i++)for(int j=0;j<5;j++)box(room,{3.46,1.08+j*.183,-1.63+i*.194},
@@ -129,6 +134,8 @@ static SCNNode *rental(){
         plant({1.69,0,-2.43},.82);
     }
     auto set=room.flattenedClone;
+    [set addChildNode:soft.flattenedClone];
+    pane(set,{centre,(sill+2.95)*.5,-2.86},width,2.95-sill,.45);
     spill(set,{-.99,1.31,-2.966},1.49,2.07,0,.43);
     bedLamps[0].push_back({roomLight(set,{-.99,1.2,-2.08},0xffb669,275,3.7),275});
     roomShade(set,{-2.46,.004,-1.22},2.98,4.27);
@@ -142,7 +149,7 @@ static void dressRoom(){
     if(!set){
         set=id?hillsRoom():rental();
         set.position=xyz(roomOrigin());[neighborhood.rootNode addChildNode:set];
-        beds[id].make(set);if(!id)hob.make(set);
+        beds[id].make(set);if(!id)hob.make(set);else pouf.make(set);
         V pos=id?V{-2.06,1.42,1.32}:V{3.21,1.84,-.43};
         if(id){
             pipe3(set,{-2.06,.03,1.32},pos,.018,0x9b7447);
@@ -180,7 +187,7 @@ static void drawHome(){
     overlay(0,595,1280,125,blackInk,.87);
     auto &d=district;
     bool abed=d.errand==District::Bed,cooking=d.errand==District::Stove;
-    NSString *line=abed?(d.nap>=1?(notice?:@"Out cold. For once, on purpose."):d.resting?@"Nobody yelled action. Enjoy it.":@"Five more minutes. Denied."):
+    NSString *line=d.outside()?d.lean>.5?@"Best view in town. The railing is not a stunt.":@"Fresh air. Billed separately.":abed?(d.nap>=1?(notice?:@"Out cold. For once, on purpose."):d.resting?@"Nobody yelled action. Enjoy it.":@"Five more minutes. Denied."):
         lamp?(notice?:life.home?@"Reading light. Books sold separately.":d.simmering()?@"The lid is trying to leave. Serve it.":d.burner?@"Heating up. So is the insurance.":@"One pot, one burner, no witnesses."):
         life.grounded()?@"Hospital first. The bed has no license.":
         notice?notice:life.rested?@"One nap per take. Union rules.":!life.injury?@"Nothing hurts. Suspicious.":

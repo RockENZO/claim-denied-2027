@@ -498,14 +498,14 @@ static bool resultVisible(){
 -(void)tick:(NSTimer*)timer{
     static double last=CACurrentMediaTime(),acc=0;
     double now=CACurrentMediaTime();double frameTime=std::min(.06,now-last);acc+=frameTime;last=now;
-    if(!NSApp.isActive||!self.window.isKeyWindow){[Booth::host stop];[Booth::monitor stop];acc=0;hush();Links::sound(false);return;}
+    if(!NSApp.isActive||!self.window.isKeyWindow){[Booth::host stop];[Booth::monitor stop];acc=0;hush();kitchenSound(false);Links::sound(false);return;}
     GCExtendedGamepad *profile=GCController.current.extendedGamepad;
     if(!profile)for(GCController *c in GCController.controllers)if(c.extendedGamepad){profile=c.extendedGamepad;break;}
     if(!town&&motion.advance(frameTime,menu))self.hud.needsDisplay=YES;
     if(FaceCam::live())self.hud.needsDisplay=YES;
     if(Sheet::advance(frameTime))self.hud.needsDisplay=YES;
     [self poll:profile];
-    if(Booth::paused){acc=0;hush();Links::sound(false);return;}
+    if(Booth::paused){acc=0;hush();kitchenSound(false);Links::sound(false);return;}
     if(!menu&&!town&&outdoors&&!replay&&hill.state==Canyon::Ready&&Booth::slate<2.8){
         Booth::roll(frameTime);
         self.hud.needsDisplay=YES;
@@ -514,6 +514,7 @@ static bool resultVisible(){
     if(outdoors&&!menu&&!town&&!replay&&hill.sling&&hill.state==Canyon::Flying&&hill.touchdown>=0)
         acc+=frameTime*(keys[14]||pad.release?1.5:keys[12]||pad.districtButton?-.65:0);
     acc=[self simulate:std::max(0.,acc)];
+    kitchenSound(town&&!menu&&district.indoors);
     Links::sound(golf&&!menu&&!town&&!replay&&!life.unconscious());
     bool onRoof=!menu&&!town&&!golf&&!bumper&&!street&&!outdoors&&!life.unconscious();
     bool onStreet=!menu&&!town&&street&&!life.unconscious();
@@ -547,7 +548,7 @@ static bool resultVisible(){
             while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
             if(district.travel!=start)notice=nil;
             if(district.indoors)homeEvents(was);
-            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.busy()||was.busy()||(district.seated&&motion.enabled)))){syncTown();self.hud.needsDisplay=YES;}
+            if(district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }
@@ -686,6 +687,7 @@ static bool resultVisible(){
 #include "BoothCheck.h"
 #include "ScreenCheck.h"
 #include "ContactCheck.h"
+#include "HomeCheck.h"
 #include "LayoutCheck.h"
 #include "SaveCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
@@ -1160,6 +1162,25 @@ int main(int argc,char**argv){@autoreleasepool{
             [view poll:g];
             auto tap=[&](GCControllerButtonInput *key){[key setValue:1];[view poll:g];[key setValue:0];[view poll:g];};
             [view enterTown];
+            if(argc>2&&!strcmp(argv[2],"sound")){HomeCheck::sound();return 0;}
+            if(argc>2&&!strcmp(argv[2],"clip"))return HomeCheck::run(argc>3?atoi(argv[3]):0,argc>4?atoi(argv[4]):1);
+            if(argc>2&&!strcmp(argv[2],"terrace")){
+                // Walk out through the open bay with real input, along the deck, to the railing and back.
+                motion.enabled=true;padUI=true;
+                life=Career{};life.cast=argc>3?atoi(argv[3]):0;life.salt=721;life.injury=42;life.cash=90000;life.home=true;wardrobe();
+                district=District{};district.enter(true);notice=nil;syncTown();auto before=record();
+                auto stick=[&](double x,double y,double seconds){
+                    [g.leftThumbstick setValueForXAxis:x yAxis:y];[view poll:g];
+                    for(int i=0;i<seconds*120;i++)[view simulate:dt*1.001];
+                };
+                district.roomX=-.9;stick(0,1,1.9);assert(district.roomZ<-3.05&&!district.outside());shot(@"deck-door");
+                stick(0,1,.5);assert(district.outside());shot(@"deck-out");
+                stick(0,1,1.4);stick(0,0,1.2);assert(district.atRail()&&district.lean==1&&!district.atBed()&&!district.atLight());shot(@"deck-rail");
+                tap(g.buttonA);tap(g.buttonX);assert(district.outside()&&district.errand==District::Idle&&!district.seat);
+                stick(1,0,2);shot(@"deck-right");stick(-1,0,3);shot(@"deck-left");
+                stick(1,.0,.75);stick(0,-1,2.6);assert(!district.outside()&&district.roomZ>-2);stick(0,0,.3);shot(@"deck-back");
+                assert([before isEqual:record()]);puts("Terrace walk passed");return 0;
+            }
             if(argc>2&&(!strcmp(argv[2],"bodies")||!strcmp(argv[2],"video"))){
                 // Real skinned contact with the bedding and the pouf for every body, or a 24 Hz film.
                 bool film=!strcmp(argv[2],"video");int frame=0;
@@ -1209,8 +1230,14 @@ int main(int argc,char**argv){@autoreleasepool{
                             if(v[2]>.36&&v[2]<.60&&std::abs(v[0])<.2)seat=std::min(seat,double(v[1]));
                             if(v[2]<.15)sole=std::min(sole,double(v[1]));
                         }
-                        printf(", pouf %+.1f cm, soles %+.1f cm",(seat+.012-.461)*100,(sole+.012-.0255)*100);
+                        printf(", pouf %+.1f cm, soles %+.1f cm",(seat+resident.position.y-.461)*100,(sole+resident.position.y-.0255)*100);
                         shot([NSString stringWithFormat:@"pouf-%d",cast]);
+                        if(cast==0||cast==2)for(int i:{0,12,18,21,24}){
+                            district.seat=i/24.;syncTown();
+                            localCamera.position=xyz(roomOrigin()+V{-3.9,.72,3.35});
+                            [localCamera lookAt:xyz(roomOrigin()+V{-1.75,.62,2.14}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                            shot([NSString stringWithFormat:@"sit-%d-%02d",cast,i]);
+                        }
                     }
                     puts("");assert(held&&worst<.115);
                 }
@@ -1230,9 +1257,9 @@ int main(int argc,char**argv){@autoreleasepool{
                 shot(life.home?@"villa-light":@"flat-light");
                 [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];[view simulate:.25];
                 if(life.home){
-                    tap(g.buttonX);[view simulate:.27];assert(district.seat>.45&&district.seat<.55);
-                    shot(@"villa-sitting");[view simulate:.38];assert(district.seated&&district.seat==1);
-                    shot(@"villa-seated");tap(g.buttonX);[view simulate:.65];
+                    tap(g.buttonX);[view simulate:District::chairSeconds*.5];assert(district.seat>.45&&district.seat<.55);
+                    shot(@"villa-sitting");[view simulate:District::chairSeconds*.6];assert(district.seated&&district.seat==1);
+                    shot(@"villa-seated");tap(g.buttonX);[view simulate:District::chairSeconds*1.1];
                     assert(!district.seated&&!district.seat&&[before isEqual:record()]);
                 }
                 tap(g.buttonA);assert(!district.lightOn);

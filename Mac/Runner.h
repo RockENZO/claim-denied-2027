@@ -300,7 +300,7 @@ static F3 expression(F3 p,float strain,float blink,const FaceMap &map,const Feat
 // Scan to dress a passer-by in, with its own dyed copy of that scan's material. Set around one animateRunner call.
 // turf: the ground is at zero and toes stay above it.
 // flat: how level each shoe is kept, for people who are standing rather than tumbling.
-struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;};
+struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false,rail=false;float toe[2]={0,0};};
 static Extra extra;
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1){
     bool own=cast&&independent(style);
@@ -561,6 +561,8 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         if(sole<0)toe=ankle+simd_act(simd_quaternion(sole,F3{1,0,0}),toe-ankle);
         if(extra.flat[s]>0){
             F3 front=simd_cross(up,point(g.side));front.y=0;
+            // A planted shoe keeps pointing where it was put down while the body turns above it.
+            if(extra.toe[s])front=simd_act(simd_quaternion(extra.toe[s],F3{0,1,0}),front);
             toe=simd_mix(toe,ankle+size*(F3{0,-.115f,0}+.1f*front),extra.flat[s]);
         }
         if(extra.turf)toe.y=std::max(toe.y,.035f);
@@ -570,7 +572,14 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             float upper=simd_distance(rest[a],rest[a+1]),lower=simd_distance(rest[a+1],rest[a+2]);
             auto &shoe=shoeOf(performer&&independent(style)?style:-1,s);
             F3 dir=simd_normalize(toe-ankle)*simd_distance(rest[a+2],rest[a+3]);
-            auto level=simd_mul(simd_quaternion(simd_normalize(simd_act(trunk,rest[a+3]-rest[a+2])),simd_normalize(dir)),trunk);
+            auto stance=trunk;
+            if(held.pavement){
+                // A sole on the floor ignores how far the trunk leans; only its own heading turns it.
+                F3 out=point(g.side);out.y=0;
+                out=simd_act(simd_quaternion(extra.toe[s],F3{0,1,0}),simd_length_squared(out)>1e-6f?simd_normalize(out):F3{1,0,0});
+                stance=simd_mul(simd_quaternion(simd_matrix(out,F3{0,1,0},simd_cross(out,F3{0,1,0}))),turn);
+            }
+            auto level=simd_mul(simd_quaternion(simd_normalize(simd_act(stance,rest[a+3]-rest[a+2])),simd_normalize(dir)),stance);
             F3 up=held.on?held.up:F3{0,1,0},across=simd_cross(dir,up);across=simd_length(across)>1e-5f?simd_normalize(across):F3{1,0,0};
             auto depth=[&](F3 p){return held.on?held.under?float(held.under(p)):-1.f:float(g.below({p.x,p.y,p.z}));};
             // Roll up onto the ball of the foot by `lift`, then stand the shoe on its footing.
@@ -602,6 +611,8 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             knee=simd_mix(knee,mid,hold);ball=simd_mix(toe,front,hold);ankle=simd_mix(ankle,heel,hold);
             auto shoeTurn=simd_slerp(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(toe-ankle)),simd_quaternion(0.f,up),hold);
             link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);link(a+2,a+3,ankle,ball);
+            if(held.pavement)set(a+2,ankle,simd_slerp(rig[a+2].simdOrientation,
+                simd_mul(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(ball-ankle)),level),hold));
             set(a+3,ball,simd_mul(shoeTurn,level));
         }else{
             link(a,a+1,thigh,knee);link(a+1,a+2,knee,ankle);
@@ -625,10 +636,11 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         if(held.on&&!held.pavement)elbow=hinge(shoulder,wrist,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         link(b,b+1,shoulder,elbow);auto lower=link(b+1,b+2,elbow,wrist);
-        if(!loose){
+        if(!loose||extra.rail){
             // Palms lie over the push bar; the fingers do not hang down through the basket.
-            F3 d=simd_normalize(wrist-elbow);constexpr float dip=-.30f;
-            if(d.y<dip){F3 flat=simd_normalize(F3{d.x,0,d.z})*std::sqrt(1-dip*dip);flat.y=dip;lower=simd_mul(simd_quaternion(d,flat),lower);}
+            // On a railing the slope is fixed, whatever the forearm does.
+            F3 d=simd_normalize(wrist-elbow);const float dip=extra.rail?-.16f:-.30f;
+            if(extra.rail||d.y<dip){F3 flat=simd_normalize(F3{d.x,0,d.z})*std::sqrt(1-dip*dip);flat.y=dip;lower=simd_mul(simd_quaternion(d,flat),lower);}
         }
         if(extra.turf){
             // A palm pressed on the ground bends back at the wrist.
