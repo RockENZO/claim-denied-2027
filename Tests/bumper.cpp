@@ -48,6 +48,25 @@ int main(){
         takes++;over+=r.fell();longest=std::max(longest,r.ending);
     }
     assert(over>0&&over<takes);
+    // Bailing out: nobody is swapped for a standing body. Joints leave the seat at a human rate and at full bone length.
+    {
+        Bumper r;r.phase=Bumper::Driving;for(int i=0;i<60;i++)r.step(0,1);
+        auto sat=Bumper::seated(1);V hip=r.cars[0].p+r.cars[0].turned(sat[0]);r.bail();
+        assert((r.rider.body[0]-hip).len()<1e-9&&r.aboard());
+        auto a=r.rider.body,b=a;double jerk=0,bone=0;int seat=0;
+        for(int i=0;i<60;i++){
+            r.step(0,0);seat+=r.aboard();
+            for(int k=0;k<11;k++){if(i>1)jerk=std::max(jerk,(r.rider.body[k]-b[k]*2+a[k]).len());}
+            if(r.aboard())for(auto j:bones)if(j.a!=0||j.b<7)bone=std::max(bone,std::abs((r.rider.body[j.a]-r.rider.body[j.b]).len()-(pose[j.a]-pose[j.b]).len()));
+            a=b;b=r.rider.body;
+        }
+        printf("Climb out: %d ticks in the seat, sharpest joint %.1f cm a tick, bones within %.1f mm\n",seat+1,jerk*100,bone*1000);
+        assert(seat==37&&jerk<.10&&bone<.002);
+        // A car that drops off the roof mid-climb takes nobody along for free: the body is let go at once.
+        Bumper q;q.phase=Bumper::Driving;q.cars[0].p={14.9,0,0};q.cars[0].yaw=1.5707963;q.cars[0].v={14,0,0};q.bail();
+        bool late=false;for(int i=0;i<30;i++){q.step(0,0);late|=q.cars[0].drop>0&&q.aboard();}
+        assert(q.cars[0].drop>0&&!late);
+    }
     // On the rim a car tips before it falls, and prompt reverse can still save it.
     int tipped=0,saved=0;double drift=0;
     for(double speed=8;speed<=20;speed+=1)for(int reverse=20;reverse<=160;reverse+=4){

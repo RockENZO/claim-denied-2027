@@ -4,6 +4,8 @@
 
 [人物动作更新前后对照](Motion.jpg)左四格为上一版，右四格为当前版，从上到下依次为室外跑步、跑步停下、别墅走路、推车、街区撞车、行人起身。
 
+[弃车、蹬地与脱手的前后对照](Handover.jpg)左四格为上一版，右四格为当前版，同机位、同一拍。从上到下依次为碰碰车弃车、高尔夫弃车、推车蹬地的脚踝、滑板脱手。碰碰车弃车先撑起身体、收腿，约 0.3 秒后才越过车头。
+
 [五种玩法更新前后对照](CastAndSets.jpg)从上到下依次为单人推车、双车对决、下山、弹弓和牵引滑板。左边为上一版，右边为本版。弹弓从住宅草坪发射，越过邻居的泳池、维修店和车流。滑板沿街经过住宅与商铺。角色采用双四元数蒙皮，推车时根据手腕位置计算肘部弯曲。
 
 ### [评论席、收据与换角](Booth.jpg)
@@ -198,6 +200,8 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --contact               # about 2 min; add cart, car, lid or golf for one of them, then 0/3, 1/3, 2/3 to split it over processes
 # Motion.jpg: how suddenly the drawn skin changes speed from tick to tick, so a snapped joint stands out. About 30 s.
 "$app" --contact jumps         # or one of bail ride hill sling spill golf dodgem street walk chair
+# Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
+"$app" --contact handover dodgem   # or golf, kick, lid
 mkdir -p .build/contact
 "$app" --contact shots car     # fixed-lens stills, .build/contact/
 "$app" --portrait

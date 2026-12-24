@@ -133,8 +133,33 @@ static void syncArena(){
     }
     if(!b.bailed)seatDriver(0);
     drivers[0].hidden=b.bailed;ejected.hidden=!b.bailed;
-    if(b.bailed)animateRunner(b.rider,ejected);
-    V p=b.bailed?b.rider.body[0]:b.cars[0].p;
+    if(b.bailed){
+        // Out of the seat this body was fitted to: its joints ease into the climb instead of being swapped for it.
+        auto rider=b.rider;auto &c=b.cars[0];rider.time=b.time+b.ending;double keep=1-Game::ease(b.ending/(Bumper::climbTime*.9));
+        static Stance sat;
+        // Soles stay on the floor pan until they leave it.
+        double stand=1-Game::ease((b.ending-.18)/.12);
+        if(keep>0){
+            V f=c.nose(),side={-f.z,0,f.x},toss={dot(c.sway,side),0,-dot(c.sway,f)};double size=rider.stature;auto &seat=Dodgem::seats[0];
+            auto fitted=Dodgem::pose(size,seat.hip,seat.lift,toss);auto plain=Bumper::seated(size);
+            sat=Stance::between(float(size),[&]{seatDriver(0);},[&]{
+                V shoe{0,-.115,-.1};extra.limp=0;held.on=stand>0;held.weight=float(stand);held.under=[](F3 p){return Dodgem::under({p.x,p.y,p.z});};
+                animateRunner(fitted,ejected,fabric,stand>0?&shoe:nullptr);held={};
+            });
+            for(int i=0;i<11;i++)rider.body[i]=rider.body[i]+c.turned(fitted.body[i]-plain[i])*keep;
+            extra.from=&sat;extra.keep=float(keep);
+        }
+        extra.limp=float(Game::ease((b.ending-.2)/.3));
+        V shoe=c.turned({0,-.115,-.1});
+        if(stand>0){
+            auto inside=simd_inverse(dodgems[0].simdTransform);
+            held.on=true;held.weight=float(stand);held.up=point(c.turned({0,1,0}));
+            held.under=[inside](F3 p){auto q=simd_mul(inside,simd_make_float4(p,1));return Dodgem::under({q.x,q.y,q.z});};
+        }
+        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr);held={};extra.from=nullptr;extra.keep=0;extra.limp=-1;
+    }
+    double leave=b.bailed?Game::ease(b.ending/.45):0;
+    V p=b.cars[0].p*(1-leave)+b.rider.body[0]*leave;
     V forward={sin(b.camYaw),0,-cos(b.camYaw)};
     double edge=std::clamp((std::max(std::abs(p.x),std::abs(p.z))-9)/6.,0.,1.);
     double lift=std::max(edge,std::min(1.,b.ending*2));

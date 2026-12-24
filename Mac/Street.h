@@ -427,16 +427,23 @@ static void syncTow(){
         F3 q=simd_act(attitude,F3{s?.10f:-.10f,.115f+.15f*float(local.stature),s?.235f:-.17f});
         V &ankle=local.body[8+2*s];ankle=ankle*(1-planted)+V{q.x,q.y,q.z}*planted;
     }
-    if(t.phase<=Tow::Ride){
+    const double keep=t.phase==Tow::Spill?1-Game::ease(t.fall/.28):0;
+    if(t.phase<=Tow::Ride||keep>0){
         F3 q=simd_act(attitude,F3{0,-.115f,-.1f});shoe={q.x,q.y,q.z};
         auto level=simd_inverse(attitude);
         held.on=true;held.up=simd_act(attitude,F3{0,1,0});
         held.under=[level](F3 p){F3 q=simd_act(level,p);double r=std::hypot(q.x,q.z);return r>.485?-1.:Tow::lidTop(r)-q.y;};
     }
+    static Stance stood;
+    if(keep>0){
+        // Off the lid with the same ankles, elbows and palms that were riding it.
+        stood=Stance::between(float(local.stature),[&]{animateRunner(local,skater,fabric,&shoe);},[&]{held={};extra.limp=0;animateRunner(local,skater,fabric);});
+        held={};extra.from=&stood;extra.keep=float(keep);
+    }
     extra.limp=float(1-planted);
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
         t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
-    held={};extra.limp=-1;
+    held={};extra.limp=-1;extra.from=nullptr;extra.keep=0;
     // Where the drawn palms are, for the tow bar.
     V palms[2];
     for(int s=0;s<2;s++){

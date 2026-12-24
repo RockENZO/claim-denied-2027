@@ -13,6 +13,16 @@ struct Bumper {
         V sway{},swayRate{};
         bool teeter()const{return !drop&&lean>.02;}
         V nose()const{return {std::sin(yaw),0,-std::cos(yaw)};}
+        // Car axes (x right, y up, z back) to the world, rocking and tipping exactly as the shell is drawn.
+        V turned(V q)const{
+            V f=nose();q=V{-f.z,0,f.x}*q.x+V{0,q.y,0}-f*q.z;
+            auto tilt=[&](V way,double angle){
+                if(std::abs(angle)<1e-4)return;
+                V k=unit({way.z,0,-way.x}),w{k.y*q.z-k.z*q.y,k.z*q.x-k.x*q.z,k.x*q.y-k.y*q.x};
+                q=q*std::cos(angle)+w*std::sin(angle)+k*(dot(k,q)*(1-std::cos(angle)));
+            };
+            tilt(sway,sway.len());tilt(out,lean+leanRate*drop);return q;
+        }
     };
     enum Phase {Ready,Driving,Exit,Done} phase=Ready;
     Car cars[4]={{{0,0,10},{},0},{{-9,0,0},{},1.57},{{0,0,-10},{},3.14},{{9,0,0},{},-1.57}};
@@ -20,6 +30,10 @@ struct Bumper {
     std::array<Crate,24> vent{};   // hit means knocked loose; `broken` is what the player is paid for
     double time=0,ending=0,peak=0,last=-1,camYaw=0;
     bool bailed=false;
+    // Bailing out starts in the seat: push up off the floor pan and the wheel, then let go over the cowl.
+    static constexpr double climbTime=38*dt;   // whole ticks: a short last one would rob the take-off of its speed
+    double climb=0;
+    bool aboard()const{return bailed&&climb<climbTime-1e-9&&!cars[0].drop;}
     Game rider;
     Bumper(){for(int i=0;i<24;i++)vent[i].p=prop(i);}
     static V prop(int i){
@@ -43,24 +57,62 @@ struct Bumper {
     }
     void bail(){
         if(phase!=Driving)return;
-        bailed=true;phase=Exit;rider.phase=Game::Fall;
-        auto &c=cars[0];V f=c.nose(),side={-f.z,0,f.x};
-        rider.side=side;
-        for(int i=0;i<11;i++){
-            V q=(pose[i]-pose[0])*rider.stature;
-            rider.body[i]=c.p+side*q.x-f*q.z+V{0,1.1+q.y,0};
-            rider.prev[i]=rider.body[i]-(c.v+f*(3+q.y*2)+V{0,4,0})*dt;
+        bailed=true;phase=Exit;rider.phase=Game::Fall;climb=0;
+        perch();rider.prev=rider.body;
+    }
+    // Real bone lengths, with elbows and knees left on the side they were already bent to.
+    static void solve(std::array<V,11> &p,double size){
+        auto length=[&](int a,int b){return size*(pose[a]-pose[b]).len();};
+        p[1]=p[0]+unit(p[1]-p[0])*length(0,1);p[2]=p[1]+unit(p[2]-p[1])*length(1,2);
+        auto bend=[&](int a,int m,int e){
+            double upper=length(a,m),lower=length(m,e);V d=p[e]-p[a];double far=std::min(d.len(),(upper+lower)*.995);
+            V along=unit(d),hint=p[m]-(p[a]+p[e])*.5;hint=unit(hint-along*dot(hint,along));p[e]=p[a]+along*far;
+            double x=(upper*upper-lower*lower+far*far)/(2*far);p[m]=p[a]+along*x+hint*std::sqrt(std::max(0.,upper*upper-x*x));
+        };
+        for(int s:{0,2}){bend(1,3+s,4+s);bend(0,7+s,8+s);}
+    }
+    // Joints of a seated driver in car axes: feet on the pedals, hands on the wheel.
+    static std::array<V,11> seated(double size){
+        std::array<V,11> p;p[0]={0,.39+.09*size,.30};p[1]=p[0]+V{0,.398,.04}*size;p[2]=p[1]+V{0,.262,-.035}*size;
+        for(int s=0;s<2;s++){
+            double x=s?1:-1;
+            p[4+s*2]={x*.16,.77,-.22};p[8+s*2]={x*.13,.18+.149*size,-.42};
+            p[3+s*2]=(p[1]+p[4+s*2])*.5+V{x*.2,-.2,.05};p[7+s*2]=(p[0]+p[8+s*2])*.5+V{x*.16,.3,0};
         }
+        solve(p,size);return p;
+    }
+    // Where the climb has got to. Every joint speeds up evenly from the seat to its speed at take-off, so nothing jerks.
+    void perch(){
+        double size=rider.stature,u=std::min(1.,climb/climbTime),in=u*u*(3-2*u),run=climbTime*u*u*(u-1);
+        auto from=seated(size),p=from;
+        const V top{0,1.1,-.05};
+        for(int i=0;i<11;i++){
+            V q=(pose[i]-pose[0])*size;
+            // Knees come up on the way out, which is what gets the shoes over the cowl.
+            if(i==8||i==10)q=V{q.x,-.46*size,q.z+.04};
+            if(i==7||i==9)q=V{q.x,-.2*size,-.3*size};
+            p[i]=from[i]+(top+q-from[i])*in+V{0,4,-(3+q.y*2)}*run;
+        }
+        solve(p,size);
+        rider.prev=rider.body;
+        for(int i=0;i<11;i++)rider.body[i]=cars[0].p+cars[0].turned(p[i]);
+        rider.side=cars[0].turned({1,0,0});
     }
     static double reach(V p){return std::max(std::abs(p.x),std::abs(p.z));}
     static V outward(V p){return std::abs(p.x)>std::abs(p.z)?V{std::copysign(1.,p.x),0,0}:V{0,0,std::copysign(1.,p.z)};}
     // The take ends once the outcome is known: nobody still sliding toward the edge or balanced on it.
     bool resolved()const{
         if(cars[0].teeter()&&!bailed)return false;
-        if(!bailed||rider.body[0].y<-.5)return true;
+        if(!bailed)return true;
+        bool gone=rider.body[0].y<-.5;double room=edge-reach(rider.body[0]);
         V v;for(int i=0;i<11;i++)v=v+(rider.body[i]-rider.prev[i])*(1/dt/11);
-        double room=edge-reach(rider.body[0]);
-        return room>0&&v.len()<(room>.5?.3:.06);
+        if(!gone&&(room<=0||v.len()>=(room>.5?.3:.06)))return false;
+        if(rider.body[0].y<-2||(room>1.3&&!gone))return true;
+        // Sprawled across the parapet: legs over the side can still drag somebody down, or an arm hold them.
+        // Look ahead before calling it, a few times a second.
+        if(int(ending/dt+.5)%24)return false;
+        Game after=rider;for(int i=0;i<900&&after.body[0].y>-2;i++)after.freeFall(edge);
+        return after.body[0].y<-.5==gone;
     }
     void rim(Car &c){
         if(!c.lean)c.out=outward(c.p);
@@ -110,7 +162,7 @@ struct Bumper {
     void runOver(){
         for(int k=0;k<4;k++){
             Car &c=cars[k];
-            if(c.drop||(!k&&ending<.6))continue;
+            if(c.drop||(!k&&ending<.6+climbTime))continue;
             for(int i=0;i<11;i++){
                 V &p=rider.body[i],d=p-c.p;double up=d.y;d.y=0;
                 double gap=d.len();
@@ -129,8 +181,7 @@ struct Bumper {
         if(phase==Ready||phase==Done)return;
         if(phase==Exit){
             ending+=dt;
-            if(bailed)rider.freeFall(edge);
-            if(bailed)runOver();
+            if(bailed&&!aboard()){rider.freeFall(edge);runOver();}
             if((ending>=1.6&&resolved())||(ending>=6&&!(bailed&&reach(rider.body[0])>edge&&rider.body[0].y>-.5))){phase=Done;return;}
         }else time+=dt;
         for(int i=0;i<4;i++){
@@ -185,6 +236,7 @@ struct Bumper {
             a.spin+=slip;b.spin-=slip;
             if(!i&&closing>1){peak=std::max(peak,closing);last=time;}
         }
+        if(aboard()){climb+=dt;perch();}
         if(phase!=Driving)return;
         camYaw+=std::remainder(cars[0].yaw-camYaw,6.283185307)*dt*7.;
         if(cars[0].drop||!rivals()||time>=90.-1e-7)phase=Exit;

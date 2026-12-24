@@ -159,7 +159,8 @@ static void syncTown(){
         auto who=life.performer();
         double gait=Game::ease(d.strideBlend),size=who.stature();
         const auto &take=d.indoors?Gait::walk:Gait::run;
-        double cycle=d.travel/((d.indoors?Gait::walkStride:.85*Gait::runStride)*size);
+        const double reach=d.indoors?1:Gait::jog;
+        double cycle=d.travel/((d.indoors?Gait::walkStride:Gait::jog*Gait::runStride)*size);
         for(int i=0;i<11;i++)walker.body[i]=pose[i]-V{0,0,1.26};
         walker.body[1]={0,1.31,-.025};walker.body[2]={0,1.57,-.04};
         for(int s=0;s<2;s++){
@@ -179,8 +180,9 @@ static void syncTown(){
             for(int j=0;j<3;j++)to(walker.body[j],j,false);
             for(int s=0;s<2;s++){
                 to(walker.body[3+2*s],Gait::Elbow,s);to(walker.body[4+2*s],Gait::Wrist,s);
-                to(walker.body[7+2*s],Gait::Knee,s);to(walker.body[8+2*s],Gait::Ankle,s);
-                V toe=Gait::joint(take,Gait::Toe,s,cycle);
+                auto step=[&](V &p,int j){p=p*(1-gait)+Gait::leg(take,j,s,cycle,reach)*gait;};
+                step(walker.body[7+2*s],Gait::Knee);step(walker.body[8+2*s],Gait::Ankle);
+                V toe=Gait::leg(take,Gait::Toe,s,cycle,reach);
                 extra.ball[s]=(V{(s?.13:-.13),.035,-.1}*(1-gait)+toe*gait)*size;
             }
             extra.stride=float(gait);

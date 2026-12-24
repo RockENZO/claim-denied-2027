@@ -43,5 +43,12 @@ struct Gait {
         }
         return {right?-q[0]:q[0],q[1],q[2]};
     }
+    // The run between lots is quicker and shorter than the take. Legs reach less far to match, or a shoe on the
+    // ground would be dragged backwards over it. The shoe itself keeps its angle.
+    static constexpr double jog=.85;
+    static V leg(const Take &t,int j,bool right,double phase,double reach){
+        V a=joint(t,j==Toe?Ankle:j,right,phase),p=j==Toe?joint(t,Toe,right,phase)-a:V{};
+        a.z*=reach;return a+p;
+    }
 };
 }

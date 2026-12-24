@@ -28,6 +28,17 @@ int main(){
         printf("%s: %.2f m a cycle, loaded foot slides %.0f%%, lowest sole %.3f m, shin error %.3f m\n",t.name,t.stride,slide*100,low,bone);
         assert(jump<.05&&low>-.002&&bone<.03&&slide<t.limit);
     }
+    // While the ball of the foot is on the ground it travels back exactly as fast as the runner goes forward.
+    for(double reach:{1.,Gait::jog}){
+        double drag=0,held=0,stride=Gait::jog*Gait::runStride;constexpr int n=720;
+        for(int i=0;i<n;i++){
+            V a=Gait::leg(Gait::run,Gait::Toe,false,double(i)/n,reach),b=Gait::leg(Gait::run,Gait::Toe,false,double(i+1)/n,reach);
+            if(a.y>.047)continue;
+            held+=stride/n;drag+=b.z-a.z-stride/n;
+        }
+        printf("run between lots, legs reaching %.0f%%: planted shoe slides %.1f cm in %.0f cm of contact\n",reach*100,drag*100,held*100);
+        assert(held>.2&&(reach==1?drag>.05:std::abs(drag)<.03));
+    }
     // Passers-by: steady joints, unbroken arms, and nothing left of the walk once they stand still.
     for(auto role:{People::Sweeper,People::Cane,People::Magenta,People::Cap}){
         V a[11],b[11];double step=0;

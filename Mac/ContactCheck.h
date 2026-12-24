@@ -173,6 +173,49 @@ static void photograph(SCNScene *scene,SCNNode *space,const Shot &shot,NSString 
     auto rep=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
     if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}]writeToFile:file atomically:YES])abort();
 }
+// Moments where a body changes hands, from cameras that do not move between builds. One per run: dodgem, golf, kick or lid.
+static int handover(Play *view,const char *only,int cast){
+    [NSFileManager.defaultManager createDirectoryAtPath:@".build/handover" withIntermediateDirectories:YES attributes:nil error:nil];
+    view.scene=nil;motion.enabled=true;life.salt=721;life.cast=cast;wardrobe();auto space=[SCNNode node];
+    auto save=[&](SCNScene *scene,const Shot &s,int at){photograph(scene,space,s,[NSString stringWithFormat:@".build/handover/%s-%02d.jpg",s.tag,at]);};
+    auto among=[](int i,std::initializer_list<int> all){return std::find(all.begin(),all.end(),i)!=all.end();};
+    if(!strcmp(only,"dodgem")){
+        [view selectEvent:22];view.scene=nil;matchCars.phase=Bumper::Driving;matchCars.rider.stature=life.performer().stature();auto &c=matchCars.cars;double deep=0;int bad=0;c[0].p={-3,0,3};c[1].p={-12,0,-12};c[2].p={12,0,-12};c[3].p={-12,0,12};
+        matchCars.bail();
+        for(int i=0;i<=50;i++)@autoreleasepool{
+            if(i)matchCars.step(0,0);syncArena();space.position=xyz(c[0].p);
+            Reading r;scan(ejected,dodgems[0],parts(look),[](Part p,V q,Reading &r){r.add(p,Dodgem::buried(q),"shell");},r);deep=std::max(deep,r.worst());bad+=r.bad;
+            if(among(i,{1,18,34,48}))save(arena,{"dodgem",{-3.3,1.7,-1.2},{0,1.05,-.1},40},i);
+        }
+        printf("dodgem: body deeper than 1 cm in the shell for %d of 51 ticks, worst %.1f cm\n",bad,deep*100);
+    }
+    if(!strcmp(only,"golf")){
+        [view selectEvent:26];view.scene=nil;roundGolf.phase=Golf::Drive;
+        for(int i=0;i<=190;i++)@autoreleasepool{
+            if(i==150)roundGolf.bail();
+            roundGolf.step(0,1);Links::sync();space.simdTransform=Links::car.simdTransform;
+            if(among(i-150,{0,2,10,26}))save(Links::scene,{"golf",{-3.4,1.9,-2.4},{-.6,1.2,-.1},40},i-150);
+        }
+    }
+    if(!strcmp(only,"kick")){
+        match.reset(game,false);game.phase=Game::Drive;
+        for(int i=0;i<=242;i++)@autoreleasepool{
+            match.step(game,0,false);if(i<230)continue;syncScene(game);space.position=xyz(game.cart);
+            if(among(i,{234,237,238,241}))save(roofScene,{"kick",{1.5,.55,2.3},{.1,.25,1.5},26},i);
+        }
+    }
+    if(!strcmp(only,"lid")){
+        [view selectEvent:23];view.scene=nil;
+        for(int i=0;i<=240;i++)@autoreleasepool{
+            if(i==1)tow.jump();
+            if(i==200)tow.spill(true);
+            tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));if(i<199)continue;
+            syncTow();space.simdTransform=skater.simdTransform;
+            if(among(i-200,{0,2,8,20}))save(avenue,{"lid",{-2.4,1.2,-1.6},{0,.8,0},40},i-200);
+        }
+    }
+    return 0;
+}
 static void report(const char *mode,const Cast &c,const Reading &r){
     auto p=life.performer();
     printf("%-11s %-12s %3.0f cm girth %+.2f | %4d/%4d frames >1 cm |",mode,c.why,p.height*100,p.girth,r.bad,r.frames);

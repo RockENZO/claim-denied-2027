@@ -304,8 +304,10 @@ static F3 expression(F3 p,float strain,float blink,const FaceMap &map,const Feat
 // limp: how slack the trunk is, 0 in control to 1 tumbling; negative works it out from the pose.
 // firm: keep the back straight, for poses fitted to furniture.
 // seated: how much of the weight is in a seat, where the hips cannot turn with the knees.
+// from, keep: ease out of another figure's joints, `keep` of the way still in them. still: pose the joints, draw nothing.
 struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false,rail=false;float toe[2]={0,0};
-    float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;};
+    float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;
+    const struct Stance *from=nullptr;float keep=0;bool still=false;};
 static Extra extra;
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1){
     bool own=cast&&independent(style);
@@ -456,7 +458,8 @@ static void loadRunner(){
 static bool releaseBlend=true;
 // A figure held in a pose (pushing, riding, sitting) rather than tumbling. Its limbs keep the scan's own
 // bone lengths, and soles rest on whatever `under` describes: depth of a point below the footing.
-struct Held {bool on=false,pavement=false;F3 up={0,1,0};std::function<double(F3)> under;};
+// weight: how firmly, for somebody on the way out of it.
+struct Held {bool on=false,pavement=false;float weight=1;F3 up={0,1,0};std::function<double(F3)> under;};
 static Held held;
 // Lowest points of each scan's shoe and trouser hem in bind space, with their share of shin, foot and toe bone.
 struct Tip {F3 p;float shin,foot,toe;};
@@ -529,6 +532,30 @@ static Trunk flex(const Game &g,F3 hip,simd_quatf lean,const F3 *rest,float pose
     for(int k=0;k<4;k++){t.q[k]=simd_mul(fix,t.q[k]);t.p[k]=hip+simd_act(fix,t.p[k]-hip);}
     t.yaw=simd_quaternion(pelvisYaw,F3{0,1,0});t.on=true;return t;
 }
+// How a posed figure (held, seated, hands on a wheel) differs from the same joints drawn loose. Easing that difference
+// out lets the loose body start from exactly what was on screen, however fast it is already turning.
+struct Stance {
+    simd_quatf q[24];F3 bone[24];
+    static constexpr int parent[]={-1,0,1,2,3,0,5,6,7,0,9,10,11,12,13,14,11,16,17,18,11,20,21,22};
+    static F3 joint(int i,float size){return rig[i].simdPosition+simd_act(rig[i].simdOrientation,restPos[i]*size);}
+    static F3 limb(int i,float size){return simd_act(simd_conjugate(rig[parent[i]].simdOrientation),joint(i,size)-joint(parent[i],size));}
+    // posed and loose each pose the rig without drawing it.
+    template<class A,class B> static Stance between(float size,A posed,B loose){
+        Stance s;extra.still=true;posed();
+        for(int i=0;i<24;i++){s.q[i]=rig[i].simdOrientation;s.bone[i]=i?limb(i,size):F3{};}
+        loose();extra.still=false;
+        for(int i=0;i<24;i++)s.q[i]=simd_mul(simd_conjugate(rig[i].simdOrientation),s.q[i]);
+        return s;
+    }
+    // The hip stays with the new pose; the rest follows from it joint by joint.
+    void ease(float size,float keep)const{
+        F3 at[24];simd_quatf turn[24];
+        for(int i=0;i<24;i++)turn[i]=simd_mul(rig[i].simdOrientation,simd_slerp(simd_quaternion(0.f,F3{0,1,0}),q[i],keep));
+        at[0]=joint(0,size);
+        for(int i=1;i<24;i++)at[i]=at[parent[i]]+simd_act(turn[parent[i]],simd_mix(limb(i,size),bone[i],keep));
+        for(int i=0;i<24;i++){rig[i].simdOrientation=turn[i];rig[i].simdPosition=at[i]-simd_act(turn[i],restPos[i]*size);}
+    }
+};
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     const F3 up={0,1,0};
@@ -601,7 +628,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     int style=stranger?(extra.body>=0?extra.body:extra.head):cast>=0?cast:material==fabric?look:1;
     bool performer=stranger?extra.body>=0:material==fabric||cast>=0;
     // How firmly the pose holds: fully while posed, fading out as a released body takes over.
-    const float fixedWeight=held.on||!loose?1:letting?1-go:0;
+    const float fixedWeight=held.on?held.weight:!loose?1:letting?1-go:0;
     for(int s=0;s<2;s++){
         int a=1+4*s,b=13+8*s;
         float sign=s?1:-1;
@@ -613,15 +640,20 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             ankle=simd_mix(hip+point(g.letgo[1+2*s]),ankle,go);
         }
         F3 toe=ankle+size*F3{0,-.115f,-.1f};
-        if(shoe)toe=ankle+size*point(*shoe);
-        else if(loose){
+        if(loose){
             // A tumbling shoe follows the shin, with dorsiflexion limited by the calf.
             F3 shin=ankle-knee;
             if(simd_length_squared(shin)>1e-7f){
                 auto swing=simd_quaternion(simd_act(lean,-up),simd_normalize(shin));
                 toe=simd_mix(toe,ankle+simd_act(swing,simd_act(lean,size*F3{0,-.115f,.1f})),go);
             }
+            // A slack shoe hangs from its own shin. Read off the trunk, it spun round whenever the shin folded up past it.
+            if(limp>0){
+                auto calf=hung(pelvis,link(a,a+1,thigh,knee,pelvis));calf=hung(pelvis,link(a+1,a+2,knee,ankle,calf));
+                toe=simd_mix(toe,ankle+simd_act(calf,size*F3{0,-.115f,.1f}),limp*go);
+            }
         }
+        if(shoe)toe=simd_mix(toe,ankle+size*point(*shoe),held.on?held.weight:1);
         float sole=s?peel*(loose?1-go:1):0;
         if(sole<0)toe=ankle+simd_act(simd_quaternion(sole,F3{1,0,0}),toe-ankle);
         if(extra.flat[s]>0){
@@ -651,7 +683,8 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
                 stance=simd_mul(simd_quaternion(simd_matrix(out,F3{0,1,0},simd_cross(out,F3{0,1,0}))),turn);
             }
             auto level=simd_mul(simd_quaternion(simd_normalize(simd_act(stance,rest[a+3]-rest[a+2])),simd_normalize(dir)),stance);
-            F3 up=held.on?held.up:F3{0,1,0},across=simd_cross(dir,up);across=simd_length(across)>1e-5f?simd_normalize(across):F3{1,0,0};
+            // The ankle's own axis. Taken from the slope of the foot it changed sides as the kicking toe passed straight down.
+            F3 up=held.on?held.up:F3{0,1,0},across=simd_act(level,F3{-1,0,0});across=simd_normalize(across-dir*simd_dot(across,dir));
             auto depth=[&](F3 p){return held.on?held.under?float(held.under(p)):-1.f:float(g.below({p.x,p.y,p.z}));};
             // Roll up onto the ball of the foot by `lift`, then stand the shoe on its footing.
             auto stand=[&](float lift,F3 &heel,F3 &front){
@@ -670,19 +703,29 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             float limit=(upper+lower)*.997f;
             if(simd_distance(thigh,heel)>limit){
                 // The leg is out of length: the heel comes up instead of the bones stretching.
-                float low=0,high=.95f;
+                // Only as far as the shortfall asks: a leg too short even on tiptoe must not throw the heel up all at once.
+                float low=0,high=std::min(.95f,(simd_distance(thigh,heel)-limit)*19/size);
                 for(int k=0;k<9;k++){float mid=(low+high)/2;stand(mid,heel,front);(simd_distance(thigh,heel)>limit?low:high)=mid;}
                 stand(high,heel,front);
             }
             F3 before=heel,pole=knee-(thigh+ankle)*.5f,mid=hinge(thigh,heel,upper,lower,pole);front+=heel-before;
             // Stepping up behind the cart: the knee swings out past the wire instead of through it.
-            if(!held.on)for(int k=0;k<8&&g.wire({mid.x,mid.y,mid.z})<.095*size;k++){
-                pole=simd_normalize(pole)+F3{sign*.22f,0,0};mid=hinge(thigh,heel,upper,lower,pole);
+            // By just as much as it needs, easing in and out at the ends of the gate, so the knee never hops across.
+            if(!held.on){
+                float level=mid.y-float(g.cart.y),near=std::clamp(std::min((level-.37f)/.08f,(1.06f-level)/.08f),0.f,1.f);
+                auto swung=[&](float a){return hinge(thigh,heel,upper,lower,simd_normalize(pole)+F3{sign*a,0,0});};
+                auto clear=[&](F3 p){return g.wire({p.x,std::clamp(double(p.y)-g.cart.y,.46,.97)+g.cart.y,p.z})>=.095*size;};
+                if(near>0&&!clear(mid)){
+                    float low=0,high=1.8f;
+                    for(int k=0;k<9;k++){float a=(low+high)/2;(clear(swung(a))?high:low)=a;}
+                    mid=swung(high*near);
+                }
             }
             knee=simd_mix(knee,mid,hold);ball=simd_mix(toe,front,hold);ankle=simd_mix(ankle,heel,hold);
             auto shoeTurn=simd_slerp(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(toe-ankle)),simd_quaternion(0.f,up),hold);
             auto calf=hung(pelvis,link(a,a+1,thigh,knee,pelvis));link(a+1,a+2,knee,ankle,calf);link(a+2,a+3,ankle,ball,calf);
-            if(held.pavement)set(a+2,ankle,simd_slerp(rig[a+2].simdOrientation,
+            // The foot turns with its own sole. Measured from the thigh, a pointed toe under a raised knee flipped the ankle.
+            set(a+2,ankle,simd_slerp(rig[a+2].simdOrientation,
                 simd_mul(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(ball-ankle)),level),hold));
             set(a+3,ball,simd_mul(shoeTurn,level));
         }else{
@@ -710,7 +753,10 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             elbow=shoulder+axis*along+simd_normalize(pole-axis*simd_dot(pole,axis))*bend;
             if(loose)elbow=simd_mix(elbow,free,go);
         }
-        if(held.on&&!held.pavement)elbow=hinge(shoulder,wrist,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
+        if(held.on&&!held.pavement){
+            F3 hand=wrist,bent=hinge(shoulder,hand,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
+            elbow=simd_mix(elbow,bent,held.weight);wrist=simd_mix(wrist,hand,held.weight);
+        }
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         const auto sleeve=spine.on?simd_slerp(turn,chest,loose?go:0):trunk;
         auto lower=link(b+1,b+2,elbow,wrist,hung(sleeve,link(b,b+1,shoulder,elbow,sleeve)));
@@ -724,7 +770,10 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             // A palm pressed on the ground bends back at the wrist.
             F3 d=simd_normalize(wrist-elbow);float floor=std::clamp((.035f-wrist.y)/.19f,-1.f,0.f);
             if(d.y<floor){
-                F3 flat=F3{d.x,0,d.z};if(simd_length(flat)<.2f){flat=simd_cross(up,point(g.side));flat.y=0;}
+                // A forearm standing straight up says nothing about where the fingers point: lean on the chest for that.
+                F3 flat=F3{d.x,0,d.z},ahead=simd_cross(up,point(g.side));ahead.y=0;
+                float sure=std::clamp(simd_length(flat)/.45f,0.f,1.f);flat+=ahead*(1-sure*sure*(3-2*sure));
+                if(simd_length(flat)<.02f)flat=ahead;
                 F3 bent=simd_normalize(flat)*std::sqrt(1-floor*floor);bent.y=floor;lower=simd_mul(simd_quaternion(d,bent),lower);
             }
         }
@@ -732,6 +781,8 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     }
     float strain=stress>=0?stress:std::min(1.,g.fall*3+g.impact*.08);
     float blink=std::max(0.,1.-std::abs(std::fmod(g.time+style*.49,3.2)-1.8)/.085);
+    if(extra.from&&extra.keep>0)extra.from->ease(size,extra.keep);
+    if(extra.still)return;
     deform(target,material,strain,blink,style,performer,size);
     if(performer&&!stranger)costume(target,independent(style)?0:style);
 }

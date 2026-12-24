@@ -710,9 +710,10 @@ int main(int argc,char**argv){@autoreleasepool{
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&!strcmp(argv[1],"--contact")){
-        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair]
+        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair] | --contact handover [dodgem|golf|kick|lid] [performer]
         bool shots=false;const char *only=nullptr;int k=0,n=1;
         for(int i=2;i<argc;i++)if(!strcmp(argv[i],"shots"))shots=true;else if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else only=argv[i];
+        if(argc>2&&!strcmp(argv[2],"handover"))return Contact::handover(view,argc>3?argv[3]:"dodgem",argc>4?atoi(argv[4]):0);
         if(argc>2&&!strcmp(argv[2],"jumps"))return Contact::jumps(view,argc>3?argv[3]:nullptr);
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }
