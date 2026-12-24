@@ -209,6 +209,8 @@ struct District {
         if(villaRoom||!atLight()||errand!=Idle)return false;
         errand=Stove;reach=0;turned=false;return true;
     }
+    // Turn through the shorter side at a rate a person can manage, instead of snapping to the stick.
+    void aim(double want,double seconds){heading+=std::clamp(std::remainder(want-heading,2*M_PI),-12*seconds,12*seconds);}
     // Walk at an indoor pace, then face the given way. True on arrival.
     bool approach(double x,double z,double facing,double seconds){
         // Round the foot of the villa bed instead of crossing it.
@@ -288,7 +290,7 @@ struct District {
                 roomX=std::clamp(a+right*seconds*pace,-1.65+Rest::standing,2.14);
                 roomZ=std::clamp(b-forward*seconds*pace,-1.62,1.82);
             }
-            if(mag>.01)heading=std::atan2(-right,forward);
+            if(mag>.01)aim(std::atan2(-right,forward),seconds);
             double moved=std::hypot(roomX-a,roomZ-b);
             strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);
             lean=std::clamp(lean+(atRail()&&moved<=1e-6&&strideBlend==0?seconds/.8:-seconds/.3),0.,1.);
@@ -306,7 +308,7 @@ struct District {
             // Leave clearance around the display cars and facade columns.
             x=std::clamp(x+right*seconds*4.,-9.5,9.5);
             distance+=forward*seconds*4.;
-            if(mag>.01)heading=std::atan2(-right,forward);
+            if(mag>.01)aim(std::atan2(-right,forward),seconds);
         }
         distance=std::clamp(distance,0.,150.);
         if(!driving&&x>6.7&&std::abs(distance-50)<5.8){

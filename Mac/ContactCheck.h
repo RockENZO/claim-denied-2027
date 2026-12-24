@@ -67,6 +67,82 @@ static void golfSolid(Part part,V p,Reading &r){
     Buggy::solids(p,[&](double d,const char *what){r.add(part,d,what);});
     if(part!=Arms)r.add(part,Buggy::rimDepth(p),"wheel");
 }
+// How suddenly the drawn skin changes speed, tick by tick: a snapped joint shows up as one large step.
+struct Snap {
+    std::vector<F3> a,b;struct Step {double size;int tick,bone;bool operator<(const Step &o)const{return size<o.size;}};std::vector<Step> steps;
+    // The joint that carries a vertex, on bodies that use the shared scan.
+    static int bone(size_t i,size_t count){
+        if(count!=sourceData.length/52)return -1;
+        auto v=(const float*)sourceData.bytes+13*i;auto ids=(const unsigned char*)(v+8);int best=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+best])best=j;return ids[best];
+    }
+    void take(SCNNode *body,int tick){
+        auto src=[body.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;if(!src||body.hidden)return;
+        auto bytes=(const char*)src.data.bytes+src.dataOffset;std::vector<F3> now;now.reserve(src.vectorCount/7+1);
+        for(NSInteger i=0;i<src.vectorCount;i+=7){auto f=(const float*)(bytes+i*src.dataStride);now.push_back(simd_mul(body.simdWorldTransform,simd_make_float4(f[0],f[1],f[2],1)).xyz);}
+        if(a.size()==now.size()&&b.size()==now.size()){
+            float most=0;size_t at=0;for(size_t i=0;i<now.size();i++){float d=simd_length(now[i]-2*b[i]+a[i]);if(d>most){most=d;at=i;}}
+            steps.push_back({most*100,tick,bone(at*7,src.vectorCount)});
+        }
+        a.swap(b);b.swap(now);
+    }
+    void tell(const char *what){
+        std::sort(steps.begin(),steps.end(),[](auto &a,auto &b){return b<a;});size_t n=steps.size();if(!n){printf("%-10s nothing drawn\n",what);return;}
+        printf("%-10s %4zu ticks | speed change per tick, cm: worst %5.1f at %d (joint %d), then %.1f at %d (%d), %.1f at %d (%d) | 1 in 100 over %.1f | median %.2f\n",what,n,
+            steps[0].size,steps[0].tick,steps[0].bone,steps[1].size,steps[1].tick,steps[1].bone,steps[2].size,steps[2].tick,steps[2].bone,steps[n/100].size,steps[n/2].size);fflush(stdout);
+    }
+};
+static int jumps(Play *view,const char *only){
+    view.scene=nil;motion.enabled=true;life.salt=721;wardrobe();
+    auto want=[&](const char *m){return !only||!strcmp(only,m);};
+    auto pool=[](int n,auto f){for(int i=0;i<n;i++)@autoreleasepool{if(!f(i))break;}};
+    if(want("bail")||want("ride"))for(bool ride:{false,true})if(want(ride?"ride":"bail")){
+        Snap s;match.reset(game,false);game.phase=Game::Drive;
+        pool(ride?720:1000,[&](int i){if(ride&&i==220)game.mount();if(!ride&&i==516)game.eject(true);match.step(game,ride?0:i>120&&i<400?.5*sin(i*.05):0,ride&&i>=360);syncScene(game);s.take(actor,i);return true;});
+        s.tell(ride?"ride":"bail");
+    }
+    for(bool sling:{false,true})if(want(sling?"sling":"hill")){
+        [view selectEvent:sling?21:20];view.scene=nil;Snap s;hill.press();if(sling){for(int i=0;i<100;i++)hill.step(0,0);hill.launch();}
+        pool(1100,[&](int i){hill.step(sling?0:sin(-hill.time),0);if(hill.state!=Canyon::Flying)return false;syncHill();s.take(hero,i);return true;});
+        s.tell(sling?"sling":"hill");
+    }
+    if(want("spill")){
+        [view selectEvent:23];view.scene=nil;Snap s;
+        pool(900,[&](int i){if(i==1)tow.jump();if(i==400)tow.spill(true);tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));syncTow();s.take(skater,i);return tow.phase!=Tow::Done;});
+        s.tell("spill");
+    }
+    if(want("golf")){
+        [view selectEvent:26];view.scene=nil;roundGolf.phase=Golf::Drive;Snap s;
+        pool(1100,[&](int i){if(i==500)roundGolf.bail();roundGolf.step(.3*sin(i*.01),1);Links::sync();s.take(Links::driver,i);return roundGolf.phase!=Golf::Done;});
+        s.tell("golf");
+    }
+    if(want("dodgem")){
+        [view selectEvent:22];view.scene=nil;matchCars.phase=Bumper::Driving;Snap s;
+        pool(700,[&](int i){if(i==400)matchCars.bail();matchCars.step(0,1);syncArena();s.take(matchCars.bailed?ejected:drivers[0],i);return true;});
+        s.tell("dodgem");
+    }
+    for(int who=0;who<4;who++)if(want("street")){
+        // Two seconds on the beat, then knocked down, up again and on.
+        [view selectEvent:23];view.scene=nil;Snap s;auto &w=tow.kerb.people[who];int up=0;
+        pool(1700,[&](int i){
+            if(i==240){Route r(w.s);w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};tow.kerb.topple(who,true);}
+            tow.time+=dt;tow.stepKerb();up+=w.state==Kerb::Walker::Rise;
+            Route r(w.s);V kept=tow.board;tow.board=w.p+r.right*-3;syncTow();tow.board=kept;s.take(folk[who],i);return true;});
+        char name[16];snprintf(name,16,"street %d",who);s.tell(name);
+    }
+    if(want("walk"))for(bool home:{false,true}){
+        life.home=home;[view enterTown];view.scene=nil;district=District{};if(home)district.enter(true);else district.distance=62;Snap s;
+        pool(840,[&](int i){int leg=i/120;static constexpr double way[][2]={{0,0},{0,1},{1,0},{0,-1},{-1,0},{0,0},{0,1}};
+            district.step(way[leg][0],way[leg][1],dt);syncTown();s.take(resident,i);return true;});
+        s.tell(home?"walk":"run");
+    }
+    if(want("chair")){
+        // From standing about to the pouf and back, then to the railing.
+        life.home=true;[view enterTown];view.scene=nil;district=District{};district.enter(true);district.roomX=-.9;district.roomZ=1.2;Snap s;
+        pool(1500,[&](int i){if(i==400)district.seated=true;if(i==900)district.seated=false;district.step(0,0,dt);syncTown();s.take(resident,i);return true;});
+        s.tell("chair");
+    }
+    return 0;
+}
 struct Cast {int id;const char *why;};
 static std::vector<Cast> crowd(){
     life.salt=0xC1A1D;

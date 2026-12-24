@@ -361,9 +361,9 @@ static void sync(){
         driver.simdTransform=car.simdTransform;Buggy::dress(driver,seat,strain);
     }else{
         // Out of the seat: start from the pose that was drawn and let the tumbling body take over.
-        auto actor=g.man;actor.time=g.clock;double keep=1-Game::ease(g.age/.28);extra.limp=float(1-keep);
+        auto actor=g.man;actor.time=g.clock;double keep=1-Game::ease(g.age/.28);extra.limp=float(1-keep);extra.seated=float(keep);
         if(keep>0){auto from=g.seated();for(int i=0;i<11;i++)actor.body[i]=actor.body[i]+(g.world(seat.body[i])-g.world(from[i]))*keep;}
-        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.limp=-1;
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.limp=-1;extra.seated=0;
     }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};

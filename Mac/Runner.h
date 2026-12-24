@@ -303,8 +303,9 @@ static F3 expression(F3 p,float strain,float blink,const FaceMap &map,const Feat
 // stride: how much of a walking or running step this is, with `ball` the toe joint the gait asks for.
 // limp: how slack the trunk is, 0 in control to 1 tumbling; negative works it out from the pose.
 // firm: keep the back straight, for poses fitted to furniture.
+// seated: how much of the weight is in a seat, where the hips cannot turn with the knees.
 struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false,rail=false;float toe[2]={0,0};
-    float stride=0;V ball[2];float limp=-1;bool firm=false;};
+    float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;};
 static Extra extra;
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1){
     bool own=cast&&independent(style);
@@ -489,9 +490,9 @@ static F3 hinge(F3 root,F3 &end,float upper,float lower,F3 pole){
 // is read off the limbs: the pelvis follows the knees, the ribs follow the elbows, and the back curls as the
 // knees come up. Hip and neck stay on their line. A pure function of the pose, so replays need nothing extra.
 struct Trunk {bool on=false;simd_quatf q[4],yaw;F3 p[4];};
-// How far the kicking foot is behind the hips while pushing, -1 to 1, fading out with the push itself.
+// How far the kicking foot is behind the hips while pushing, -1 to 1, fading out with the push itself and on the rack.
 static float effort(const Game &g){
-    return float(g.footing)*(1-float(g.skid))*std::clamp(float(g.body[10].z-g.body[0].z)/(.45f*float(g.stature)),-1.f,1.f);
+    return float(g.footing)*(1-float(g.skid))*(1-float(g.ride))*std::clamp(float(g.body[10].z-g.body[0].z)/(.45f*float(g.stature)),-1.f,1.f);
 }
 // posed: 1 behind the cart, 0 once the body is its own. limp: 1 for a tumbling body, 0 for someone in control.
 static Trunk flex(const Game &g,F3 hip,simd_quatf lean,const F3 *rest,float posed,float limp){
@@ -502,10 +503,11 @@ static Trunk flex(const Game &g,F3 hip,simd_quatf lean,const F3 *rest,float pose
     auto part=[&](F3 line,F3 way){return simd_dot(line,way)/(simd_length(line)+.25f*size);};
     auto gain=[&](float calm,float slack,float push){float k=calm+(slack-calm)*limp;return k+(push-k)*posed;};
     float pelvisYaw=gain(.26f,.72f,.50f)*part(knees,front),pelvisRoll=gain(.12f,.34f,.24f)*part(knees,up);
+    const float free=(1-extra.seated)*(1-posed*float(g.ride));pelvisYaw*=free;pelvisRoll*=free;
     // Both hands are on the bar while pushing, so the ribs only counter the hips.
     float chestYaw=gain(.26f,.70f,0)*part(elbows,front)-.75f*posed*pelvisYaw,chestRoll=gain(.10f,.42f,0)*part(elbows,up)-1.1f*posed*pelvisRoll;
     float raised=0;for(int k:{7,9}){F3 d=point(g.body[k])-hip;raised+=.5f*simd_dot(d,front)/(simd_length(d)+.05f);}
-    float curl=gain(0,std::clamp(raised*1.5f,-.50f,1.f),.34f*std::clamp(float(g.lean),0.f,1.f));
+    float curl=gain(0,std::clamp(raised*1.5f,-.50f,1.f),.34f*std::clamp(float(g.lean),0.f,1.f)*(1-float(g.ride)));
     auto bent=[&](float yaw,float pitch,float roll){return simd_mul(simd_mul(simd_mul(simd_quaternion(yaw,up),simd_quaternion(-pitch,right)),simd_quaternion(roll,-front)),lean);};
     auto low=bent(pelvisYaw,-curl*.5f,pelvisRoll),high=bent(chestYaw,curl*.5f,chestRoll);
     constexpr float share[]={0,.28f,.66f,1};constexpr int joint[]={0,9,10,11};
@@ -519,7 +521,7 @@ static Trunk flex(const Game &g,F3 hip,simd_quatf lean,const F3 *rest,float pose
     if(posed>0){
         // Pushing works the whole back: it drives down and forward as the kicking leg goes behind, comes up as the
         // foot swings through, and sways over whichever foot has the weight.
-        float work=posed*float(g.footing)*(1-float(g.skid));
+        float work=posed*float(g.footing)*(1-float(g.skid))*(1-float(g.ride));
         float weight=g.feet[1].planted?1.f:std::cos(float(2*M_PI*g.feet[1].swing));
         line=simd_act(simd_mul(simd_quaternion(-.10f*posed*effort(g),F3{1,0,0}),simd_quaternion(-.065f*work*weight,F3{0,0,1})),line);
     }
@@ -566,10 +568,13 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     for(int i=0;i<24;i++)set(i,hip+simd_act(lean,rest[i]-rest[0]),lean);
     const float limp=extra.limp>=0?extra.limp:loose&&!held.on&&!extra.stride&&!extra.turf&&!extra.flat[0]&&!extra.flat[1]?1:0;
     const float posed=loose?1-go:1;
+    // In a slack body the shin and the forearm hang from the thigh and upper arm; measured from the hips, a fully
+    // folded limb points the opposite way to its rest pose and its skin spins round in one tick.
+    auto hung=[&](simd_quatf body,simd_quatf upper){return limp>0?simd_slerp(body,upper,limp):body;};
     const Trunk spine=flex(g,hip,lean,rest,posed,limp);
     if(spine.on)for(int k=0;k<4;k++){constexpr int joint[]={0,9,10,11};set(joint[k],spine.p[k],spine.q[k]);}
     const auto chest=spine.on?spine.q[3]:lean;
-    const auto pelvis=!spine.on?trunk:simd_slerp(simd_mul(spine.yaw,turn),spine.q[0],loose?go:0);
+    const auto pelvis=!spine.on?trunk:simd_slerp(simd_mul(spine.yaw,turn),spine.q[0],(loose?go:0)*(1-extra.seated));
     // Anything carried by the rib cage: shoulders, collar bones, the root of the neck.
     auto carried=[&](int i){return spine.on?spine.p[3]+simd_act(chest,rest[i]-rest[11]):hip+simd_act(lean,rest[i]-rest[0]);};
     // The neck takes `q`, the skull on top of it takes `skull`.
@@ -676,13 +681,13 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             }
             knee=simd_mix(knee,mid,hold);ball=simd_mix(toe,front,hold);ankle=simd_mix(ankle,heel,hold);
             auto shoeTurn=simd_slerp(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(toe-ankle)),simd_quaternion(0.f,up),hold);
-            link(a,a+1,thigh,knee,pelvis);link(a+1,a+2,knee,ankle,pelvis);link(a+2,a+3,ankle,ball,pelvis);
+            auto calf=hung(pelvis,link(a,a+1,thigh,knee,pelvis));link(a+1,a+2,knee,ankle,calf);link(a+2,a+3,ankle,ball,calf);
             if(held.pavement)set(a+2,ankle,simd_slerp(rig[a+2].simdOrientation,
                 simd_mul(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(ball-ankle)),level),hold));
             set(a+3,ball,simd_mul(shoeTurn,level));
         }else{
-            link(a,a+1,thigh,knee,pelvis);link(a+1,a+2,knee,ankle,pelvis);
-            auto foot=link(a+2,a+3,ankle,toe,pelvis);set(a+3,toe,foot);
+            auto calf=hung(pelvis,link(a,a+1,thigh,knee,pelvis));calf=hung(pelvis,link(a+1,a+2,knee,ankle,calf));
+            auto foot=link(a+2,a+3,ankle,toe,calf);set(a+3,toe,foot);
         }
         F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.245f,1.06f,.65f};
         F3 elbow=point(g.body[3+s*2]),free=elbow,shoulder=carried(b);
@@ -708,7 +713,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         if(held.on&&!held.pavement)elbow=hinge(shoulder,wrist,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         const auto sleeve=spine.on?simd_slerp(turn,chest,loose?go:0):trunk;
-        link(b,b+1,shoulder,elbow,sleeve);auto lower=link(b+1,b+2,elbow,wrist,sleeve);
+        auto lower=link(b+1,b+2,elbow,wrist,hung(sleeve,link(b,b+1,shoulder,elbow,sleeve)));
         if(!loose||extra.rail){
             // Palms lie over the push bar; the fingers do not hang down through the basket.
             // On a railing the slope is fixed, whatever the forearm does.

@@ -708,9 +708,10 @@ int main(int argc,char**argv){@autoreleasepool{
     // Capture runs can pick the performer without touching the saved career.
     if(const char *who=getenv("CLAIMS_CAST")){life.cast=std::max(0,atoi(who));wardrobe();}
     if(argc>1&&!strcmp(argv[1],"--contact")){
-        // --contact [shots] [cart|car|lid|golf] [piece/pieces]
+        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair]
         bool shots=false;const char *only=nullptr;int k=0,n=1;
         for(int i=2;i<argc;i++)if(!strcmp(argv[i],"shots"))shots=true;else if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else only=argv[i];
+        if(argc>2&&!strcmp(argv[2],"jumps"))return Contact::jumps(view,argc>3?argv[3]:nullptr);
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
@@ -1156,6 +1157,34 @@ int main(int argc,char**argv){@autoreleasepool{
             NSData *jpg=[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}];
             if(![jpg writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
         };
+        if(argc>2&&(!strcmp(argv[2],"walk")||!strcmp(argv[2],"run"))){
+            // --homes walk [cast] | --district run [cast]: start, turn, stop and stand, 24 fps, from a lens that keeps its distance.
+            bool home=!strcmp(argv[1],"--homes");Booth::level=0;motion.enabled=true;padUI=true;
+            life=Career{};life.cast=argc>3?atoi(argv[3]):0;life.salt=721;life.home=home;wardrobe();
+            [view enterTown];district=District{};notice=nil;
+            if(home)district.enter(true);else district.distance=62;
+            auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
+            struct Leg {double x,y,seconds;};
+            const std::vector<Leg> legs=home?std::vector<Leg>{{0,0,.5},{0,1,1.3},{1,0,1.2},{0,-1,1.},{-1,0,1.},{0,0,2.}}
+                                            :std::vector<Leg>{{0,0,.5},{0,1,2.6},{.7,.7,.8},{0,1,.8},{0,0,2.}};
+            int frame=0;
+            for(auto &leg:legs){
+                [g.leftThumbstick setValueForXAxis:leg.x yAxis:leg.y];[view poll:g];
+                for(int i=0;i<leg.seconds*24;i++)@autoreleasepool{
+                    [view simulate:1./24];syncTown();
+                    V at=home?roomOrigin()+V{district.roomX,0,district.roomZ}:V{district.x,0,-district.distance};
+                    [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                    localCamera.position=xyz(home?at+V{-1.9,1.35,2.9}:at+V{-3.4,1.25,-1.6});localCamera.camera.fieldOfView=home?38:36;
+                    [localCamera lookAt:xyz(at+V{0,.88,0}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                    [SCNTransaction commit];[SCNTransaction flush];
+                    if(!frame)(void)view.snapshot;
+                    auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+                    NSString *file=[NSString stringWithFormat:@".build/%s-%03d.jpg",argv[2],frame++];
+                    if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}]writeToFile:file atomically:YES])return 1;
+                }
+            }
+            printf("%s: %d frames\n",argv[2],frame);return 0;
+        }
         if(!strcmp(argv[1],"--homes")){
             Booth::level=0;
             auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
@@ -1171,6 +1200,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 district=District{};district.enter(true);notice=nil;syncTown();auto before=record();
                 auto stick=[&](double x,double y,double seconds){
                     [g.leftThumbstick setValueForXAxis:x yAxis:y];[view poll:g];
+                    if(x||y)seconds*=2.45/District::pace;   // legs were timed at the old walking pace
                     for(int i=0;i<seconds*120;i++)[view simulate:dt*1.001];
                 };
                 district.roomX=-.9;stick(0,1,1.9);assert(district.roomZ<-3.05&&!district.outside());shot(@"deck-door");
@@ -1251,7 +1281,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 tap(g.buttonA);assert(district.indoors&&!district.driving);
                 shot(lot==Career::Flats?@"flat-inside":@"villa-inside");
                 double side=life.home?1:-1;
-                [g.leftThumbstick setValueForXAxis:-side yAxis:life.home?0:.33];[view poll:g];[view simulate:.8];
+                [g.leftThumbstick setValueForXAxis:-side yAxis:life.home?0:.33];[view poll:g];[view simulate:.8*2.45/District::pace];
                 assert(district.atLight()&&!district.atBed());auto before=record();
                 tap(g.buttonA);assert(district.lightOn&&[before isEqual:record()]);
                 shot(life.home?@"villa-light":@"flat-light");
@@ -1264,7 +1294,7 @@ int main(int argc,char**argv){@autoreleasepool{
                 }
                 tap(g.buttonA);assert(!district.lightOn);
                 district.enter(life.home);syncTown();
-                [g.leftThumbstick setValueForXAxis:side yAxis:1];[view poll:g];[view simulate:life.home?1.15:.86];
+                [g.leftThumbstick setValueForXAxis:side yAxis:1];[view poll:g];[view simulate:(life.home?1.15:.86)*2.45/District::pace];
                 [g.leftThumbstick setValueForXAxis:0 yAxis:0];[view poll:g];
                 [view simulate:.2];assert(district.atBed()&&district.strideBlend==0);shot(lot==Career::Flats?@"flat-bed":@"villa-bed");
                 auto cashBefore=life.cash;int expected=42-life.restPoints();

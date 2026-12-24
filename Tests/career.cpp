@@ -33,6 +33,14 @@ static void rules(){
         d.step(1,1,District::chairSeconds);assert(d.seat==1&&d.roomX==x);
         d.seated=false;d.step(1,1,District::chairSeconds);assert(!d.seat&&d.roomX==x);
         d.enter();d.step(0,1,3);assert(d.roomZ>=-1.62);
+        // Turning takes the short way round at a human rate, and a stop on the street ends the stride.
+        for(bool inside:{true,false}){
+            District w;w.distance=62;if(inside)w.enter(true);w.heading=M_PI;double was=w.heading,most=0;int spent=0;
+            for(int i=0;i<120;i++){w.step(0,1,1/120.);most=std::max(most,std::abs(w.heading-was));if(std::cos(w.heading)<.999)spent=i+1;was=w.heading;}
+            assert(most<=.1+1e-9&&spent>20&&spent<40&&w.strideBlend>0);
+            for(int i=0;i<60;i++)w.step(0,0,1/120.);
+            assert(w.strideBlend==0&&w.idle>0);
+        }
     }
     // Treatment curve, popularity, resuscitation pricing and the failed-rescue branch.
     assert(Career::treatment(10)==230&&Career::treatment(40)==1280&&Career::treatment(100)==5000);

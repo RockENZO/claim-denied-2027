@@ -123,7 +123,7 @@ static double under(V p){return p.z>-.72&&p.z<-.10?floorY+.012-p.y:-1;}
 static void dress(SCNNode *driver,const Game &g,float strain){
     V shoe{0,-.115,-.1};
     held.on=true;held.under=[](F3 p){return under({p.x,p.y,p.z});};
-    animateRunner(g,driver,fabric,&shoe,strain);held={};
+    extra.seated=1;animateRunner(g,driver,fabric,&shoe,strain);held={};extra.seated=0;
 }
 // Top of the cushion, rounded off toward its front edge.
 static double roll(double z){double t=std::clamp(.05-(z+.12),0.,.05);return bench-.05+std::sqrt(.0025-t*t);}

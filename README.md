@@ -181,6 +181,8 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --homes terrace  # walk out, lean and come back with real input, .build/deck-*.jpg
 "$app" --homes sound    # burner and boiling loops: level, clipping, seam
 "$app" --homes video    # 24 fps frames, .build/home-*.jpg
+"$app" --homes walk     # walk, turn, stop and stand in the villa from a following lens, .build/walk-*.jpg, 24 fps; add a performer number
+"$app" --district run   # the same between the lots, .build/run-*.jpg
 "$app" --economy
 "$app" --arena
 mkdir -p .build/derby
@@ -189,6 +191,8 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --covers
 # Seats.jpg: how deep ten bodies sink into the cart, bumper car and lid, frame by frame. Exit 1 past the limits.
 "$app" --contact               # about 2 min; add cart, car, lid or golf for one of them, then 0/3, 1/3, 2/3 to split it over processes
+# Motion.jpg: how suddenly the drawn skin changes speed from tick to tick, so a snapped joint stands out. About 30 s.
+"$app" --contact jumps         # or one of bail ride hill sling spill golf dodgem street walk chair
 mkdir -p .build/contact
 "$app" --contact shots car     # fixed-lens stills, .build/contact/
 "$app" --portrait
