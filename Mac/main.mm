@@ -102,14 +102,15 @@ static void syncScene(const Game &g){
     cart.position=xyz(g.basketOrigin());
     cart.eulerAngles=xyz({g.pitch,0,0});
     for(auto w:wheels)w.eulerAngles=xyz({g.wheelAngle,0,0});
-    animateRunner(g);syncMarks(g,0);if(match.enabled)syncMarks(opponent(),1);
+    auto roof=[](const Game &g){extra.ground=nullptr;if(g.phase==Game::Fall||(g.phase==Game::Result&&!g.stopped))extra.ground=[](F3 p){return -p.y;};};
+    roof(g);animateRunner(g);extra.ground=nullptr;syncMarks(g,0);if(match.enabled)syncMarks(opponent(),1);
     casterContacts(g,0);
     rivalRoot.hidden=!match.enabled;
     if(match.enabled){
         const Game &other=opponent();casterContacts(other,1);
         rivalCart.position=xyz(other.basketOrigin());rivalCart.eulerAngles=xyz({other.pitch,0,0});
         for(auto wheel:wheels)[rivalCart childNodeWithName:wheel.name recursively:NO].eulerAngles=xyz({other.wheelAngle,0,0});
-        animateRunner(other,rivalActor,rivalFabric,nullptr,-1,(look+1)%4);
+        roof(other);animateRunner(other,rivalActor,rivalFabric,nullptr,-1,(look+1)%4);extra.ground=nullptr;
         for(int i=0;i<30;i++){
             rivalCargo[i].position=xyz(other.crates[i].p);
             rivalCargo[i].eulerAngles=xyz({0,other.crates[i].spin,0});
@@ -697,6 +698,7 @@ static bool resultVisible(){
 #include "ScreenCheck.h"
 #include "ContactCheck.h"
 #include "HomeCheck.h"
+#include "FallCheck.h"
 #include "LayoutCheck.h"
 #include "SaveCheck.h"
 #include "NightCheck.h"
@@ -726,6 +728,17 @@ int main(int argc,char**argv){@autoreleasepool{
         bool shots=false;const char *only=nullptr;int k=0,n=1;
         for(int i=2;i<argc;i++)if(!strcmp(argv[i],"shots"))shots=true;else if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else only=argv[i];
         if(argc>2&&!strcmp(argv[2],"handover"))return Contact::handover(view,argc>3?argv[3]:"dodgem",argc>4?atoi(argv[4]):0);
+        if(argc>2&&!strcmp(argv[2],"grip")){
+            // --contact grip [cart|dodgem|golf|tow] | --contact grip shots <handle> <performer>
+            bool stills=argc>3&&!strcmp(argv[3],"shots");int at=stills?4:3;
+            return Falls::grips(view,stills,argc>at?argv[at]:nullptr,argc>at+1?atoi(argv[at+1]):0);
+        }
+        if(argc>2&&!strcmp(argv[2],"fall")){
+            // --contact fall [event] [piece/pieces] | --contact fall shots [event] [performer]
+            bool stills=argc>3&&!strcmp(argv[3],"shots");const char *take=nullptr;int who=0,k=0,n=1;
+            for(int i=stills?4:3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))who=atoi(argv[i]);else if(!strcmp(argv[i],"raw"))flattened=false;else take=argv[i];
+            assert(n>0&&k>=0&&k<n);return Falls::run(view,stills,take,who,k,n);
+        }
         if(argc>2&&!strcmp(argv[2],"jumps"))return Contact::jumps(view,argc>3?argv[3]:nullptr);
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }

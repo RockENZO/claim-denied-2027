@@ -358,7 +358,7 @@ static void sync(){
     Buggy::settle(driver,g.man.stature);
     auto seat=Buggy::pose(g.man.stature,g.sway,g.steer,Buggy::brow(g),g.clock);
     if(g.phase!=Golf::Bail&&!(g.phase==Golf::Done&&g.age>0)){
-        driver.simdTransform=car.simdTransform;Buggy::dress(driver,seat,strain);
+        driver.simdTransform=car.simdTransform;Buggy::dress(driver,seat,strain,g.steer,Buggy::brow(g));
     }else{
         // Out of the seat: start from the pose that was drawn and let the tumbling body take over.
         auto actor=g.man;actor.time=g.clock;double keep=1-Game::ease(g.age/.28);extra.limp=float(1-keep);extra.seated=float(keep);
@@ -366,10 +366,11 @@ static void sync(){
         static Stance sat;
         if(keep>0){
             float limp=extra.limp;extra.limp=-1;
-            sat=Stance::between(float(g.man.stature),[&]{Buggy::dress(driver,seat,strain);},[&]{extra.limp=0;extra.seated=1;animateRunner(seat,driver,fabric);});
-            extra.from=&sat;extra.keep=float(keep);extra.limp=limp;extra.seated=float(keep);
+            sat=Stance::between(float(g.man.stature),[&]{Buggy::dress(driver,seat,strain,g.steer,Buggy::brow(g));},[&]{extra.limp=0;extra.seated=1;animateRunner(seat,driver,fabric);});
+            extra.from=&sat;extra.keep=float(keep);extra.limp=limp;extra.seated=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
-        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
+        extra.ground=[](F3 p){return float(Golf::height({p.x,0,p.z}))-p.y;};
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.ground=nullptr;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
     }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};

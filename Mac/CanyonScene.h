@@ -171,7 +171,8 @@ static void syncHill(){
     Game pose=c.man;pose.time=c.time;
     float strain=c.state==Canyon::Charging?c.power:c.state==Canyon::Flying?
         std::max(.18,std::clamp(c.hitSpeed*.2*(1-(c.time-c.last)/.7),0.,1.)):0.;
-    animateRunner(pose,hero,fabric,nullptr,strain);
+    extra.ground=[sling=c.sling](F3 p){return float(Canyon::ground(p.x,p.z,sling))-p.y;};
+    animateRunner(pose,hero,fabric,nullptr,strain);extra.ground=nullptr;
     V hip=c.man.body[0],p=hip;
     if(c.sling)syncYard(c);
     double h=c.sling?Yard::surfaceAt(p.x,p.z):Canyon::ground(p.x,p.z);

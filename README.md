@@ -40,7 +40,7 @@
 
 ![四车对抗](RoofRiot.jpg)
 
-车身有敞开的座舱、包边和高尾罩，尾罩上写着各自的车名，冲刺时尾杆冒电弧。座椅会按演员的腿长、衣服和背包调整。[座舱、滑板与推车的接触对照](Seats.jpg)，每两列左旧右新。
+车身有敞开的座舱、包边和高尾罩，尾罩上写着各自的车名，冲刺时尾杆冒电弧。座椅会按演员的腿长、衣服和背包调整。[座舱、滑板与推车的接触对照](Seats.jpg)，每两列左旧右新。双手会握住方向盘、推车横杆和牵引杆，摔倒的身体和背包躺在地面上，见[握把与翻滚对照](Grips.jpg)，每两列左旧右新。
 
 按 **6** 或选中第五张卡片进入。空格或 Xbox A 发车。键盘用 W 加速、S 倒车、A / D 转向、F 冲刺、E 弃车。Xbox 用 A 加速、LT 倒车、左摇杆转向、X 冲刺、RB 弃车。冲刺冷却 2.8 秒。结算后按 P / Y 回放，空格 / A 重试。弃车会结束这一局，医药费按人落在哪里计算。
 
@@ -209,6 +209,11 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --contact jumps         # or one of bail ride hill sling spill golf dodgem street walk chair
 # Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
 "$app" --contact handover dodgem   # or golf, kick, lid
+# Grips.jpg: tumbling bodies against the ground, and hands on the four handles. Exit 1 past the limits.
+"$app" --contact fall 0/4       # then 1/4, 2/4, 3/4, about a minute each; or one of roof hill sling spill golf dodgem; raw leaves out the final flattening
+"$app" --contact fall shots hill 1   # stills for performer 1, .build/fall/
+"$app" --contact grip           # or one of cart dodgem golf tow
+"$app" --contact grip shots cart 1   # .build/grip/
 mkdir -p .build/contact
 "$app" --contact shots car     # fixed-lens stills, .build/contact/
 "$app" --portrait

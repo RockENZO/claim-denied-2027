@@ -17,7 +17,8 @@ static void seatDriver(int i){
         Game seated=Dodgem::pose(size,seat.hip,seat.lift,toss);seated.time=derby().time;
         V shoe{0,-.085,-.126};   // heel down, sole on the pedal
         held.on=true;held.under=[](F3 p){return Dodgem::under({p.x,p.y,p.z});};
-        animateRunner(seated,drivers[i],i?rivalFabric:fabric,&shoe,hit,who);held={};
+        for(int s=0;s<2;s++)extra.hold[s]=onRim(s,Dodgem::hub,Dodgem::rake,Dodgem::rimRadius,s?1.255:-1.255);
+        animateRunner(seated,drivers[i],i?rivalFabric:fabric,&shoe,hit,who);held={};extra.grab(0,0);
     };
     if(seat.who!=who||seat.girth!=girth||seat.size!=size){
         seat.who=who;seat.girth=girth;seat.size=size;
@@ -147,7 +148,7 @@ static void syncArena(){
                 animateRunner(fitted,ejected,fabric,stand>0?&shoe:nullptr);held={};
             });
             for(int i=0;i<11;i++)rider.body[i]=rider.body[i]+c.turned(fitted.body[i]-plain[i])*keep;
-            extra.from=&sat;extra.keep=float(keep);
+            extra.from=&sat;extra.keep=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
         extra.limp=float(Game::ease((b.ending-.2)/.3));
         V shoe=c.turned({0,-.115,-.1});
@@ -156,7 +157,8 @@ static void syncArena(){
             held.on=true;held.weight=float(stand);held.up=point(c.turned({0,1,0}));
             held.under=[inside](F3 p){auto q=simd_mul(inside,simd_make_float4(p,1));return Dodgem::under({q.x,q.y,q.z});};
         }
-        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr);held={};extra.from=nullptr;extra.keep=0;extra.limp=-1;
+        extra.ground=[](F3 p){return std::max(std::abs(p.x),std::abs(p.z))<float(Bumper::edge)&&p.y>-.6f?-p.y:-99.f;};
+        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr);held={};extra.ground=nullptr;extra.grab(0,0);extra.from=nullptr;extra.keep=0;extra.limp=-1;
     }
     double leave=b.bailed?Game::ease(b.ending/.45):0;
     V p=b.cars[0].p*(1-leave)+b.rider.body[0]*leave;

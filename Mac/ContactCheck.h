@@ -16,7 +16,7 @@ static std::vector<uint8_t> parts(int style){
         auto ids=(const unsigned char*)(v+8);int best=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+best])best=j;
         int b=ids[best];
         p=b>=16&&b<=19?Head:b==3||b==4||b==7||b==8?Feet:b>=1&&b<=8?Legs:(b>=13&&b<=15)||(b>=21&&b<=23)?Arms:Torso;
-        if(style==1&&(p==Torso||p==Head)&&v[2]<-.125f&&v[1]>1.f&&v[1]<1.75f&&!(v[1]>1.6f&&v[2]>-.16f))p=Pack;
+        if(style==1&&(p==Torso||p==Head)&&inSack(v))p=Pack;
         v+=13;
     }
     return out;

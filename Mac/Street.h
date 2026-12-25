@@ -437,24 +437,41 @@ static void syncTow(){
         held.on=true;held.up=simd_act(attitude,F3{0,1,0});
         held.under=[level](F3 p){F3 q=simd_act(level,p);double r=std::hypot(q.x,q.z);return r>.485?-1.:Tow::lidTop(r)-q.y;};
     }
+    // Both hands close round the grips of the tow bar, which lies square to the cable. The bar goes where the arms hold it.
+    F3 middle={},along={1,0,0};
+    {
+        F3 w[2],o[2];V pull=t.hitch-t.board;F3 back=-F3{float(dot(pull,route.right)),float(pull.y),-float(dot(pull,route.forward))};
+        for(int s=0;s<2;s++)w[s]=point(local.body[4+2*s]);
+        back+=(w[0]+w[1])*.5f;along=simd_normalize(w[1]-w[0]);back=simd_normalize(back-along*simd_dot(back,along));
+        auto frame=simd_quaternion(simd_matrix(along,simd_cross(back,along),back));
+        for(int s=0;s<2;s++)o[s]=w[s]-simd_act(frame,railWrist(palmOf(independent(look)?look:-1,s),s,local.stature,.029f));
+        middle=(o[0]+o[1])*.5f;
+        auto take=[&]{for(int s=0;s<2;s++){auto &h=extra.hold[s];h=Clasp{};h.turn=h.close=1;h.radius=.029f;h.frame=frame;h.placed=true;h.at=middle+along*(s?.155f:-.155f);}};
+        take();
+        if(t.phase<=Tow::Ride||keep>0){
+            // Arms at full stretch pull the bar in until both hands reach it.
+            const float size=local.stature;extra.still=true;animateRunner(local,skater,fabric,&shoe);extra.still=false;
+            for(int pass=0;pass<2;pass++)for(int s=0;s<2;s++){
+                int b=13+8*s;auto &h=extra.hold[s];F3 arm=h.at+simd_act(frame,railWrist(palmOf(independent(look)?look:-1,s),s,size,.029f))-Stance::joint(b,size);
+                float far=simd_length(arm),full=(simd_distance(restPos[b],restPos[b+1])+simd_distance(restPos[b+1],restPos[b+2]))*size*.985f;
+                if(far>full){F3 d=arm*((far-full)/far);middle-=d-along*simd_dot(d,along);take();}
+            }
+        }
+        if(t.phase>Tow::Ride&&keep<=0)extra.grab(0,0);
+    }
     static Stance stood;
     if(keep>0){
         // Off the lid with the same ankles, elbows and palms that were riding it.
-        stood=Stance::between(float(local.stature),[&]{animateRunner(local,skater,fabric,&shoe);},[&]{held={};extra.limp=0;animateRunner(local,skater,fabric);});
-        held={};extra.from=&stood;extra.keep=float(keep);
+        stood=Stance::between(float(local.stature),[&]{animateRunner(local,skater,fabric,&shoe);},[&]{held={};extra.limp=0;extra.grab(0,0);animateRunner(local,skater,fabric);});
+        held={};extra.from=&stood;extra.keep=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
     }
     extra.limp=float(1-planted);wounds=t.startInjury+Career::damage(t.damage,0,life.performer().damageScale());
+    if(t.phase>Tow::Ride)extra.ground=[&](F3 p){V at=t.board+route.world({p.x,0,p.z});return float(Route::height(at)-t.board.y)-p.y;};
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
         t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
-    held={};extra.limp=-1;extra.from=nullptr;extra.keep=0;wounds=-1;
-    // Where the drawn palms are, for the tow bar.
+    held={};extra.limp=-1;extra.from=nullptr;extra.keep=0;extra.ground=nullptr;extra.grab(0,0);wounds=-1;
     V palms[2];
-    for(int s=0;s<2;s++){
-        int j=15+8*s;F3 bone=rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*local.stature);
-        F3 reach=simd_act(rig[j].simdOrientation,simd_normalize(restPos[j]-restPos[j-1]));
-        F3 p=bone+reach*float(.085*local.stature)+F3{0,-.022f,0};
-        palms[s]=t.board+route.world({p.x,p.y,p.z});
-    }
+    for(int s=0;s<2;s++){F3 p=middle+along*(s?.255f:-.255f);palms[s]=t.board+route.world({p.x,p.y,p.z});}
     tug.position=xyz(t.hitch+tractor.world({0,-.78,-2.52}));
     tug.eulerAngles=xyz({0,-tractor.angle,0});
     double groundY=Route::height(t.deck);
@@ -480,9 +497,8 @@ static void syncTow(){
     }
     spinWheels(tug,t.time*11.5/trim(Pickup).radius);
     for(int i=0;i<hurdleCount;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});
-    // The bar lies in the hands, which turn with the shoulders toward the hitch.
-    V wrist=(palms[0]+palms[1])*.5,prev=wrist,across=unit(palms[1]-palms[0]);
-    aim(handle,wrist-across*.255,wrist+across*.255);handle.hidden=t.fall>0||t.phase==Tow::Spill;
+    V wrist=(palms[0]+palms[1])*.5,prev=wrist;
+    aim(handle,palms[0],palms[1]);handle.hidden=t.fall>0||t.phase==Tow::Spill;
     for(int i=0;i<10;i++){
         double u=(i+1)*.1;
         V next=wrist+(t.hitch-wrist)*u;

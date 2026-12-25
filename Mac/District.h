@@ -139,7 +139,7 @@ static void fitBody(const Claims::Performer &who){
     for(int side=0;side<2;side++){F3 w=railWrist(palmOf(hands,side),side,who.stature());fit.grip[side]={w.x,w.y,w.z};}
     for(int i=0;i<4;i++){
         rest.grip[0]=fit.grip[0];rest.grip[1]=fit.grip[1];rest.belly=fit.belly;
-        rest.railing(1,District::railY-.008,far);extra.rail=extra.grip=1;pose(-.018);extra.rail=extra.grip=0;
+        rest.railing(1,District::railY-.008,far);extra.grab(1,1);pose(-.018);extra.grab(0,0);
         auto src=[resident.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
         auto bytes=(const char*)src.data.bytes+src.dataOffset;double front=9;
         for(NSInteger k=0;k<src.vectorCount;k++){
@@ -231,7 +231,7 @@ static void syncTown(){
             double blend=Game::ease(d.lean*4);
             for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
             walker.side=rest.side;footing(-.01-d.floorY());
-            extra.rail=float(Game::ease(d.lean/.8));extra.grip=float(Game::ease((d.lean-.45)/.55));
+            extra.grab(float(Game::ease(d.lean/.8)),float(Game::ease((d.lean-.45)/.55)));
             facing=std::remainder(facing,2*M_PI)*(1-Game::ease(d.lean));
         }else if(abed||atStove){
             Rest rest;rest.wear(who);if(abed&&d.villaRoom)rest.ground=District::bedRug;
@@ -251,7 +251,7 @@ static void syncTown(){
             extra.flat[0]=extra.flat[1]=level;
         }else for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
-        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=extra.rail=extra.grip=extra.hem=0;extra.firm=false;held={};
+        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=extra.hem=0;extra.grab(0,0);extra.firm=false;held={};
         if(d.indoors){
             int id=life.home;
             beds[id].press(resident,abed?d.nap:0,id?d.bedX()-2.95:-.12-d.bedZ());

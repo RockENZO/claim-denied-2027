@@ -328,6 +328,7 @@ struct Lead {
     __weak SCNNode *target=nil;Claims::Face face;Head::Parts parts;double clock=-1;int style=-1;float bruise=-1;SCNGeometrySource *marks=nil;NSInteger count=0;bool close=false,guest=false,filmed=false;double wall=0;
     F3 head={},front={0,0,-1};            // in the figure's own space, middle of the face and the way it looks
     F3 joints[24]={};                    // the rest of the body
+    simd_quatf chest=simd_quaternion(0.f,F3{0,1,0});F3 chestAt={};   // rib cage, as rig[11]
     F3 headIn(SCNNode *who)const{return simd_mul(who.simdWorldTransform,simd_make_float4(head,1)).xyz;}
     F3 facing(SCNNode *who)const{return simd_normalize(simd_mul(who.simdWorldTransform,simd_make_float4(front,0)).xyz);}
     void step(double now,double stress,int who,bool calm){
@@ -354,13 +355,22 @@ static int closeUp=-1;                // tests: 1 always draws the working face,
 // limp: how slack the trunk is, 0 in control to 1 tumbling; negative works it out from the pose.
 // firm: keep the back straight, for poses fitted to furniture.
 // seated: how much of the weight is in a seat, where the hips cannot turn with the knees.
-// rail: how far the hands have turned onto a handrail. grip: how far the fingers have closed round it.
+// hold: what each hand is holding. ground: depth of a point below the ground in the figure's space, for loose bodies.
 // hem: how much of a trouser leg may crumple on the floor instead of lifting the shoe, metres.
 // from, keep: ease out of another figure's joints, `keep` of the way still in them. still: pose the joints, draw nothing.
-struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float rail=0,grip=0,hem=0;float toe[2]={0,0};
+// A round bar in one hand. In its own frame the bar runs along x, the palm comes down on it from +y and the fingers point
+// along -z. turn: how far the hand has settled onto it. close: how far the fingers are round it.
+// placed: the wrist goes where this hand's shape needs it for the bar to pass through `at`; otherwise it stays put.
+struct Clasp {float turn=0,close=0,radius=.022f;simd_quatf frame=simd_quaternion(0.f,F3{0,1,0});bool placed=false;F3 at={};
+    float bend=0;F3 inward={};};   // bend: 1 / radius of a rim, curving toward `inward` in the bar's own frame
+struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0;float toe[2]={0,0};
+    Clasp hold[2];std::function<float(F3)> ground;
     float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;
-    const struct Stance *from=nullptr;float keep=0;bool still=false;};
+    const struct Stance *from=nullptr;float keep=0;bool still=false;
+    void grab(float turn,float close){for(auto &h:hold){h=Clasp{};h.turn=turn;h.close=close;}}};
 static Extra extra;
+static bool flattened=true;   // tests: false leaves skin wherever the pose puts it
+static Clasp clasped[2];   // what the figure being drawn holds
 // A scanned hand has one bone. This is where its fingers point, which way the thumb and the palm are, and where the
 // knuckles sit along it, all in bind space, so the fingers can be rolled round something without joints of their own.
 struct Palm {F3 wrist={},finger={0,-1,0},thumb={0,0,1},palm={1,0,0};float knuckle=.1f,length=.2f,middle=0,half=.009f,edge=1,opposed=0,bend[2]={};};
@@ -413,9 +423,26 @@ static simd_quatf railHand(const Palm &h,int side){
     F3 thumb=simd_normalize(F3{-sign*std::cos(railYaw),0,std::sin(railYaw)}),palm=side?simd_cross(thumb,finger):simd_cross(finger,thumb);
     return simd_quaternion(simd_mul(simd_matrix(finger,thumb,palm),simd_transpose(simd_matrix(h.finger,h.thumb,h.palm))));
 }
-static F3 railWrist(const Palm &h,int side,float size){
-    return -simd_act(railHand(h,side),h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+railRadius));
+static F3 railWrist(const Palm &h,int side,float size,float radius=railRadius){
+    return -simd_act(railHand(h,side),h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+radius));
 }
+// The frame of a wheel rim where a hand holds it. up: along the rim toward the top, where the thumb goes.
+// out: away from the hub. back: off the face of the wheel, toward the driver.
+static simd_quatf rimHold(int side,F3 up,F3 out,F3 back){
+    F3 x=side?-up:up,y=simd_normalize(out*.80f+back*.60f);
+    return simd_quaternion(simd_matrix(x,y,simd_cross(x,y)));
+}
+// One hand on a steering wheel, `angle` round from the top and positive to the right.
+static Clasp onRim(int side,V hub,double rake,double ring,double angle,float turn=1,float close=1){
+    F3 across={1,0,0},top={0,float(std::sin(rake)),-float(std::cos(rake))},back={0,float(std::cos(rake)),float(std::sin(rake))};
+    F3 out=across*float(std::sin(angle))+top*float(std::cos(angle)),up=(across*-float(std::cos(angle))+top*float(std::sin(angle)))*(side?1.f:-1.f);
+    Clasp c;c.turn=turn;c.close=close;c.radius=.0155f;c.frame=rimHold(side,up,out,back);c.placed=true;
+    c.at=F3{float(hub.x),float(hub.y),float(hub.z)}+out*float(ring);c.bend=float(1/ring);c.inward=simd_act(simd_conjugate(c.frame),-out);
+    return c;
+}
+// Kit's rucksack, in bind space.
+constexpr F3 sackLow={-.169f,1.054f,-.385f},sackHigh={.161f,1.555f,-.136f};
+static bool inSack(const float *v){return v[2]<-.125f&&v[1]>1.f&&v[1]<1.75f&&!(v[1]>1.6f&&v[2]>-.16f);}
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1,Lead *lead=nullptr){
     bool own=cast&&independent(style);
     NSData *mesh=own?ownBody[style].data:sourceData;
@@ -436,11 +463,15 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
     auto mesh0=(const float*)fittedMesh(style,cast).bytes;
-    const Palm *hands[2]={};float curl[2]={};
-    if(extra.rail>0)for(int s=0;s<2;s++){
+    const Palm *hands[2]={};float curl[2]={};F3 sag[2]={};
+    for(int s=0;s<2;s++)if(auto &c=clasped[s];c.turn>0||c.close>0){
         hands[s]=&palmOf(own?style:-1,s);
-        curl[s]=std::max(.02f,extra.grip)/(railRadius/size+hands[s]->half*1.05f);
+        if(c.bend>0)sag[s]=simd_act(simd_conjugate(railHand(*hands[s],s)),c.inward)*(.5f*c.bend*size*std::max(c.turn,c.close));
+        curl[s]=std::max(.02f,c.close)/(c.radius/size+hands[s]->half*1.05f);
     }
+    // A body on the ground is pressed flat where it lies: cloth and flesh by millimetres, a rucksack by much more.
+    const auto *ground=extra.ground&&flattened?&extra.ground:nullptr;
+    if(ground){float near=9;for(int j=0;j<24;j++)near=std::min(near,-(*ground)(rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*size)));if(near>.55f)ground=nullptr;}
     // Vertices are independent, so a crowd of skinned people spreads over the idle cores.
     auto skinRange=[&](int from,int to){
     auto src=mesh0+13*size_t(from);
@@ -456,26 +487,29 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
         F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]},facing={src[3],src[4],src[5]};
-        if(hands[0]&&(ids[0]==15||ids[0]==23)){
+        if((ids[0]==15||ids[0]==23)&&hands[ids[0]==23]){
             // Past the knuckles the hand follows an arc about the rail instead of a straight line.
             // The thumb comes up beside the index finger first and goes over the top with the rest.
             const Palm &h=*hands[ids[0]==23];const float k=curl[ids[0]==23];
+            const Clasp &c=clasped[ids[0]==23];const float press=std::max(c.turn,c.close);
             F3 d=rest-h.wrist;
             auto ramp=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);};
             float along=ramp((simd_dot(d,h.finger)/h.length-.22f)/.24f),beside=ramp((simd_dot(d,h.thumb)-h.edge)/.012f+.5f);
-            F3 raise=h.palm*(-extra.rail*h.opposed*along*beside);rest+=raise;d+=raise;
+            F3 raise=h.palm*(-press*h.opposed*along*beside);rest+=raise;d+=raise;
             // The rail crosses the hand at an angle, so each finger bends where the rail passes under it.
             float s=std::max(0.f,simd_dot(d,h.finger)-h.knuckle),u=simd_dot(d,h.finger)-h.knuckle-simd_dot(d,h.thumb)*std::tan(railYaw),up=simd_dot(d,h.palm)-h.middle;
-            const float was=up,tube=railRadius/size,near=std::clamp(-u/tube,0.f,1.f);
-            up-=extra.grip*(1-beside)*s*(h.bend[0]+s*h.bend[1]);
+            const float was=up,tube=c.radius/size,near=std::clamp(-u/tube,0.f,1.f);
+            up-=c.close*(1-beside)*s*(h.bend[0]+s*h.bend[1]);
             // Whatever still reaches into the rail is pressed flat against it.
-            if(u>-tube)up=std::min(up,simd_mix(up,h.half+tube*(1-std::sqrt(1-near*near)),extra.rail));
+            if(u>-tube)up=std::min(up,simd_mix(up,h.half+tube*(1-std::sqrt(1-near*near)),press));
             rest+=h.palm*(up-was);
             if(u>0){
                 float a=u*k,r=1/k-up;
                 rest+=h.finger*(r*std::sin(a)-u)+h.palm*(1/k-r*std::cos(a)-up);
                 facing=simd_act(simd_quaternion(a,simd_cross(h.finger,h.palm)),facing);
             }
+            // A steering wheel curves away under the outer fingers.
+            if(c.bend>0){float t=simd_dot(d,h.thumb);rest+=sag[ids[0]==23]*std::min(t*t,.0036f)*ramp((simd_dot(d,h.finger)/h.length-.1f)/.3f);}
         }
         F3 shaped=lead?Head::perform(rest,lead->face,map.front,features[kind],Head::lips[kind],!lead->close):expression(rest,strain,blink,map,features[kind]);
         if(size!=1){
@@ -484,6 +518,10 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
             shaped=shaped*size+(shaped-restPos[17])*(skull*(1-size)*.6f);
         }
         F3 v=simd_act(rotation,shaped)+translation;
+        if(ground){
+            const float give=own&&style==1&&inSack(src)?.022f:.005f,high=-(*ground)(v);
+            if(high<6*give)v.y+=give*std::log1p(std::exp(high/give))-high;
+        }
         F3 n=simd_normalize(simd_act(rotation,facing));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
@@ -719,8 +757,60 @@ struct Stance {
         for(int i=0;i<24;i++){rig[i].simdOrientation=turn[i];rig[i].simdPosition=at[i]-simd_act(turn[i],restPos[i]*size);}
     }
 };
+// The outermost points of the trunk, the head and whatever is on the back, each riding on one bone.
+struct Prop {F3 p;int bone;float along,give;};   // along: 0 at the hips, 1 at the neck
+static const std::vector<Prop>& propsOf(int style,float girth){
+    static std::vector<Prop> made[5][2];static float built[5][2]={};
+    auto &out=made[style+1][girth!=0];if(!out.empty()&&built[style+1][girth!=0]==girth)return out;
+    out.clear();built[style+1][girth!=0]=girth;
+    NSData *mesh=style<0?sourceData:ownBody[style].data;auto v=(const float*)mesh.bytes;
+    std::vector<Prop> all[4];                        // pelvis, chest, head, rucksack
+    for(size_t i=0;i<mesh.length/52;i++,v+=13){
+        auto ids=(const unsigned char*)(v+8);int best=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+best])best=j;
+        const int b=ids[best];const bool sack=style==1&&inSack(v)&&(b==0||(b>=9&&b<=12)||b==20||(b>=16&&b<=19));
+        // The seat hangs on the thigh bones and the shoulders on the upper arms.
+        const bool seat=(b==1||b==5)&&v[1]>restPos[b].y-.13f,cap=(b==13||b==21)&&std::abs(v[0]-restPos[b].x)<.07f;
+        const int kind=sack?3:b>=16&&b<=19?2:b==0||b==9||seat?0:b==10||b==11||b==12||b==20||cap?1:-1;if(kind<0)continue;
+        F3 p=girth?build(v,girth):F3{v[0],v[1],v[2]};
+        all[kind].push_back({p,b,std::clamp((p.y-restPos[0].y)/(restPos[16].y-restPos[0].y),0.f,1.f),kind==3?.07f:kind==2?.008f:.02f});
+    }
+    for(auto &part:all)for(int k=0;k<56&&!part.empty();k++){
+        float y=1-(k+.5f)/28,a=k*2.39996f,q=std::sqrt(1-y*y);F3 d={q*std::cos(a),y,q*std::sin(a)};
+        out.push_back(*std::max_element(part.begin(),part.end(),[&](const Prop &a,const Prop &b){return simd_dot(a.p,d)<simd_dot(b.p,d);}));
+    }
+    return out;
+}
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
-static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
+static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
+    static bool settling=false;static Game lifted;
+    if(extra.ground&&!settling&&!extra.turf&&given.phase!=Game::Drive&&given.phase!=Game::Ready){
+        // The physics carries the trunk on a hip and a neck of one size for everybody. Lift the drawn trunk until this
+        // body's own back, belly, head and rucksack lie on the ground, not in it. A function of the pose alone.
+        const bool stranger=extra.dress!=nil,guest=stranger?extra.body>=0:material==fabric||cast>=0;
+        const int style=stranger?extra.body:cast>=0?cast:material==fabric?look:1;
+        auto &props=propsOf(guest&&independent(style)?style:-1,material==fabric?bulk:0);const float size=given.stature;
+        const bool quiet=extra.still;const float ease=given.released?float(Game::ease((given.fall-.12)/.2)):1;
+        lifted=given;settling=true;extra.still=true;
+        if(ease>0)for(int pass=0;pass<2;pass++){
+            animateRunner(lifted,target,material,shoe,stress,cast);float low=0,high=0;
+            for(auto &q:props){
+                float sunk=extra.ground(rig[q.bone].simdPosition+simd_act(rig[q.bone].simdOrientation,q.p*size))-q.give*size;
+                if(sunk<=0||sunk>.6f)continue;
+                float share=sunk/((1-q.along)*(1-q.along)+q.along*q.along);
+                low=std::max(low,share*(1-q.along));high=std::max(high,share*q.along);
+            }
+            // Knees, elbows and wrists carry flesh of their own.
+            float up[11]={};constexpr int joint[][2]={{3,14},{5,22},{4,15},{6,23},{7,2},{9,6}};
+            for(auto &j:joint){
+                float thick=(j[0]>=7?.072f:j[0]==4||j[0]==6?.034f:.052f)*size+.016f*std::max(0.f,material==fabric?bulk:0.f);
+                up[j[0]]=std::clamp(extra.ground(Stance::joint(j[1],size))+thick,0.f,.2f)*ease;
+            }
+            for(int i=3;i<=9;i++)lifted.body[i].y+=up[i];
+            low*=ease;high*=ease;lifted.body[0].y+=low;for(int i:{1,2})lifted.body[i].y+=high;
+        }
+        extra.still=quiet;animateRunner(lifted,target,material,shoe,stress,cast);settling=false;return;
+    }
+    const Game &g=given;
     const F3 up={0,1,0};
     const float size=g.stature;
     F3 rest[24];for(int i=0;i<24;i++)rest[i]=restPos[i]*size;
@@ -758,6 +848,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     for(int i=0;i<24;i++)set(i,hip+simd_act(lean,rest[i]-rest[0]),lean);
     const float limp=extra.limp>=0?extra.limp:loose&&!held.on&&!extra.stride&&!extra.turf&&!extra.flat[0]&&!extra.flat[1]?1:0;
     const float posed=loose?1-go:1;
+    const float landed=!extra.ground||!loose||extra.turf?0:g.released?float(Game::ease((g.fall-.16)/.2)):1;
     // In a slack body the shin and the forearm hang from the thigh and upper arm; measured from the hips, a fully
     // folded limb points the opposite way to its rest pose and its skin spins round in one tick.
     auto hung=[&](simd_quatf body,simd_quatf upper){return limp>0?simd_slerp(body,upper,limp):body;};
@@ -783,6 +874,14 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             float angle=simd_angle(swing);
             if(angle>.68f)swing=simd_slerp(simd_quaternion(0.f,up),swing,.68f/angle);
             auto skull=simd_slerp(gaze,simd_mul(swing,lean),go);
+            if(limp>0&&(cast>=0?cast:look)==1&&independent(1)&&!extra.dress&&(material==fabric||cast>=0)){
+                // A full rucksack stands behind the neck and stops the head going back.
+                F3 crown=simd_act(simd_conjugate(chest),simd_act(skull,up)),kept=crown;kept.z=std::max(kept.z,-.12f);
+                if(crown.z<kept.z){
+                    kept.y=std::max(kept.y,.3f);kept=simd_normalize(kept);
+                    auto upright=simd_mul(simd_quaternion(simd_act(chest,crown),simd_act(chest,kept)),skull);skull=simd_slerp(skull,upright,limp);
+                }
+            }
             crane(carried(16),spine.on?simd_slerp(chest,skull,.5f):skull,skull);
         }
     }
@@ -892,10 +991,42 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
                 simd_mul(simd_quaternion(simd_normalize(simd_act(level,rest[a+3]-rest[a+2])),simd_normalize(ball-ankle)),level),hold));
             set(a+3,ball,simd_mul(shoeTurn,level));
         }else{
+            const float upper=simd_distance(rest[a],rest[a+1]),lower=simd_distance(rest[a+1],rest[a+2]);
+            // Slack legs keep the scan's own bone lengths. A straight one still needs to know which way its knee goes.
+            auto fit=[&](float by){
+                F3 end=ankle,mid=hinge(thigh,end,upper,lower,knee-(thigh+ankle)*.5f+simd_act(pelvis,F3{0,0,.05f*size}));
+                knee=simd_mix(knee,mid,by);toe+=(end-ankle)*by;ankle=simd_mix(ankle,end,by);
+            };
+            const float slack=limp*(g.released?float(Game::ease((g.fall-.16)/.2)):1);
+            if(slack>0)fit(slack);
+            if(landed>0){
+                // The shoe tips up until its toe is out of the ground, then the whole of it comes to rest on its lowest point.
+                const float len=simd_distance(rest[a+2],rest[a+3]);auto &shoe=shoeOf(performer&&independent(style)?style:-1,s);
+                F3 way=simd_normalize(toe-ankle);
+                float room=std::clamp((-extra.ground(ankle)-.045f*size)/(.23f*size),-.1f,1.f);
+                if(-way.y>room){
+                    // Straight down says nothing about where to tip it, so such a shoe stands on its toe instead.
+                    F3 flat=F3{way.x,0,way.z};float sure=std::clamp(simd_length(flat)/.6f,0.f,1.f);sure*=sure*(3-2*sure);
+                    if(sure>0){F3 tipped=simd_normalize(flat)*std::sqrt(1-room*room);tipped.y=-room;way=simd_normalize(simd_mix(way,tipped,landed*sure));}
+                }
+                toe=ankle+way*len;
+                auto calf=hung(pelvis,link(a,a+1,thigh,knee,pelvis));calf=hung(pelvis,link(a+1,a+2,knee,ankle,calf));
+                auto foot=simd_mul(simd_quaternion(simd_normalize(simd_act(calf,rest[a+3]-rest[a+2])),way),calf);float sunk=0;
+                for(auto &t:shoe)if(t.foot+t.toe>.6f)sunk=std::max(sunk,extra.ground(ankle+simd_act(foot,t.p*size-rest[a+2])));
+                sunk=std::min(sunk,.20f)*landed;ankle.y+=sunk;toe.y+=sunk;fit(landed*std::min(1.f,sunk/.01f));
+            }
             auto calf=hung(pelvis,link(a,a+1,thigh,knee,pelvis));calf=hung(pelvis,link(a+1,a+2,knee,ankle,calf));
             auto foot=link(a+2,a+3,ankle,toe,calf);set(a+3,toe,foot);
         }
-        F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+F3{sign*.245f,1.06f,.65f};
+        // Hands close round the padded middle of the push bar. Figures read off Cart.mesh.
+        const Palm &palm=palmOf(performer&&independent(style)?style:-1,s);
+        Clasp clasp=extra.hold[s];
+        if(!clasp.turn&&!clasp.close&&!extra.ground.operator bool()&&!loose){clasp.turn=clasp.close=1;clasp.radius=.0215f;}
+        else if(loose&&go<1&&g.released){clasp.turn=1-go;clasp.close=std::max(0.f,1-go*2);clasp.radius=.0215f;}
+        const F3 bar=F3{sign*.18f,1.022f,.596f}+railWrist(palm,s,size,.0215f);
+        F3 wrist=loose?point(g.body[4+s*2]):point(g.cart)+bar;
+        if(clasp.placed)wrist=simd_mix(wrist,clasp.at+simd_act(clasp.frame,railWrist(palm,s,size,clasp.radius)),clasp.turn);
+        clasped[s]=clasp;
         F3 elbow=point(g.body[3+s*2]),free=elbow,shoulder=carried(b);
         if(spine.on){
             // The collar bone lifts once the arm goes above it, and reaches forward with it.
@@ -905,7 +1036,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             set(b-1,root,girdle);shoulder=root+simd_act(girdle,rest[b]-rest[b-1]);
         }
         // The drawn grip sits slightly inside the physics wrist; fade that offset out.
-        if(loose)wrist+=(1-go)*(F3{sign*.245f,1.06f,.65f}-point(pose[4+s*2]));
+        if(loose)wrist+=(1-go)*(bar-point(pose[4+s*2]));
         if(!loose||go<1){
             // Solve the two arm links using the actual bind lengths and a fixed handle grip.
             float upper=simd_distance(rest[b],rest[b+1]),lower=simd_distance(rest[b+1],rest[b+2]);
@@ -920,32 +1051,54 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
             F3 hand=wrist,bent=hinge(shoulder,hand,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
             elbow=simd_mix(elbow,bent,held.weight);wrist=simd_mix(wrist,hand,held.weight);
         }
+        // Arms swing past a rucksack, not through it: each stays on its own side of it.
+        const bool laden=loose&&performer&&style==1&&independent(1)&&limp>0;
+        const float outward=rest[b].x<0?-1:1;
+        auto past=[&](F3 p,float thick){
+            F3 q=simd_act(simd_conjugate(chest),p-carried(11))/size+restPos[11];
+            auto ramp=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);};
+            float deep=ramp((sackHigh.z+.10f-q.z)/.10f)*ramp((q.z-sackLow.z+.12f)/.12f)*ramp((q.y-sackLow.y+.12f)/.12f)*ramp((sackHigh.y+.12f-q.y)/.12f);
+            float want=sackHigh.x+.008f+thick,x=q.x*outward;if(x>=want||deep<=0)return p;
+            return p+simd_act(chest,F3{outward*(want-x)*deep*limp*size,0,0});
+        };
+        if(loose&&limp>0){
+            const float slack=limp*(g.released?float(Game::ease((g.fall-.16)/.2)):1);
+            for(int k=0;k<(laden?3:1);k++){
+                if(laden){elbow=past(elbow,.072f+.02f*std::max(0.f,bulk));wrist=past(wrist,.055f);}
+                F3 end=wrist,mid=hinge(shoulder,end,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f-simd_act(chest,F3{0,0,.05f*size}));
+                elbow=simd_mix(elbow,mid,slack);wrist=simd_mix(wrist,end,slack);
+            }
+            if(laden)elbow=past(elbow,.066f);
+        }
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         const auto sleeve=spine.on?simd_slerp(turn,chest,loose?go:0):trunk;
         auto lower=link(b+1,b+2,elbow,wrist,hung(sleeve,link(b,b+1,shoulder,elbow,sleeve)));
-        if(extra.rail>0){
+        if(clasp.turn>0){
             // The palm settles on the handrail whatever the forearm does, and the forearm takes half of the twist.
-            auto hand=simd_slerp(lower,railHand(palmOf(performer&&independent(style)?style:-1,s),s),extra.rail);
+            auto hand=simd_slerp(lower,simd_mul(clasp.frame,railHand(palm,s)),clasp.turn);
             F3 d=simd_normalize(wrist-elbow);auto between=simd_mul(hand,simd_conjugate(lower));
             if(between.vector.w<0)between.vector=-between.vector;
             float twist=2*std::atan2(simd_dot(between.vector.xyz,d),between.vector.w);
             set(b+1,elbow,simd_mul(simd_quaternion(.5f*twist,d),lower));lower=hand;
         }
-        if(!loose){
-            // Palms lie over the push bar; the fingers do not hang down through the basket.
-            F3 d=simd_normalize(wrist-elbow);const float dip=-.30f;
-            if(d.y<dip){F3 flat=simd_normalize(F3{d.x,0,d.z})*std::sqrt(1-dip*dip);flat.y=dip;lower=simd_mul(simd_quaternion(d,flat),lower);}
-        }
-        if(extra.turf){
+        if(extra.turf||landed>0){
             // A palm pressed on the ground bends back at the wrist.
-            F3 d=simd_normalize(wrist-elbow);float floor=std::clamp((.035f-wrist.y)/.19f,-1.f,0.f);
+            const float high=extra.turf?wrist.y:-extra.ground(wrist);
+            F3 d=simd_normalize(simd_act(lower,rest[b+2]-rest[b+1]));float floor=std::clamp((.035f-high)/.19f,-1.f,0.f);
             if(d.y<floor){
                 // A forearm standing straight up says nothing about where the fingers point: lean on the chest for that.
                 F3 flat=F3{d.x,0,d.z},ahead=simd_cross(up,point(g.side));ahead.y=0;
-                float sure=std::clamp(simd_length(flat)/.45f,0.f,1.f);flat+=ahead*(1-sure*sure*(3-2*sure));
+                float sure=std::clamp(simd_length(flat)/(extra.turf?.45f:.6f),0.f,1.f);sure*=sure*(3-2*sure);if(extra.turf)flat+=ahead*(1-sure);
                 if(simd_length(flat)<.02f)flat=ahead;
-                F3 bent=simd_normalize(flat)*std::sqrt(1-floor*floor);bent.y=floor;lower=simd_mul(simd_quaternion(d,bent),lower);
+                F3 bent=simd_normalize(flat)*std::sqrt(1-floor*floor);bent.y=floor;
+                if(landed>0)bent=simd_normalize(simd_mix(d,bent,landed*sure));
+                lower=simd_mul(simd_quaternion(d,bent),lower);
             }
+        }
+        if(laden)for(int k=0;k<3;k++){
+            // The hand too, fingertips and all, whichever way the ground has bent it.
+            F3 d=simd_normalize(simd_act(lower,rest[b+2]-rest[b+1])),tip=past(wrist+d*(.19f*size),.055f),mid=past(wrist+d*(.10f*size),.05f);
+            F3 want=(tip-wrist)+(mid-wrist)*.6f;if(simd_length(want)>.02f)lower=simd_mul(simd_quaternion(d,simd_normalize(want)),lower);
         }
         set(b+2,wrist,lower);
     }
@@ -962,6 +1115,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         if(view){F3 at=simd_mul(target.simdWorldTransform,simd_make_float4(rig[17].simdPosition+simd_act(rig[17].simdOrientation,restPos[17]*size),1)).xyz;
             away=simd_distance(at,view.simdWorldPosition)*std::tan(float(view.camera.fieldOfView)*float(M_PI)/360);}
         for(int i=0;i<24;i++)lead->joints[i]=rig[i].simdPosition+simd_act(rig[i].simdOrientation,restPos[i]*size);
+        lead->chest=rig[11].simdOrientation;lead->chestAt=rig[11].simdPosition;
         lead->front=simd_act(rig[17].simdOrientation,F3{0,0,1});lead->head=rig[17].simdPosition+simd_act(rig[17].simdOrientation,(restPos[17]+F3{0,.085f,.05f})*size);
         lead->close=lead->filmed||(closeUp>=0?closeUp:away<(lead->close?3.3f:3.f));
     }

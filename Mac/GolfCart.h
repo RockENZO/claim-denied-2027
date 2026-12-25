@@ -120,10 +120,15 @@ static Game pose(double size,V sway,double steer,double brow,double clock){
 }
 static double brow(const Golf &g){return g.phase==Golf::Ready?0:Game::ease((g.clock-.45)/.4)*(1-Game::ease((g.clock-2.55)/.5));}
 static double under(V p){return p.z>-.72&&p.z<-.10?floorY+.012-p.y:-1;}
-static void dress(SCNNode *driver,const Game &g,float strain){
+// steer and brow as given to pose(): the hands go round with the rim, and the right one leaves it to shade the eyes.
+static Clasp hand(int s,double steer,double brow){
+    float on=float(1-Game::ease(brow/.3));return onRim(s,hub,rake,rimRadius,(s?1.3:-1.3)+steer*wind,s?on:1,s?on:1);
+}
+static void dress(SCNNode *driver,const Game &g,float strain,double steer=0,double brow=0){
     V shoe{0,-.115,-.1};
     held.on=true;held.under=[](F3 p){return under({p.x,p.y,p.z});};
-    extra.seated=1;animateRunner(g,driver,fabric,&shoe,strain);held={};extra.seated=0;
+    for(int s=0;s<2;s++)extra.hold[s]=hand(s,steer,brow);
+    extra.seated=1;animateRunner(g,driver,fabric,&shoe,strain);held={};extra.seated=0;extra.grab(0,0);
 }
 // Top of the cushion, rounded off toward its front edge.
 static double roll(double z){double t=std::clamp(.05-(z+.12),0.,.05);return bench-.05+std::sqrt(.0025-t*t);}
@@ -154,10 +159,12 @@ static void settle(SCNNode *driver,double size){
         }
         fit.room=gap;
         double dy=bench-.016-low,dz=backZ+.008-back;
-        // Short arms: perch forward until both hands close on the rim, with a little to spare for bumps.
+        // Short arms: perch forward until both hands stay on the rim from lock to lock.
         auto at=[&](int j){return rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*float(size));};
         double arm=(simd_distance(restPos[13],restPos[14])+simd_distance(restPos[14],restPos[15]))*size;
-        V want=pose(size,{},0,0,0).body[4];double over=simd_distance(at(13),point(want+V{0,dy,0}*-1))-arm*.93;
+        double over=-9;
+        for(double turned:{-1.,0.,1.})for(int s=0;s<2;s++){auto c=hand(s,turned,0);F3 want=c.at+simd_act(c.frame,railWrist(palmOf(independent(look)?look:-1,s),s,size,c.radius));
+            over=std::max(over,simd_distance(at(13+8*s),want-F3{0,float(dy),0})-arm*.975);}
         dz=std::min(dz,-over*1.05);
         fit.air=low-bench;
         fit.tuck=std::clamp(fit.tuck+(dip-(gap<.004?.0095:.003))*1.2,0.,.16);
