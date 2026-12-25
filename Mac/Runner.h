@@ -1,5 +1,7 @@
 // Import the bundled Grab3D runner's interleaved mesh, joints and run take.
 #include "Landmarks.h"
+#include <memory>
+#import <QuartzCore/QuartzCore.h>
 #include <functional>
 using F3=simd_float3;
 using Mat=simd_float4x4;
@@ -35,9 +37,10 @@ static simd_float3 build(const float *v,float girth){
 struct FaceMap {float eye=1.636f,front=.03f;};
 // A performer with their own scan: mesh, topology, UVs, material and face landmarks,
 // retargeted onto the shared skeleton so physics and posing stay identical.
-struct Body {NSData *data=nil,*faces=nil,*diffuse=nil;SCNGeometryElement *element=nil;SCNGeometrySource *uv=nil;SCNMaterial *material=nil;FaceMap map;};
+struct Body {NSData *data=nil,*faces=nil,*diffuse=nil;SCNGeometryElement *element=nil,*painted=nil;SCNGeometrySource *uv=nil;SCNMaterial *material=nil;FaceMap map;};
 static Body ownBody[4];
 static FaceMap runnerMap;
+static SCNGeometryElement *paintedEyes;   // the shared scan's own eyes, drawn when the face has no eyeballs of its own
 static bool independent(int style){return style>=0&&style<4&&ownBody[style].data;}
 static void costume(SCNNode *target,int style){
     auto hat=[target childNodeWithName:@"cast" recursively:NO];
@@ -297,6 +300,53 @@ static F3 expression(F3 p,float strain,float blink,const FaceMap &map,const Feat
     p.z+=strain*(lip*.004f-jaw*.006f+cheek*.003f);
     return p;
 }
+#include "Head.h"
+// Cut one scan along its lids and lips. The painted eyes stay available as a second element.
+static void carve(int style){
+    const bool own=independent(style);if(style&&!own)return;
+    NSData *mesh=own?ownBody[style].data:sourceData,*faces=own?ownBody[style].faces:runnerFaces;
+    const Features &f=features[style];const FaceMap &map=own?ownBody[style].map:runnerMap;
+    Head::Skin s;auto v=(const float*)mesh.bytes;s.v.assign(v,v+mesh.length/4);auto t=(const uint32_t*)faces.bytes;s.t.assign(t,t+faces.length/4);
+    auto front=[&](F3 p){return p.z>map.front+.02f;};
+    auto eyes=[&](F3 p){return front(p)&&std::abs((p.y-1.6f)*1000-f.eye)<15&&std::abs(std::abs(p.x*1000-f.x)-f.spacing)<22;};
+    auto mouth=[&](F3 p){return front(p)&&std::abs((p.y-1.6f)*1000-f.mouth)<14&&std::abs(p.x*1000-f.x)<f.width+7;};
+    Head::refine(s,[&](F3 p){return eyes(p)||mouth(p);});
+    auto stay=[](std::vector<uint32_t> &out,const uint32_t *c,int n,bool){out.insert(out.end(),c,c+n);};
+    Head::split(s,mouth,[&](F3 p){return p.y-Head::lipLine(f,Head::lips[style],p.x);},stay);
+    Head::split(s,eyes,[&](F3 p){return Head::inEye(f,p.x,p.y);},[&](std::vector<uint32_t> &out,const uint32_t *c,int n,bool inside){
+        auto &to=inside?s.lids:out;to.insert(to.end(),c,c+n);});
+    Head::anatomy(style,s.v,s.t,s.lids,map.front);
+    auto element=[](const std::vector<uint32_t> &t){return [SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:t.data() length:t.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:t.size()/3 bytesPerIndex:4];};
+    NSData *data=[NSData dataWithBytes:s.v.data() length:s.v.size()*4];
+    std::vector<uint32_t> all=s.t;all.insert(all.end(),s.lids.begin(),s.lids.end());NSData *every=[NSData dataWithBytes:all.data() length:all.size()*4];
+    auto uv=[SCNGeometrySource geometrySourceWithData:data semantic:SCNGeometrySourceSemanticTexcoord vectorCount:data.length/52 floatComponents:YES componentsPerVector:2 bytesPerComponent:4 dataOffset:24 dataStride:52];
+    if(own){auto &b=ownBody[style];b.data=data;b.faces=every;b.element=element(s.t);b.painted=element(s.lids);b.uv=uv;}
+    else{sourceData=data;runnerFaces=every;::element=element(s.t);paintedEyes=element(s.lids);texcoords=uv;}
+}
+// The face a full figure is wearing. It runs on the take's own clock, so a replay pulls the same faces.
+struct Lead {
+    __weak SCNNode *target=nil;Claims::Face face;Head::Parts parts;double clock=-1;int style=-1;float bruise=-1;SCNGeometrySource *marks=nil;NSInteger count=0;bool close=false,guest=false,filmed=false;double wall=0;
+    F3 head={},front={0,0,-1};            // in the figure's own space, middle of the face and the way it looks
+    F3 joints[24]={};                    // the rest of the body
+    F3 headIn(SCNNode *who)const{return simd_mul(who.simdWorldTransform,simd_make_float4(head,1)).xyz;}
+    F3 facing(SCNNode *who)const{return simd_normalize(simd_mul(who.simdWorldTransform,simd_make_float4(front,0)).xyz);}
+    void step(double now,double stress,int who,bool calm){
+        if(style!=who||clock<0||now<clock-1e-6||now-clock>.5){face.reset(0x5eed0000u+who);face.input=face.level=stress;style=who;}
+        else{face.reduced=calm;for(double dt=now-clock;dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));}
+        clock=now;wall=CACurrentMediaTime();
+    }
+};
+static std::vector<std::unique_ptr<Lead>> leads;
+static Lead& leadOf(SCNNode *target){
+    for(auto &l:leads)if(l->target==target)return *l;
+    leads.erase(std::remove_if(leads.begin(),leads.end(),[](auto &l){return !l->target;}),leads.end());
+    leads.push_back(std::make_unique<Lead>());leads.back()->target=target;return *leads.back();
+}
+static double careerInjury();
+static bool calm=false;               // the player asked for less motion
+static double wounds=-1;              // injury to show on the player's face, or -1 for the career's
+static SCNNode *(*filming)()=nullptr; // whichever camera is on air
+static int closeUp=-1;                // tests: 1 always draws the working face, 0 never
 // Scan to dress a passer-by in, with its own dyed copy of that scan's material. Set around one animateRunner call.
 // turf: the ground is at zero and toes stay above it.
 // flat: how level each shoe is kept, for people who are standing rather than tumbling.
@@ -366,7 +416,7 @@ static simd_quatf railHand(const Palm &h,int side){
 static F3 railWrist(const Palm &h,int side,float size){
     return -simd_act(railHand(h,side),h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+railRadius));
 }
-static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1){
+static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1,Lead *lead=nullptr){
     bool own=cast&&independent(style);
     NSData *mesh=own?ownBody[style].data:sourceData;
     const FaceMap &map=own?ownBody[style].map:runnerMap;
@@ -381,6 +431,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         real[j]=rotation.vector;
         dual[j]=simd_mul(translation,rotation).vector*.5f;
     }
+    const int kind=own?style:0;
     int count=int(mesh.length/52);
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
@@ -426,7 +477,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
                 facing=simd_act(simd_quaternion(a,simd_cross(h.finger,h.palm)),facing);
             }
         }
-        F3 shaped=expression(rest,strain,blink,map,features[own?style:0]);
+        F3 shaped=lead?Head::perform(rest,lead->face,map.front,features[kind],Head::lips[kind],!lead->close):expression(rest,strain,blink,map,features[kind]);
         if(size!=1){
             // Height scales the body; adult heads vary much less, so the skull keeps most of its size.
             float skull=0;for(int j=0;j<4;j++)if(ids[j]>=17&&ids[j]<=19)skull+=src[9+j];
@@ -442,7 +493,35 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     auto input=[&](NSString *kind,int offset){
         return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
     };
-    auto geo=[SCNGeometry geometryWithSources:@[input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),own?ownBody[style].uv:texcoords] elements:@[own?ownBody[style].element:element]];
+    auto sources=[NSMutableArray arrayWithObjects:input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),own?ownBody[style].uv:texcoords,nil];
+    auto shown=[NSMutableArray arrayWithObject:own?ownBody[style].element:element];
+    const bool working=lead&&lead->close;
+    if(auto eyes=own?ownBody[style].painted:paintedEyes;eyes&&!working)[shown addObject:eyes];
+    if(lead){
+        // Bruises build up in the open, not only in the reaction window.
+        float hurt=material==fabric||material==ownDress||material==ownBody[style].material?std::clamp(float((wounds>=0?wounds:careerInjury())/80),0.f,1.f):0;
+        if(target!=actor&&lead->guest)hurt=0;
+        float step=std::round(hurt*24)/24;
+        if(step!=lead->bruise||lead->count!=count){
+            lead->bruise=step;lead->count=count;lead->marks=nil;
+            if(step>0){
+                NSMutableData *paint=[NSMutableData dataWithLength:count*12];auto c=(float*)paint.mutableBytes;
+                for(int i=0;i<count;i++,c+=3){const float *q=mesh0+13*size_t(i);F3 k=q[1]>1.5f&&q[1]<1.7f&&q[2]>map.front?Head::tint(F3{q[0],q[1],q[2]},map,step):F3{1,1,1};for(int j=0;j<3;j++)c[j]=k[j];}
+                lead->marks=[SCNGeometrySource geometrySourceWithData:paint semantic:SCNGeometrySourceSemanticColor vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:12];
+            }
+        }
+        if(lead->marks)[sources addObject:lead->marks];
+        auto &p=lead->parts;
+        if(working){
+            if(!p.root)p.raise(target);
+            auto &a=Head::anatomies[kind];p.dress(kind,a,material,step,map);
+            const float k=(1-size)*.6f;auto turn=rig[17].simdOrientation;
+            p.root.simdOrientation=turn;p.root.simdScale=F3{1,1,1}*(size+k);p.root.simdPosition=rig[17].simdPosition-simd_act(turn,restPos[17]*k);
+            p.act(lead->face,a,map.front,step,float(onAir()));
+        }
+        p.root.hidden=!working;
+    }
+    auto geo=[SCNGeometry geometryWithSources:sources elements:shown];
     geo.firstMaterial=material;target.geometry=geo;
 }
 static F3 point(V p){return F3{float(p.x),float(p.y),float(p.z)};}
@@ -537,6 +616,7 @@ static void loadRunner(){
     // Sam Vale: Grab3D Boxer scan. Vic Reed: Grab3D Fisherman scan. Both CC0.
     loadPerformer(2,@"Sam",FaceMap{1.638f,-.012f});
     loadPerformer(3,@"Vic",FaceMap{1.642f,-.032f});
+    for(int style=0;style<4;style++)carve(style);
 }
 static bool releaseBlend=true;
 // A figure held in a pose (pushing, riding, sitting) rather than tumbling. Its limbs keep the scan's own
@@ -873,6 +953,18 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
     float blink=std::max(0.,1.-std::abs(std::fmod(g.time+style*.49,3.2)-1.8)/.085);
     if(extra.from&&extra.keep>0)extra.from->ease(size,extra.keep);
     if(extra.still)return;
-    deform(target,material,strain,blink,style,performer,size);
+    Lead *lead=nullptr;
+    if(performer&&!stranger&&Head::anatomies[independent(style)?style:0].made){
+        lead=&leadOf(target);lead->guest=material!=fabric;
+        lead->step(g.time,std::clamp(strain*(lead->guest?1.f:jitters),0.f,1.f),style,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion);
+        // Eyeballs are worth drawing only when the face covers more than a few pixels.
+        SCNNode *view=filming?filming():nil;float away=0;
+        if(view){F3 at=simd_mul(target.simdWorldTransform,simd_make_float4(rig[17].simdPosition+simd_act(rig[17].simdOrientation,restPos[17]*size),1)).xyz;
+            away=simd_distance(at,view.simdWorldPosition)*std::tan(float(view.camera.fieldOfView)*float(M_PI)/360);}
+        for(int i=0;i<24;i++)lead->joints[i]=rig[i].simdPosition+simd_act(rig[i].simdOrientation,restPos[i]*size);
+        lead->front=simd_act(rig[17].simdOrientation,F3{0,0,1});lead->head=rig[17].simdPosition+simd_act(rig[17].simdOrientation,(restPos[17]+F3{0,.085f,.05f})*size);
+        lead->close=lead->filmed||(closeUp>=0?closeUp:away<(lead->close?3.3f:3.f));
+    }
+    deform(target,material,strain,blink,style,performer,size,lead);
     if(performer&&!stranger)costume(target,independent(style)?0:style);
 }

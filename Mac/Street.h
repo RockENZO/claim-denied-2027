@@ -443,10 +443,10 @@ static void syncTow(){
         stood=Stance::between(float(local.stature),[&]{animateRunner(local,skater,fabric,&shoe);},[&]{held={};extra.limp=0;animateRunner(local,skater,fabric);});
         held={};extra.from=&stood;extra.keep=float(keep);
     }
-    extra.limp=float(1-planted);
+    extra.limp=float(1-planted);wounds=t.startInjury+Career::damage(t.damage,0,life.performer().damageScale());
     animateRunner(local,skater,fabric,t.phase<=Tow::Ride?&shoe:nullptr,
         t.phase==Tow::Spill?1.:std::min(.83,t.tension/35.+t.compression));
-    held={};extra.limp=-1;extra.from=nullptr;extra.keep=0;
+    held={};extra.limp=-1;extra.from=nullptr;extra.keep=0;wounds=-1;
     // Where the drawn palms are, for the tow bar.
     V palms[2];
     for(int s=0;s<2;s++){
@@ -509,6 +509,7 @@ static void syncTow(){
     chase.position=xyz(eye);chase.camera.fieldOfView=pov?73:51;
     [chase lookAt:xyz(focus) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     if(pov)chase.simdOrientation=simd_mul(chase.simdOrientation,simd_quaternion(float(t.bank),F3{0,0,1}));
+    Cutaway::film(chase,avenue.rootNode,skater);
     roadLight.position=xyz(subject+V{-12,12,-7});skyline.position=chase.position;
     hills.position=xyz({eye.x,0,eye.z});nightFollow(subject,back*-1);
     [SCNTransaction commit];

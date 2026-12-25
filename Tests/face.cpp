@@ -29,7 +29,7 @@ int main(){
     assert(blinks>=2&&blinks<=5);
 
     // Impact: eyes shut inside 80 ms, no channel moves more than a small step per tick.
-    Face f;double worst=0,worstHead=0;
+    Face f;double worst=0,worstHead=0,thrown=0;
     for(int i=0;i<120;i++)f.step(.1,dt);
     double before[5];for(int c=0;c<5;c++)before[c]=channel(f,c);
     double shutAt=-1;
@@ -40,12 +40,15 @@ int main(){
         for(int c=0;c<5;c++)worst=std::max(worst,std::abs(channel(f,c)-prev[c]));
         worstHead=std::max({worstHead,std::abs(f.yaw-py),std::abs(f.pitch-pp)});
         if(shutAt<0&&f.squint>.7)shutAt=i*dt;
-        assert(std::abs(f.yaw)<.5&&std::abs(f.pitch)<.5&&std::abs(f.roll)<.2);
+        assert(std::abs(f.yaw)<.5&&std::abs(f.pitch)<.6&&std::abs(f.roll)<.32);
+        thrown=std::max(thrown,f.thrown);
     }
     (void)before;
     assert(shutAt>=0&&shutAt<.08);
     assert(worst<.3);
     assert(worstHead<.06);
+    // The head is thrown back by the hit and comes round again.
+    assert(thrown>.4&&f.thrown<.02);
     // Recovered after four seconds of calm.
     assert(f.tense<.1&&f.shock<.1&&f.squint<.12&&f.flinch<.05);
 
@@ -88,7 +91,7 @@ int main(){
     // Reduced motion keeps the expression but drops head shake and drift.
     Face calm;calm.reduced=true;double sway=0;
     for(int i=0;i<480;i++){calm.step(i%120<10?1.:0.,dt);sway=std::max(sway,std::abs(calm.yaw));}
-    assert(sway<1e-9&&calm.squint>=0&&calm.gazeX==0&&calm.gazeY==0);
+    assert(sway<1e-9&&calm.thrown==0&&calm.squint>=0&&calm.gazeX==0&&calm.gazeY==0);
 
     // A 60 Hz display frame still changes each channel gradually.
     Face slow;double step60=0;

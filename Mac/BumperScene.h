@@ -11,7 +11,7 @@ static void seatDriver(int i){
     auto &c=derby().cars[i];V f=c.nose(),side={-f.z,0,f.x};
     V toss={dot(c.sway,side),0,-dot(c.sway,f)};
     int who=(look+i)%4;double size=i?1:derby().rider.stature;float girth=i?0:bulk;
-    float hit=i?0:std::clamp(1.-(derby().time-derby().last)*2.8,0.,1.);
+    float hit=i?0:std::clamp(1.-(derby().time-derby().last)*1.7,0.,1.);
     auto &seat=Dodgem::seats[i];
     auto sit=[&](V toss){
         Game seated=Dodgem::pose(size,seat.hip,seat.lift,toss);seated.time=derby().time;
@@ -176,6 +176,7 @@ static void syncArena(){
     if(!b.bailed&&!b.fell())aim=aim+b.cars[0].out*std::min(1.6,b.cars[0].lean*3.2);
     if(b.fell()){aim.x=std::clamp(aim.x,-37.,37.);aim.z=std::clamp(aim.z,-37.,37.);}
     [boom lookAt:xyz(aim) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+    Cutaway::film(boom,arena.rootNode,b.bailed?ejected:drivers[0]);
     arenaSky.position=boom.position;arenaKey.position=xyz({-12,12,-7});nightFollow(p,forward);
     [SCNTransaction commit];
 }

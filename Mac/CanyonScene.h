@@ -169,8 +169,8 @@ static void syncHill(){
     const auto& c=runNow();
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
     Game pose=c.man;pose.time=c.time;
-    float strain=c.state==Canyon::Charging?c.power*.72:c.state==Canyon::Flying?
-        std::max(.18,std::min(1.,c.hitSpeed*.16)*std::max(0.,1.-(c.time-c.last)*2.4)):0.;
+    float strain=c.state==Canyon::Charging?c.power:c.state==Canyon::Flying?
+        std::max(.18,std::clamp(c.hitSpeed*.2*(1-(c.time-c.last)/.7),0.,1.)):0.;
     animateRunner(pose,hero,fabric,nullptr,strain);
     V hip=c.man.body[0],p=hip;
     if(c.sling)syncYard(c);
@@ -211,6 +211,7 @@ static void syncHill(){
         lens.position=xyz(eye);lens.camera.fieldOfView=44;
         [lens lookAt:xyz({p.x,p.y-.55,p.z-1.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
+    Cutaway::film(lens,valley.rootNode,hero);
     distant.position=lens.position;sunlight.position=xyz((c.sling?V{p.x*.5,0,p.z-5}:p)+(c.sling?V{-19,30,21}:V{-9,12,4}));
     nightFollow(p,{0,0,-1});
     if(!c.sling)for(int i=0;i<19;i++){

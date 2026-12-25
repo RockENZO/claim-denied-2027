@@ -42,6 +42,7 @@ static SCNCamera *showLens(){
 static void nightFollow(V at,V toward);   // keeps the night lamp on the performer, NightSets.h
 static double onAir();                    // how dark the take on screen is, 0 by day
 #include "Runner.h"
+#include "Cutaway.h"
 #include "Scenery.h"
 #include "Models.h"
 #include "Crew.h"
@@ -170,6 +171,7 @@ static void syncScene(const Game &g){
         cam.camera.fieldOfView=cam.camera.fieldOfView*(1-out)+27*out;
     }
     V eye={cam.position.x,cam.position.y,cam.position.z};
+    Cutaway::film(cam,roofScene.rootNode,actor);
     sky.position=cam.position;
     keyLight.position=xyz(p+V{-12,12,-7});nightFollow(p,{0,0,-1});
     // Keep the runner visible if the tracking camera moves behind a service unit.
@@ -698,6 +700,7 @@ static bool resultVisible(){
 #include "LayoutCheck.h"
 #include "SaveCheck.h"
 #include "NightCheck.h"
+#include "FaceCheck.h"
 @interface Delegate:NSObject<NSApplicationDelegate>
 @end
 @implementation Delegate
@@ -711,6 +714,7 @@ int main(int argc,char**argv){@autoreleasepool{
     window.title=@"Claim Denied 2027  •  Stunt Show";window.contentAspectRatio=NSMakeSize(16,9);
     window.contentMinSize=smallest;   // the finest print is still 10 points here
     Play *view=[[Play alloc]initWithFrame:window.contentView.bounds options:nil];window.contentView=view;
+    static Play *screen;screen=view;filming=[]{return screen.pointOfView;};
     makeWorld(view);syncScene(game);
     view.hud=[[HUD alloc]initWithFrame:view.bounds];view.hud.autoresizingMask=NSViewWidthSizable|NSViewHeightSizable;[view addSubview:view.hud];
     // Capture runs can pick the performer without touching the saved career.
@@ -885,6 +889,8 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
+    if(argc>1&&!strcmp(argv[1],"--acting"))return actingCheck();
+    if(argc>1&&!strcmp(argv[1],"--cutaway"))return cutawayCheck(view,argc>2?argv[2]:nullptr);
     if(argc>1&&!strcmp(argv[1],"--reaction")){
         assert(!saveEnabled);
         if(!FaceCam::prepare())return 1;
@@ -894,10 +900,11 @@ int main(int argc,char**argv){@autoreleasepool{
             camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=.122;
             camera.position=xyz({.69,1.604,.42});[camera lookAt:xyz({0,1.598,.01})];
         }
-        if(argc>2&&!strcmp(argv[2],"front")){
+        if(argc>2&&(!strcmp(argv[2],"front")||!strcmp(argv[2],"macro"))){
             auto camera=FaceCam::lens;
             camera.camera.usesOrthographicProjection=YES;camera.camera.orthographicScale=.1;
             camera.position=xyz({0,1.6,.8});[camera lookAt:xyz({0,1.6,0})];
+            if(!strcmp(argv[2],"macro"))camera.camera.orthographicScale=.062;
         }
         [NSFileManager.defaultManager createDirectoryAtPath:@".build/f02" withIntermediateDirectories:YES attributes:nil error:nil];
         for(int who=0;who<4;who++){

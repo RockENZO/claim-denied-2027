@@ -10,7 +10,7 @@ struct Face {
     // Expression channels, all 0..1.
     double tense=0,shock=0,squint=0,pain=0,blink=0,jaw=0;
     // Head motion in radians and the breath phase.
-    double yaw=0,pitch=0,roll=0,breath=0;
+    double yaw=0,pitch=0,roll=0,breath=0,thrown=0;
     // Eyes lead the head. The sideways check comes after the reflex, once the lids reopen.
     double catchBreath=0,smirk=0;
     double gazeX=0,gazeY=0,lookBack=0,glance=0,fixation=0,nextLook=.65;
@@ -96,6 +96,9 @@ struct Face {
         double suppress=smooth(.73,.98,beat)*(1-smooth(1.21,1.72,beat))*hurt;
         smirk+=(suppress-smirk)*(1-std::exp(-dt*12));
         jaw=std::clamp(jaw+catchBreath*(.14-.27*shock)-smirk*.22,0.,1.);
+        // The original throws the head back over one shoulder, mouth open, before it comes round again.
+        double lash=smooth(.05,.16,joltAge)*(1-smooth(.30,.78,joltAge))*std::min(1.,ache*1.5);
+        thrown+=((reduced?0:lash)-thrown)*(1-std::exp(-dt*16));
         double glanceSide=glance*side;
         double aim=fixation*(1-s)+.76*glanceSide;
         gazeX+=((reduced?0:aim)-gazeX)*(1-std::exp(-dt*30));
@@ -103,8 +106,8 @@ struct Face {
         lookBack+=(glanceSide-lookBack)*(1-std::exp(-dt*6));
         double drift=reduced?0:1;
         yaw=drift*(.07*std::sin(clock*.53)+.03*std::sin(clock*1.31))+shakeYaw-.18*flinch*side*drift+.115*lookBack*drift;
-        pitch=drift*.025*std::sin(clock*.71)-.2*shock+.14*flinch+shakePitch;
-        roll=drift*.03*std::sin(clock*.37)+(.05*pain-.085*smirk*side)*drift;
+        pitch=drift*.025*std::sin(clock*.71)-.2*shock+.14*flinch+shakePitch-.17*thrown;
+        roll=drift*.03*std::sin(clock*.37)+(.05*pain-.085*smirk*side+.23*thrown*side)*drift;
     }
 };
 }

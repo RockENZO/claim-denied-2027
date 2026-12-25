@@ -1,0 +1,85 @@
+#pragma once
+// --acting [seconds]: full figures close to a lens through one scripted knock, as the replay camera would see them.
+// Saves each performer from the front, three quarters and the side, on the ground and in the air.
+static int actingCheck(){
+    assert(!saveEnabled);closeUp=1;
+    auto studio=[SCNScene scene];auto stage=studio.rootNode;studio.background.contents=rgb(0x5d6a78);
+    auto key=node(stage,nil,{-2,4,-3},0);key.light=[SCNLight light];key.light.type=SCNLightTypeDirectional;key.light.intensity=1000;key.light.color=rgb(0xfff0dc);[key lookAt:xyz({0,1,1.2})];
+    auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=520;
+    auto lens=node(stage,nil,{},0);lens.camera=[SCNCamera camera];lens.camera.zNear=.03;lens.camera.fieldOfView=20;
+    auto r=[SCNRenderer rendererWithDevice:nil options:nil];r.scene=studio;r.pointOfView=lens;
+    [NSFileManager.defaultManager createDirectoryAtPath:@".build/acting" withIntermediateDirectories:YES attributes:nil error:nil];
+    for(int who=0;who<4;who++){
+        life.cast=who;wardrobe();auto subject=node(stage,nil,{},0);
+        for(int i=0;i<=156;i++)@autoreleasepool{
+            double t=i/60.;float strain=i<18?.05f:i<48?.05f+.44f*(i-18)/30.f:i<88?1.f:.04f;
+            life.injury=i<48?0:i<100?40:78;
+            Game g;g.phase=Game::Fall;g.stature=life.performer().stature();g.side={1,0,0};g.time=t;extra.limp=0;
+            const bool falling=i>=60&&i<120;double k=falling?std::sin((i-60)/60.*M_PI):0,size=g.stature;
+            V hip={0,.93*size+.5*k,1.2};g.body[0]=hip;g.body[1]=hip+V{.10*k,.52,.04-.12*k}*size;g.body[2]=g.body[1]+V{.05*k,.26,.02}*size;
+            for(int s=0;s<2;s++){double x=s?1:-1;g.body[3+2*s]=g.body[1]+V{x*(.24+.10*k),-.24+.3*k,-.02}*size;g.body[4+2*s]=g.body[1]+V{x*(.27+.28*k),-.48+.62*k,-.12}*size;
+                g.body[7+2*s]=hip+V{x*(.10+.05*k),-.42+.1*k,-.05-.2*k}*size;g.body[8+2*s]=hip+V{x*(.11+.08*k),-.84+.15*k,.02+.12*k}*size;}
+            animateRunner(g,subject,fabric,nullptr,strain);extra.limp=-1;
+            if(i!=6&&i!=46&&i!=54&&i!=66&&i!=84&&i!=130&&i!=156)continue;
+            F3 head=rig[17].simdPosition+simd_act(rig[17].simdOrientation,(restPos[17]+F3{0,.09f,.05f})*float(size));
+            for(int v=0;v<3;v++){
+                float a=v*.72f;lens.simdPosition=head+F3{1.45f*std::sin(a),.03f,-1.45f*std::cos(a)};[lens lookAt:xyz({head.x,head.y,head.z})];
+                auto pic=[r snapshotAtTime:t withSize:CGSizeMake(360,360) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                if(![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/acting/%d-%d-%03d.png",who,v,i] atomically:YES])return 1;
+            }
+        }
+        [subject removeFromParentNode];
+    }
+    // What the working face costs a full figure, alternating with and without it.
+    life.cast=0;life.injury=78;wardrobe();auto subject=node(stage,nil,{},0);double spent[2]={};int n=0;
+    for(int i=0;i<480;i++)@autoreleasepool{
+        closeUp=i/40&1;Game g;g.phase=Game::Fall;g.stature=1;g.side={1,0,0};g.time=i/60.;
+        for(int j=0;j<11;j++)g.body[j]=pose[j]+V{0,0,.1*std::sin(i*.1)};
+        double from=CACurrentMediaTime();animateRunner(g,subject,fabric,nullptr,.5f+.5f*std::sin(i*.2f));
+        if(i%40>4){spent[closeUp]+=CACurrentMediaTime()-from;n++;}
+    }
+    printf("skin and face: %.2f ms with painted eyes, %.2f ms with a working face (CPU, offline)\n",spent[0]*2000/n,spent[1]*2000/n);
+    return 0;
+}
+// --cutaway [event]: plays a short take of each event, replays it, and saves what the replay cuts to.
+static int cutawayCheck(Play *view,const char *only){
+    assert(!saveEnabled);Booth::level=0;motion.enabled=true;
+    [NSFileManager.defaultManager createDirectoryAtPath:@".build/cutaway" withIntermediateDirectories:YES attributes:nil error:nil];
+    const struct{int key;const char *name;double out;}takes[]={{18,"roof",2.6},{20,"canyon",9},{21,"yard",9},{23,"street",4},{22,"arena",3},{26,"golf",5}};
+    Career fresh=life;fresh.cash=90000;int total=0;   // solvent, so a hard landing is only a hard landing
+    setvbuf(stdout,nullptr,_IOLBF,0);
+    for(auto &k:takes)@autoreleasepool{
+        if(only&&strcmp(only,k.name))continue;
+        life=fresh;memset(keys,0,sizeof keys);[view selectEvent:k.key];motion.reveal=0;Booth::slate=4;
+        auto over=[&]{return golf?roundGolf.phase==Golf::Done:bumper?matchCars.phase==Bumper::Done:street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game);};
+        [view action:49];
+        if(k.key==21){for(int i=0;i<80;i++)[view simulate:dt];[view releaseKey:49];}
+        keys[13]=!outdoors;bool left=false;int n=0;
+        for(;n<120*90&&!over()&&!life.unconscious();n+=4)@autoreleasepool{
+            if(!left&&n*dt>k.out&&!outdoors){left=true;[view action:k.key==18?49:14];keys[14]=keys[49]=false;}
+            [view simulate:4*dt];
+        }
+        if(!over()||Cutaway::on)printf("%s: over %d after %.1f s, cut %d\n",k.name,over(),n*dt,Cutaway::on);
+        assert(over()&&!Cutaway::on);life=fresh;life.injury=45;
+        SCNNode *lens=view.pointOfView;[SCNTransaction flush];
+        const double near=lens.camera.zNear;const auto balance=life.cash;
+        int before=Cutaway::shots,held=0,frames=0;std::string lengths;double worst=0,sum=0;
+        [view action:35];keys[35]=false;assert(replay);
+        while(replay&&frames<40000)@autoreleasepool{
+            double from=CACurrentMediaTime();[view simulate:2*dt];double ms=(CACurrentMediaTime()-from)*1e3;
+            frames++;sum+=ms;worst=std::max(worst,ms);
+            if(!Cutaway::on){if(held)lengths+=" "+std::to_string(held*17);held=0;continue;}
+            assert(replay&&lens.camera.zNear<.1);
+            if(++held==4||held==24||held==44){
+                [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
+                pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cutaway/%s-%d-%02d.jpg",k.name,Cutaway::shots-before,held] atomically:YES])return 1;
+            }
+        }
+        assert(!replay&&!Cutaway::on&&std::abs(lens.camera.zNear-near)<1e-6&&life.cash==balance);
+        printf("%s: take %.1f s, %d face shots (ms:%s), replay step mean %.2f worst %.2f ms\n",k.name,n*dt,Cutaway::shots-before,lengths.c_str(),sum/std::max(1,frames),worst);total+=Cutaway::shots-before;
+    }
+    printf("%d face shots; every lens restored\n",total);return 0;
+}

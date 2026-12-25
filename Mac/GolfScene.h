@@ -354,7 +354,7 @@ static void sync(){
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(auto hat=caps[k]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
-    float strain=std::min(1.,g.age*3+std::max(0.,1-(g.clock-g.hit)*2));
+    float strain=std::min(1.,g.age*3+g.air*2+std::max(0.,1-(g.clock-g.hit)*2));
     Buggy::settle(driver,g.man.stature);
     auto seat=Buggy::pose(g.man.stature,g.sway,g.steer,Buggy::brow(g),g.clock);
     if(g.phase!=Golf::Bail&&!(g.phase==Golf::Done&&g.age>0)){
@@ -383,6 +383,7 @@ static void sync(){
     sight=fixedLens?SCNVector3Make(0,0,1):SCNVector3Make(aimed.x,aimed.y,aimed.z);
     for(SCNMaterial *m in veiled)[m setValue:[NSValue valueWithSCNVector3:sight] forKey:@"sight"];
     if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;}
+    Cutaway::film(lens,scene.rootNode,driver);
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});
     sun.position=xyz(target+V{-12,12,-7});[sun lookAt:xyz(target)];nightFollow(p*(1-follow)+g.man.body[0]*follow,front);
     [SCNTransaction commit];

@@ -42,9 +42,9 @@ static void cut(double x,double y,double w,double h,int color){
 static void disc(double x,double y,double r,int c){
     [rgb(c)setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(x-r,y-r,2*r,2*r)]fill];
 }
-static bool liveFaces=true,calm=false;   // calm: the player asked for less motion
-static double careerInjury();
+static bool liveFaces=true;
 static void headshot(double x,double y,double w,double angle,double stress=0,double clock=-1,double injury=-1,double hitAge=-1){
+    if(Cutaway::on)return;   // the whole picture is already this face
     FaceCam::late=onAir();
     if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,injury<0?careerInjury():injury,hitAge):nil){
         if(y+w<714){
