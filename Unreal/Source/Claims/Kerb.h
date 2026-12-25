@@ -58,25 +58,15 @@ struct Kerb:People {
     // Getting back up (AIR-05's moves): the stand-up in progress, how long they have lain still, and a raised fist.
     std::array<Recovery,crowd> up{};
     std::array<double,crowd> rest{},grudge{};
-    // A wrist loop keeps the handle with the performer. The ferrule is a
+    // She never lets go of the handle, not even on her back, as in the original. The ferrule is a
     // constrained point mass, so the shaft can swing clear during a fall.
     struct Stick {
-        static constexpr double length=.86,rubber=.018;
+        static constexpr double length=.80,rubber=.018;
+        // The middle of the handle, in the fist: a hand's length past the wrist.
+        static V handle(const Walker &w){return w.body[6]+unit(w.body[6]-w.body[5])*.09;}
         V tip{},velocity{};
-        void step(const Walker &w,const Recovery &up,bool start=false){
-            V grip=w.body[6],front=unit({w.side.z,0,-w.side.x});
-            if(front.len()<.5)front={0,0,-1};
-            double control=w.state==Walker::Down?0:w.state==Walker::Rise?
-                Game::ease((up.time/up.slow-2.25)/1.45):1;
-            double lift=Game::ease(w.alarm);
-            V aim=grip+front*(.12+.56*lift)-V{0,.86-.39*lift,0};
-            V next=start?aim:tip+velocity*dt;
-            next.y-=gravity*dt*dt;
-            // Critically damped return toward the walking posture.
-            next=next+(aim-next)*(control*340*dt*dt);
-            V d=next-grip;
-            d=d.len()>.0001?unit(d):V{0,-1,0};
-            next=grip+d*length;
+        // Swing the ferrule up out of the ground without changing the length. True if it had to.
+        static bool rest(V grip,V &next,V front){
             bool planted=false;
             for(int j=0;j<5;j++){
                 double ground=Route::height(next)+rubber;
@@ -87,6 +77,23 @@ struct Kerb:People {
                 next=grip+unit(across)*std::sqrt(std::max(0.,length*length-dy*dy))+V{0,dy,0};
                 planted=true;
             }
+            return planted;
+        }
+        void step(const Walker &w,const Recovery &up,bool start=false){
+            V grip=handle(w),front=unit({w.side.z,0,-w.side.x});
+            if(front.len()<.5)front={0,0,-1};
+            double control=w.state==Walker::Down?0:w.state==Walker::Rise?
+                Game::ease((up.time/up.slow-2.25)/1.45):1;
+            double lift=Game::ease(w.alarm);
+            V aim=grip+front*(.12+.66*lift)-V{0,.80-.62*lift,0};   // startled, she points it at whatever is coming
+            V next=start?aim:tip+velocity*dt;
+            next.y-=gravity*dt*dt;
+            // Critically damped return toward the walking posture.
+            next=next+(aim-next)*(control*340*dt*dt);
+            V d=next-grip;
+            d=d.len()>.0001?unit(d):V{0,-1,0};
+            next=grip+d*length;
+            bool planted=rest(grip,next,front);
             V v=(next-tip)*(1/dt);
             velocity=start?V{}:v*(std::min(1.,12./std::max(.001,v.len()))*
                 std::exp(-dt*(1.6+control*31+(planted?18:0))));
@@ -94,6 +101,8 @@ struct Kerb:People {
         }
     };
     std::array<Stick,crowd> sticks{};
+    // Two of the six keep a headscarf and a long skirt; the rest are dressed as in the original.
+    static constexpr bool scarfed(int i){return i==4||i==18;}
     static constexpr double fume=2.4;
     // Somebody back on their feet away from their spot walks there first.
     bool astray(int i)const{auto &w=people[i];return std::abs(w.x-beats[i].x)>.05||std::abs(w.s-beats[i].s)>beats[i].range+.05;}

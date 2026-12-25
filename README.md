@@ -34,6 +34,8 @@
 
 [牵引滑板同机位对照，上图为改动前，下图为改动后](CornerComparison.jpg)
 
+[街边拄杖的老太太](Lady.jpg)，上排为旧版，下排为新版，同机位、同一拍。六位里四位按原版画成白色短发、浅黄长袖和及膝深棕裙，另两位保留头巾和长裙。手指会握住手杖和扫帚。
+
 比赛左上角显示时间，下山为倒计时，其余项目为计时。滑板赛右侧红点表示已完成的路程。[下山和弹弓的模拟 X 光片](Films.jpg)按实际得分部位切换，前片显示本次撞击，后片保留本次连击的上一击。结算展示冲击速度最高的计分部位。底片是预制的游戏插画，不模拟骨折形态。场内模型的眉、眼睑、嘴角和下颌随受力或蓄力变化。反应窗按强度切换三张从三维模型生成的特写。
 
 ## 屋顶碰碰车 · Roof Riot
@@ -236,6 +238,9 @@ ffmpeg -framerate 24 -i .build/screen-timeline-%03d.jpg -frames:v 36 -an -c:v li
 # Drape.jpg pairs the old and current meshes at the same simulation ticks.
 # CaneRecovery.jpg compares the wrist, planted shoes and skirt at 0.5, 5.5, 7 and 8 seconds (before left, after right).
 "$app" --street rise video
+# Lady.jpg: the woman with the cane, old above, new below. Prints how much leg shows through the skirt and how the hand sits on the stick.
+"$app" --street lady            # add "- 4" for another passer-by by number
+"$app" --street lady shots 2    # stills in .build/lady/; CLAIMS_TICK=432 adds one that many ticks after the knock
 ffmpeg -framerate 24 -pattern_type glob -i '.build/rise????.jpg' -frames:v 289 -vf scale=1280:-2 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Rise.mp4
 ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Sidestep.mp4
 # Windowed, 30 warm-up updates and 121 sampled updates per mode.

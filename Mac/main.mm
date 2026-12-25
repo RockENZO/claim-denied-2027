@@ -697,6 +697,7 @@ static bool resultVisible(){
 #include "BoothCheck.h"
 #include "ScreenCheck.h"
 #include "ContactCheck.h"
+#include "StreetCheck.h"
 #include "HomeCheck.h"
 #include "FallCheck.h"
 #include "LayoutCheck.h"
@@ -1698,6 +1699,10 @@ int main(int argc,char**argv){@autoreleasepool{
             printf("Shoe contact: %d samples, gap %.4f m, penetration %.4f m\n",planted,shoeGap,shoeSink);
             assert(planted>0&&shoeGap<.012&&shoeSink<.012);
             return 0;
+        }
+        if(argc>2&&!strcmp(argv[2],"lady")){
+            bool stills=argc>3&&!strcmp(argv[3],"shots");
+            return Lady::check(view,stills,argc>4?atoi(argv[4]):2,{{0,0,.045f},{0,0,-.045f},{0,-float(Kerb::Stick::length),0},stickRadius});
         }
         if(argc>2&&!strcmp(argv[2],"sights")){
             // Fixed kerbside cameras looking across at the lots: walk-ups, driveways, pickups, sheds and the hills.

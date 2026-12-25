@@ -1,6 +1,7 @@
 // Import the bundled Grab3D runner's interleaved mesh, joints and run take.
 #include "Landmarks.h"
 #include <memory>
+#include <unordered_map>
 #import <QuartzCore/QuartzCore.h>
 #include <functional>
 using F3=simd_float3;
@@ -366,7 +367,7 @@ struct Clasp {float turn=0,close=0,radius=.022f;simd_quatf frame=simd_quaternion
 struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0;float toe[2]={0,0};
     Clasp hold[2];std::function<float(F3)> ground;
     float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;
-    const struct Stance *from=nullptr;float keep=0;bool still=false;
+    const struct Stance *from=nullptr;float keep=0;bool still=false;NSData *shape=nil;   // shape: this passer-by's own cut of the shared scan
     void grab(float turn,float close){for(auto &h:hold){h=Clasp{};h.turn=turn;h.close=close;}}};
 static Extra extra;
 static bool flattened=true;   // tests: false leaves skin wherever the pose puts it
@@ -462,7 +463,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     int count=int(mesh.length/52);
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
-    auto mesh0=(const float*)fittedMesh(style,cast).bytes;
+    auto mesh0=(const float*)(extra.shape?:fittedMesh(style,cast)).bytes;
     const Palm *hands[2]={};float curl[2]={};F3 sag[2]={};
     for(int s=0;s<2;s++)if(auto &c=clasped[s];c.turn>0||c.close>0){
         hands[s]=&palmOf(own?style:-1,s);
@@ -780,6 +781,12 @@ static const std::vector<Prop>& propsOf(int style,float girth){
     }
     return out;
 }
+#include "Lady.h"
+// Where a bar runs through a closed hand as drawn, in the figure's space.
+static F3 inHand(int side,float radius,float size=1){
+    const Palm &h=palmOf(-1,side);auto q=rig[side?23:15].simdOrientation;
+    return rig[side?23:15].simdPosition+simd_act(q,restPos[side?23:15]*size)+simd_act(q,h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+radius));
+}
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     static bool settling=false;static Game lifted;
@@ -1050,6 +1057,10 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
         if(held.on&&!held.pavement){
             F3 hand=wrist,bent=hinge(shoulder,hand,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);
             elbow=simd_mix(elbow,bent,held.weight);wrist=simd_mix(wrist,hand,held.weight);
+        }
+        if(held.on&&held.pavement&&clasp.placed){
+            // The hand is where the stick is; the elbow gives.
+            F3 hand=wrist;elbow=hinge(shoulder,hand,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),elbow-(shoulder+wrist)*.5f);wrist=hand;
         }
         // Arms swing past a rucksack, not through it: each stays on its own side of it.
         const bool laden=loose&&performer&&style==1&&independent(1)&&limp>0;

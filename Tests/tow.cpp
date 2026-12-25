@@ -227,7 +227,7 @@ int main(){
     }
     // Knocked down on the pavement, each of them gets up again (AIR-05's stand-up) and walks back to their spot.
     {
-        int draped=0;double gap=0;
+        int draped=0;double gap=0,kneeGap=0;
         double sunk=0,tipStep=0,transition=0,plantGap=0,freeFist=0;
         int tracked=0,standing=0;
         int up=0,home=0,tried=0;double slowest=0,fastest=99,worst=0,fist=0;
@@ -243,7 +243,7 @@ int main(){
                 t.time+=dt;t.stepKerb();
                 if(Kerb::beats[j].role==Kerb::Cane){
                     auto &stick=t.kerb.sticks[j];tracked++;
-                    assert(std::abs((stick.tip-w.body[6]).len()-Kerb::Stick::length)<1e-8);
+                    assert(std::abs((stick.tip-Kerb::Stick::handle(w)).len()-Kerb::Stick::length)<1e-8);
                     double step=(stick.tip-prior).len();
                     tipStep=std::max(tipStep,step);
                     if(state!=w.state)transition=std::max(transition,step);
@@ -256,6 +256,13 @@ int main(){
                 }
                 if(Kerb::beats[j].role==Kerb::Cane&&i%5==0){
                     auto local=w.body;for(auto &p:local)p=p-w.p;
+                    Drape brief(local.data(),w.side,true);
+                    for(auto &ring:brief.point)for(auto p:ring)assert(std::isfinite(p.len())&&p.y>=.013&&(p-local[0]).len()<1.1);
+                    // The short one ends at the knee, in every pose.
+                    for(int side:{0,1}){
+                        double nearest=10;for(auto p:brief.point[Drape::rows-1])nearest=std::min(nearest,(p-local[7+side*2]).len());
+                        kneeGap=std::max(kneeGap,nearest);
+                    }
                     Drape cloth(local.data(),w.side);draped++;
                     for(auto &ring:cloth.point)for(auto p:ring){
                         assert(std::isfinite(p.len())&&p.y>=.013);
@@ -276,8 +283,8 @@ int main(){
             if(rose>=0){slowest=std::max(slowest,rose);fastest=std::min(fastest,rose);}
             home+=!t.kerb.astray(j)&&w.state==Kerb::Walker::Stroll;
         }
-        printf("drape: %d poses, furthest shin to hem %.3f m\n",draped,gap);
-        assert(draped>0&&gap<.30);
+        printf("drape: %d poses, furthest shin to hem %.3f m, knee to short hem %.3f m\n",draped,gap,kneeGap);
+        assert(draped>0&&gap<.30&&kneeGap<.30);
         printf("Cane: %d ticks, %d standing, sink %.5f m, max step %.4f m, transition %.4f m, plant gap %.4f m, fist %.3f m\n",tracked,standing,sunk,tipStep,transition,plantGap,freeFist);
         assert(tracked==21600&&standing>0&&freeFist>0);
         assert(sunk<.002&&tipStep<.08&&transition<.03&&plantGap<.01);

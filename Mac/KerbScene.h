@@ -2,7 +2,8 @@
 static WalkerShade streetShade[Kerb::crowd];
 static SCNNode *kerbShade[Kerb::count];
 static SCNNode *kerbProps[Kerb::count],*kerbPosts[Kerb::count],*binLids[Kerb::count],*folk[Kerb::crowd],*folkGear[Kerb::crowd],*folkHair[Kerb::crowd],*folkSkirt[Kerb::crowd],*glints[14];
-static SCNMaterial *folkCloth[Kerb::crowd];
+static SCNMaterial *folkCloth[Kerb::crowd];static SCNNode *stickShade[Kerb::crowd];
+constexpr float stickRadius=.0125f,broomRadius=.0145f;
 static SCNNode *wheelieBin(SCNNode *parent,SCNNode *__strong &lid){
     auto n=node(parent,nil,{},0);constexpr int green=0x2d4a33,deep=0x22392a;
     // Tapered tub: four leaning panels round a dark core.
@@ -96,7 +97,7 @@ static SCNMaterial *pavement(double x,double y){
     auto m=tiled(slabs,x,y);m.lightingModelName=SCNLightingModelBlinn;repeatMap(m.normal,surface(@"Normal"),x,y);m.normal.intensity=.5;return m;
 }
 #include "../Unreal/Source/Claims/Drape.h"
-static void drape(SCNNode *skirt,const Game &g){
+static void drape(SCNNode *skirt,const Game &g,bool brief){
     // The shoe solver bends each knee relative to the scan's actual leg
     // length. Wrap the cloth around those joints, not the uncorrected targets.
     auto joints=g.body;
@@ -105,7 +106,10 @@ static void drape(SCNNode *skirt,const Game &g){
         F3 q=rig[bone].simdPosition+simd_act(rig[bone].simdOrientation,restPos[bone]);
         joints[7+k]={q.x,q.y,q.z};
     }
-    Drape cloth(joints.data(),g.side);
+    // The waistband belongs to the drawn pelvis, which bends less than the line from hip to neck.
+    F3 hips=rig[0].simdPosition+simd_act(rig[0].simdOrientation,restPos[0]),up=simd_act(rig[0].simdOrientation,F3{0,1,0}),right=simd_act(rig[0].simdOrientation,F3{-1,0,0});
+    joints[0]={hips.x,hips.y,hips.z};joints[1]=joints[0]+V{up.x,up.y,up.z}*.4;
+    Drape cloth(joints.data(),{right.x,right.y,right.z},brief);
     constexpr int cols=Drape::cols,rows=Drape::rows;
     SCNVector3 p[rows*cols],n[rows*cols];
     for(int r=0;r<rows;r++)for(int k=0;k<cols;k++){
@@ -175,15 +179,15 @@ static void makeKerb(SCNNode *stage){
         auto post=kerbPosts[i]=node(stage,nil,at,0);post.eulerAngles=xyz({0,-r.angle,0});
         box(post,{0,.45,0},{q.kind==Kerb::Tin?.09:.05,.94,q.kind==Kerb::Tin?.09:.05},q.kind==Kerb::Tin?0x7d6247:0xdcd8cc,.008);
     }
-    // Magenta sweater, red shirt under a cyan cap, cream blouse with a cane, sweeper in overalls.
+    // Magenta sweater, red shirt under a cyan cap, sweeper in overalls. The woman with the cane is in Lady.h.
     static const float tees[4][3]={{.16f,.24f,.36f},{.82f,.74f,.42f},{.50f,.05f,.30f},{.66f,.06f,.05f}};
-    static constexpr int denim[]={0,1,1,2};static NSImage *cloth[4];
+    static constexpr int denim[]={0,1,1,2};static NSImage *cloth[4];cloth[Kerb::Cane]=Lady::figure().paint;
     for(int i=0;i<Kerb::crowd;i++){
-        int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role],role==Kerb::Cane);
+        int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role]);
         auto m=folkCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=cloth[role];
         streetShade[i].build(stage);
         auto n=folk[i]=node(stage,nil,{},0);folkHair[i]=folkGear[i]=folkSkirt[i]=nil;
-        if(role==Kerb::Cane){
+        if(Kerb::scarfed(i)){
             // Headscarf tied under the chin, white hair at the brow.
             auto wrap=folkHair[i]=node(n,nil,{},0);constexpr int scarf=0x7c5560;auto throat=node(wrap,[SCNCone coneWithTopRadius:.078 bottomRadius:.125 height:.13],{.004,.535,.0},scarf);throat.scale=xyz({1,1,1.05});
             std::vector<CGPoint> shell;for(int k=0;k<=14;k++){double a=.86+(M_PI-.862)*k/14.;shell.push_back({sin(a),cos(a)});}
@@ -202,12 +206,16 @@ static void makeKerb(SCNNode *stage){
         }
         if(role==Kerb::Cane){
             auto skirt=folkSkirt[i]=node(n,nil,{},0);skirt.geometry=[SCNBox boxWithWidth:.01 height:.01 length:.01 chamferRadius:0];
-            auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(0x592b36);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;
+            auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(Kerb::scarfed(i)?0x592b36:0x3b1f1a);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;
             auto gear=folkGear[i]=node(stage,nil,{},0);
-            pipe3(gear,{0,-.43,0},{0,.43,0},.014,0x5d3a20);
-            pipe3(gear,{0,-.415,0},{0,-.363,0},.016,0xac8c52);
-            pipe3(gear,{0,.395,0},{0,.432,0},.018,0xac8c52);
-            pipe3(gear,{0,.43,.05},{0,.43,-.07},.017,0x5d3a20);oval(gear,{0,-.43,0},{.018,.018,.018},0x1b1b1d);
+            // Origin in the middle of the grip. The shaft meets it ahead of the index finger, clear of the fist.
+            constexpr double tall=Kerb::Stick::length,fore=-.056;constexpr int wood=0x2a1a14,brass=0xac8c52;
+            pipe3(gear,{0,-tall,0},{0,-.012,fore},.0105,wood);pipe3(gear,{0,-tall+.015,-.001},{0,-tall+.055,-.004},.0125,brass);
+            pipe3(gear,{0,-.075,fore+.004},{0,-.05,fore+.003},.0128,brass);
+            pipe3(gear,{0,0,.058},{0,0,fore-.004},stickRadius,wood);oval(gear,{0,0,.058},{.0145,.0145,.012},wood);oval(gear,{0,0,fore-.004},{.0135,.0135,.0135},wood);
+            oval(gear,{0,-tall,0},{.0165,.018,.0165},0x1b1b1d);
+            auto shade=stickShade[i]=node(stage,[SCNPlane planeWithWidth:1 height:1],{},0);shade.castsShadow=NO;
+            auto dark=shade.geometry.firstMaterial;dark.diffuse.contents=shadow;dark.writesToDepthBuffer=NO;dark.lightingModelName=SCNLightingModelConstant;
         }else if(role==Kerb::Sweeper){
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.62,0},{0,.72,0},.015,0xc79a58);box(gear,{0,-.64,0},{.34,.07,.07},0x9b2d22,.01);
             for(int k=0;k<9;k++)box(gear,{-.15+.0375*k,-.73,0},{.03,.13,.05},k%2?0xd9b869:0xc7a352);
@@ -216,6 +224,56 @@ static void makeKerb(SCNNode *stage){
     for(auto &g:glints){g=box(stage,{},{.007,.16,.007},0xfff1a8);g.castsShadow=NO;g.geometry.firstMaterial.lightingModelName=SCNLightingModelConstant;g.geometry.firstMaterial.writesToDepthBuffer=NO;}
 }
 static int folkDrawn=0;
+static V palmed[Kerb::crowd];   // where each drawn fist holds its stick
+static F3 palmedFore[Kerb::crowd];   // and which way the grip points in it
+// Upright along the shaft, with the grip turned as near to `fore` as that allows.
+static simd_quatf alongShaft(F3 fore,F3 up){
+    up=simd_normalize(up);fore-=up*simd_dot(fore,up);fore=simd_length(fore)>1e-4f?simd_normalize(fore):simd_normalize(simd_cross(up,F3{1,0,.01f}));
+    return simd_quaternion(simd_matrix(simd_cross(fore,up),up,-fore));
+}
+static V facing(const Kerb::Walker &w){return unit({w.side.z,0,-w.side.x});}
+// The stick turns with its shaft the short way from upright, its grip pointing ahead.
+static simd_quatf stickFrame(const Kerb::Walker &w,V grip,V tip){
+    F3 front=point(facing(w)),up={0,1,0},right=simd_cross(front,up);
+    return simd_mul(simd_quaternion(up,simd_normalize(point(grip-tip))),simd_quaternion(simd_matrix(right,up,-front)));
+}
+static void holdStick(const Kerb::Walker &w,V tip,double fury){
+    // The heel of the hand rests on top of the grip and the fingers go round its outer side.
+    V grip=Kerb::Stick::handle(w);constexpr float over=.62f;
+    F3 x={0,0,1},y={std::cos(over),std::sin(over),0};auto frame=simd_mul(stickFrame(w,grip,tip),simd_quaternion(simd_matrix(x,y,simd_cross(x,y))));
+    auto &c=extra.hold[1];c.radius=stickRadius;c.close=1;c.placed=true;c.at=point(grip-w.p);
+    // A wrist only goes so far. Past that the hand stays with the arm and the stick lies in it askew.
+    auto &h=palmOf(-1,1);F3 arm=point(unit(w.body[6]-w.body[5])),fingers=simd_act(simd_mul(frame,railHand(h,1)),h.finger);
+    float bent=std::acos(std::clamp(simd_dot(arm,fingers),-1.f,1.f));
+    c.turn=std::min(1.f,1.15f/std::max(.01f,bent));c.frame=frame;
+    // The other hand makes a fist.
+    if(fury>0){auto &fist=extra.hold[0];fist.radius=.012f;fist.close=float(Game::ease(std::min(fury,2.4-fury)/.25));}
+}
+static void broomLine(const Kerb::Walker &w,V &top,V &foot){
+    top=(w.body[4]+w.body[6])*.5+facing(w)*.075;foot=top+facing(w)*.36;foot.y=w.p.y+.08;
+}
+static float broomHeld[Kerb::crowd];   // hands open and close over a fifth of a second
+static void holdBroom(const Kerb::Walker &w,int i,float hold,bool on){
+    // Letting go, each hand eases off the grip it last had instead of chasing a broom that tumbles with the body.
+    static Clasp last[Kerb::crowd][2];hold=float(Game::ease(hold));
+    if(!on){for(int s=0;s<2;s++){extra.hold[s]=last[i][s];extra.hold[s].turn=extra.hold[s].close=hold;}return;}
+    V top,foot;broomLine(w,top,foot);F3 up=point(unit(top-foot)),right=point(w.side);
+    for(int s=0;s<2;s++){
+        auto &c=extra.hold[s];V wrist=w.body[4+2*s];
+        F3 x=s?-up:up,y=simd_normalize((s?right:-right)-up*simd_dot(s?right:-right,up));
+        c.turn=c.close=hold;c.radius=broomRadius;c.placed=true;c.frame=simd_quaternion(simd_matrix(x,y,simd_cross(x,y)));
+        c.at=point(top-w.p)+up*simd_dot(point(wrist-top),up);last[i][s]=c;
+    }
+}
+// Dark where the ferrule and whatever else of the shaft is close to the ground.
+static void stickShadow(SCNNode *shade,V grip,V tip,double distance){
+    V d=grip-tip;double low=tip.y-Route::height(tip),rise=(grip.y-Route::height(grip))-low;
+    double reach=std::clamp(rise>1e-4?(.14-low)/rise:1.,0.,1.);V end=tip+d*reach,mid=(tip+end)*.5;
+    double run=std::hypot(end.x-tip.x,end.z-tip.z),gap=std::max(0.,low-Kerb::Stick::rubber);
+    shade.hidden=gap>.3;if(shade.hidden)return;
+    shade.position=xyz({mid.x,Route::height(mid)+.0235,mid.z});shade.eulerAngles=xyz({-M_PI_2,std::atan2(d.x,d.z),0});
+    shade.scale=xyz({.085+gap*.3,run*1.15+.095+gap*.3,1});shade.opacity=.95/(1+gap*22)*std::clamp((26-distance)/5,0.,1.);
+}
 static void syncKerb(const Tow &t){
     for(int i=0;i<Kerb::count;i++){
         auto &o=t.kerb.props[i];auto n=kerbProps[i];
@@ -239,10 +297,10 @@ static void syncKerb(const Tow &t){
         if(kerbPosts[i]){auto yaw=simd_quaternion(float(-Route(Kerb::sites[i].s).angle),F3{0,1,0});
             kerbPosts[i].simdOrientation=simd_mul(yaw,simd_quaternion(o.postLean,F3{float(cos(o.postYaw)),0,float(-sin(o.postYaw))}));}
     }
-    static Game shown;folkDrawn=0;
+    static Game shown;folkDrawn=0;static double clock=0;const double passed=t.time-clock;clock=t.time;
     for(int i=0;i<Kerb::crowd;i++){
         auto &w=t.kerb.people[i];auto n=folk[i];V hip=w.body[0];
-        bool away=(hip-t.board).len()>118;n.hidden=away;if(folkGear[i])folkGear[i].hidden=away;
+        bool away=(hip-t.board).len()>118;n.hidden=away;if(folkGear[i])folkGear[i].hidden=away;if(stickShade[i])stickShade[i].hidden=YES;
         if(away&&n.geometry){streetShade[i].sync(w,1e3,[](V){return 0.;});continue;}
         n.position=xyz(w.p);
         int role=Kerb::beats[i].role;bool down=w.state==Kerb::Walker::Down;
@@ -261,22 +319,30 @@ static void syncKerb(const Tow &t){
                 held.on=true;held.pavement=true;
                 held.under=[at=w.p](F3 q){return Route::height(at+V{q.x,0,q.z})-at.y-q.y;};
             }
+            if(role==Kerb::Cane){extra.shape=Lady::figure().mesh[Kerb::scarfed(i)];holdStick(w,t.kerb.sticks[i].tip,t.kerb.grudge[i]);}
+            else if(role==Kerb::Sweeper){
+                auto &hold=broomHeld[i];const float goal=!down&&!rising;
+                hold=passed<0||passed>.25?goal:hold+std::clamp(goal-hold,-float(passed*5),float(passed*5));
+                if(hold>0)holdBroom(w,i,hold,goal>0);
+            }
             animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,t.kerb.grudge[i]>0?.5:0.)));extra={};held={};folkDrawn++;
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
-            if(auto skirt=folkSkirt[i])drape(skirt,shown);
+            if(auto skirt=folkSkirt[i])drape(skirt,shown,!Kerb::scarfed(i));
+            if(role==Kerb::Cane){F3 q=inHand(1,stickRadius);palmed[i]=w.p+V{q.x,q.y,q.z};palmedFore[i]=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});}
         }
         if(auto gear=folkGear[i]){
             if(role==Kerb::Cane){
-                V grip=w.body[6],tip=t.kerb.sticks[i].tip;
-                aim(gear,grip+unit(tip-grip)*Kerb::Stick::length,grip);
+                // Near figures: the grip sits in the drawn fist, the ferrule where the physics has it.
+                const bool drawn=(hip-t.board).len()<26;V tip=t.kerb.sticks[i].tip,grip=drawn?palmed[i]:Kerb::Stick::handle(w);
+                V ahead=facing(w);if(drawn){tip=grip+unit(tip-grip)*Kerb::Stick::length;Kerb::Stick::rest(grip,tip,ahead);}
+                gear.simdPosition=point(grip);gear.simdOrientation=drawn?alongShaft(palmedFore[i],point(grip-tip)):stickFrame(w,grip,tip);
+                if(drawn)stickShadow(stickShade[i],grip,tip,(hip-t.board).len());
             }else if(down||w.state==Kerb::Walker::Rise){
                 Route r(w.s);V drop=r.p+r.right*w.x;
                 gear.position=xyz({drop.x,Route::height(drop)+.03,drop.z});
                 gear.simdOrientation=simd_mul(simd_quaternion(float(i*1.9),F3{0,1,0}),simd_quaternion(float(M_PI_2),F3{1,0,0}));
             }else{
-                V top=(w.body[4]+w.body[6])*.5;
-                V foot=top+unit({w.side.z,0,-w.side.x})*.42;foot.y=w.p.y+.08;
-                V d=unit(top-foot);aim(gear,foot+d*.70,foot+d*.90);
+                V top,foot;broomLine(w,top,foot);V d=unit(top-foot);aim(gear,foot+d*.70,foot+d*.90);
             }
         }
     }
