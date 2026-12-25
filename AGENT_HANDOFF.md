@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 TOW-08。FACE-04 于 2026-12-25 再次因锁屏改为 BLOCKED，桌面解锁且窗口可见时可改回 READY 重测。
-- 最新实现 `4a3f4f5`（Claude，BODY-06）。看 [Grips.jpg](Grips.jpg)，每两列左旧右新。松开的身体要在调用 animateRunner 前设 extra.ground（角色空间里某点低于地面多少），之后清空；它负责抬躯干、翘鞋尖、折手腕和最后压平表皮，漏设就会陷进地面。手里的东西用 extra.hold[2]（Clasp：杆的方向、半径、位置、合拢程度），extra.grab() 一次设两只手，用完要 grab(0,0)，原来的 extra.rail、extra.grip 已并入。方向盘用 onRim()，高尔夫改握点要同步 Buggy::hand() 和 settle()。推车横杆的位置取自 Cart.mesh，写在 animateRunner 里。牵引杆由手的位置决定，见 Mac/Street.h。改动后跑 --contact fall、--contact grip、--contact jumps 和 --contact。余项见 BODY-07。
+- 下一条 READY 为 GOLF-08。FACE-04 于 2026-12-25 再次因锁屏改为 BLOCKED，桌面解锁且窗口可见时可改回 READY 重测。
+- 最新实现 `66cbba6`（Claude，TOW-08）。看 [Lady.jpg](Lady.jpg)，上排旧、下排新。Mac/Lady.h 在加载时把共用扫描改形并重画贴图，经 extra.shape 传给 deform()，用完随 extra 清空。Kerb::scarfed() 的两位保留头巾长裙。手杖的原点在杖柄中心，杖柄位置由 Kerb::Stick::handle() 决定，绘制时取 inHand() 算出的实际掌心，改长度要同步 Stick::length。裙子在 Drape.h，第三个参数为及膝短裙，腰头跟随画出来的骨盆。扫帚握法在 holdBroom()，松手时沿用最后一次的握姿渐放，改成实时跟随会跳变。改动后跑 --street lady、--street rise、--contact jumps street 和 Tests/tow.cpp。余项见 TOW-09。
+- 较早实现 `4a3f4f5`（Claude，BODY-06）。看 [Grips.jpg](Grips.jpg)，每两列左旧右新。松开的身体要在调用 animateRunner 前设 extra.ground（角色空间里某点低于地面多少），之后清空；它负责抬躯干、翘鞋尖、折手腕和最后压平表皮，漏设就会陷进地面。手里的东西用 extra.hold[2]（Clasp：杆的方向、半径、位置、合拢程度），extra.grab() 一次设两只手，用完要 grab(0,0)，原来的 extra.rail、extra.grip 已并入。方向盘用 onRim()，高尔夫改握点要同步 Buggy::hand() 和 settle()。推车横杆的位置取自 Cart.mesh，写在 animateRunner 里。牵引杆由手的位置决定，见 Mac/Street.h。改动后跑 --contact fall、--contact grip、--contact jumps 和 --contact。余项见 BODY-07。
 - 较早实现 `56be306`（Claude，FACE-05）。看 [FullFaces.jpg](FullFaces.jpg)，前两行每人左旧右新，末行是回放特写。Mac/Head.h 在加载时沿眼皮和唇线剪开四个扫描头，后面放眼球、可滑动的眼皮、口腔、牙齿和舌头，Mac/Reaction.h 的着色器画法已删除。Runner.h 的 leadOf() 给每个全身角色存一份 Claims::Face，按该次表演的时钟推进，所以回放表情相同；反应窗优先借用场上角色的脸。脸在画面里太小时改用扫描自带的眼睛（距离 × tan(视角/2) 小于 3.0 用几何，3.3 以上换回）。Mac/Cutaway.h 在实拍时记录头和四肢的位置，回放时先沿记录试拍，整段都看得见脸才切。各玩法的 strain 公式要与反应窗 headshot 的一致，改一处须改两处。余项见 FACE-06。
 - 较早实现 `0c0c344`（Claude，LIFE-05）。看 [Railing.jpg](Railing.jpg)，每两列左旧右新。坐下的落脚点在 Career.h 的 chairStep()，每步落在髋部前方半步，改路径后要看 --homes clip 的 planted sole drift。fitBody() 先量站立时脚的高度，再把矮个子往坐墩前沿移，直到鞋底着地；比较时必须用演员自己的站高，各人鞋底厚度不同。扶手是圆管，半径 District::railR 与 Runner.h 的 railRadius 由 static_assert 绑定。没有手指骨骼，手指由 deform() 按 palmOf() 的手型沿圆弧卷曲，手腕朝向和卷曲程度由 extra.grab() 设置。Mac/Terrace.h 的 fourthWall() 是镜头后方的黑墙，用来挡住玻璃里反射的天空，朝屋内看的测试镜头会拍到它。syncTown() 会重置镜头，自定机位要在它之后设置。余项见 LIFE-06。
 - 较早实现 `f195fb5`（Claude，LIGHT-04）。看 [NightSets.jpg](NightSets.jpg)，每两列左昼右夜。布光全在 Mac/NightSets.h：looks[] 是各场地的夜间参数，wire*() 装灯，apply() 在白天逐值还原，shoot() 只在新一条开拍时读取时钟，所以回放不变光。重拍入口要调用 Dark::shoot()，新场景的同步函数要调用 nightFollow()。建场景前先 Dark::rest()，否则会把夜光抄进新场景。地面光斑用 glowPool()，它跳过雾并输出 alpha 0，换成普通加色材质会被环境光遮蔽画出黑边。改动后跑 --nights 12 1 与 --nights seen，封面用 CLAIMS_HOUR=1 --covers 重渲。
@@ -60,7 +61,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 下一条 READY 是 TOW-08，动作余项见 MOTION-03，服装余项见 BODY-07，下山余项见 HILL-03，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-08。牵引滑板余项见 TOW-08。面部与性能余项见 FACE-04、FACE-06，住房见 LIFE-06，夜景余项见 LIGHT-05。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 下一条 READY 是 GOLF-08，动作余项见 MOTION-03，服装余项见 BODY-07，下山余项见 HILL-03，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-08。牵引滑板余项见 TOW-09。面部与性能余项见 FACE-04、FACE-06，住房见 LIFE-06，夜景余项见 LIGHT-05。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
