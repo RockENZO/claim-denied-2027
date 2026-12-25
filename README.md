@@ -52,7 +52,7 @@
 
 [四位演员侧面实机对比](FaceProfiles.jpg)依次为旧侧脸、新侧脸、撞击闭眼和新版反应窗。瞳孔、角膜高光和牙弓按镜头方向计算偏移与遮挡。当前采用表面着色，特写以外的全身模型沿用原方案。性能探针要求窗口在前台并取得全部 121 个 Metal 呈现时间戳，面部探针返回 2 表示无法确认呈现帧率。
 
-反应窗改为[实时三维特写](FaceCam.jpg)：按模拟时间连续更新表情，平静时可复用不足 1/30 秒的画面，快速反应时恢复逐帧渲染，包含眨眼、撞击闭眼、惊吓扬眉张嘴、疼痛皱眉、呼吸与头部反冲，减少动态效果时关闭头部晃动。原[三档静态表情](Reactions.jpg)保留为渲染失败时的回退。Kit Fox（徒步者）、Sam Vale（拳击手）、Vic Reed（老渔夫）已换成[独立的 CC0 扫描演员](Cast.jpg)，各有自己的网格、拓扑、贴图和面部标定，加载时重定向到共享骨架。Max Bell 保留原扫描。每名演员有单独生成的头部、鼻梁、下巴、肩腰与腿部形状，部分角色另有三维眼镜和帽子。
+反应窗改为[实时三维特写](FaceCam.jpg)：按模拟时间连续更新表情，平静时可复用不足 1/30 秒的画面，快速反应时恢复逐帧渲染，包含眨眼、撞击闭眼、惊吓扬眉张嘴、疼痛皱眉、呼吸与头部反冲，减少动态效果时关闭头部晃动。眼球、眼皮、口腔和牙齿是真实几何，场上的全身角色与反应窗共用同一张脸，重伤会流鼻血，重击后的回放在能拍清脸时切到[脸部特写](FullFaces.jpg)。原[三档静态表情](Reactions.jpg)保留为渲染失败时的回退。Kit Fox（徒步者）、Sam Vale（拳击手）、Vic Reed（老渔夫）已换成[独立的 CC0 扫描演员](Cast.jpg)，各有自己的网格、拓扑、贴图和面部标定，加载时重定向到共享骨架。Max Bell 保留原扫描。每名演员有单独生成的头部、鼻梁、下巴、肩腰与腿部形状，部分角色另有三维眼镜和帽子。
 
 ## 新增路线与赞助
 
@@ -220,6 +220,9 @@ ffmpeg -framerate 24 -i .build/screen-timeline-%03d.jpg -frames:v 36 -an -c:v li
 "$app" --street cut
 "$app" --bruises
 "$app" --reaction profile  # Four actors from the side, .build/f02/side-*.png
+"$app" --reaction macro    # eyes, lids and teeth from close up
+"$app" --acting            # full figures through one knock, four performers from three sides, .build/acting/
+"$app" --cutaway           # one take and replay per event, what the replay cuts to, .build/cutaway/; add roof, canyon, yard, street, arena or golf for one
 "$app" --reaction video  # 145 frames per actor, 60 Hz simulation, .build/f02/
 "$app" --lighting face   # tow HUD off/on for live portraits, reports window visibility
 # Reproduce Dodge.jpg (right column). The approach is scripted and off camera.
