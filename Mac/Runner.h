@@ -304,11 +304,68 @@ static F3 expression(F3 p,float strain,float blink,const FaceMap &map,const Feat
 // limp: how slack the trunk is, 0 in control to 1 tumbling; negative works it out from the pose.
 // firm: keep the back straight, for poses fitted to furniture.
 // seated: how much of the weight is in a seat, where the hips cannot turn with the knees.
+// rail: how far the hands have turned onto a handrail. grip: how far the fingers have closed round it.
+// hem: how much of a trouser leg may crumple on the floor instead of lifting the shoe, metres.
 // from, keep: ease out of another figure's joints, `keep` of the way still in them. still: pose the joints, draw nothing.
-struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false,rail=false;float toe[2]={0,0};
+struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float rail=0,grip=0,hem=0;float toe[2]={0,0};
     float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;
     const struct Stance *from=nullptr;float keep=0;bool still=false;};
 static Extra extra;
+// A scanned hand has one bone. This is where its fingers point, which way the thumb and the palm are, and where the
+// knuckles sit along it, all in bind space, so the fingers can be rolled round something without joints of their own.
+struct Palm {F3 wrist={},finger={0,-1,0},thumb={0,0,1},palm={1,0,0};float knuckle=.1f,length=.2f,middle=0,half=.009f,edge=1,opposed=0,bend[2]={};};
+static const Palm& palmOf(int style,int side){
+    static Palm made[5][2];static bool done[5][2];auto &h=made[style+1][side];
+    if(done[style+1][side])return h;
+    done[style+1][side]=true;
+    const int bone=side?23:15;NSData *mesh=style<0?sourceData:ownBody[style].data;
+    std::vector<F3> all;auto v=(const float*)mesh.bytes;
+    for(size_t i=0;i<mesh.length/52;i++,v+=13){
+        auto ids=(const unsigned char*)(v+8);float w=0;for(int j=0;j<4;j++)if(ids[j]==bone)w+=v[9+j];
+        if(w>.8f)all.push_back(F3{v[0],v[1],v[2]});
+    }
+    h.wrist=restPos[bone];if(all.size()<50)return h;
+    auto mean=[&](float from){F3 sum={};int n=0;for(auto &p:all)if(simd_dot(p-h.wrist,h.finger)>from){sum+=p;n++;}return sum/float(std::max(n,1));};
+    auto reach=[&]{float far=0;for(auto &p:all)far=std::max(far,simd_dot(p-h.wrist,h.finger));return far;};
+    for(int k=0;k<4;k++)h.finger=simd_normalize(mean(.62f*reach())-h.wrist);
+    h.length=reach();h.knuckle=.50f*h.length;
+    // The fingers lie side by side: their widest spread is the knuckle line, and the thumb end of it is in front.
+    F3 centre=mean(.62f*h.length),a=simd_normalize(simd_cross(h.finger,F3{0,0,1})),b=simd_cross(a,h.finger);
+    float aa=0,ab=0,bb=0;
+    for(auto &p:all){F3 d=p-centre;if(simd_dot(p-h.wrist,h.finger)<.62f*h.length)continue;float x=simd_dot(d,a),y=simd_dot(d,b);aa+=x*x;ab+=x*y;bb+=y*y;}
+    float angle=.5f*std::atan2(2*ab,aa-bb);
+    h.thumb=a*std::cos(angle)+b*std::sin(angle);if(h.thumb.z<0)h.thumb=-h.thumb;
+    h.palm=side?simd_cross(h.thumb,h.finger):simd_cross(h.finger,h.thumb);
+    auto sorted=[&](F3 way,auto pick){
+        std::vector<float> v;for(auto &p:all){F3 d=p-h.wrist;if(pick(simd_dot(d,h.finger)/h.length,simd_dot(d,h.thumb)))v.push_back(simd_dot(d,way));}
+        std::sort(v.begin(),v.end());return v;
+    };
+    // Where the index finger ends and the thumb begins, the thickness of the fingers just past the knuckles,
+    // and how far in front of the palm the thumb hangs.
+    if(auto v=sorted(h.thumb,[](float u,float){return u>.78f;});v.size()>20)h.edge=v[v.size()*49/50]+.002f;
+    if(auto v=sorted(h.palm,[&](float u,float t){return u>.5f&&u<.62f&&t<h.edge-.008f;});v.size()>20){float lo=v[v.size()/10],hi=v[v.size()*9/10];h.middle=(lo+hi)/2;h.half=(hi-lo)/2;}
+    if(auto v=sorted(h.palm,[&](float u,float t){return u>.5f&&t>h.edge+.008f;});v.size()>20)h.opposed=(v[v.size()/20]+v[v.size()*19/20])/2-h.middle;
+    // Relaxed fingers already hang a little curled: a parabola along their middle, taken out before they are rolled up.
+    double ss=0,sc=0,cc=0,sh=0,ch=0;
+    for(auto &p:all){
+        F3 d=p-h.wrist;double s=simd_dot(d,h.finger)-h.knuckle,y=simd_dot(d,h.palm)-h.middle;
+        if(s<=0||simd_dot(d,h.thumb)>h.edge-.004f)continue;
+        ss+=s*s;sc+=s*s*s;cc+=s*s*s*s;sh+=s*y;ch+=s*s*y;
+    }
+    double det=ss*cc-sc*sc;if(det>1e-20){h.bend[0]=float((sh*cc-ch*sc)/det);h.bend[1]=float((ss*ch-sc*sh)/det);}
+    return h;
+}
+// Where the wrist goes, from the middle of a round rail along x, and how the hand is turned there.
+constexpr float railDip=.30f,railYaw=.26f,railRadius=.022f;
+static simd_quatf railHand(const Palm &h,int side){
+    float sign=side?1:-1;
+    F3 finger={-sign*std::sin(railYaw)*std::cos(railDip),-std::sin(railDip),-std::cos(railYaw)*std::cos(railDip)};
+    F3 thumb=simd_normalize(F3{-sign*std::cos(railYaw),0,std::sin(railYaw)}),palm=side?simd_cross(thumb,finger):simd_cross(finger,thumb);
+    return simd_quaternion(simd_mul(simd_matrix(finger,thumb,palm),simd_transpose(simd_matrix(h.finger,h.thumb,h.palm))));
+}
+static F3 railWrist(const Palm &h,int side,float size){
+    return -simd_act(railHand(h,side),h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+railRadius));
+}
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1){
     bool own=cast&&independent(style);
     NSData *mesh=own?ownBody[style].data:sourceData;
@@ -328,6 +385,11 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     NSMutableData *out=[NSMutableData dataWithLength:count*32];
     auto dst=(simd_float4*)out.mutableBytes;
     auto mesh0=(const float*)fittedMesh(style,cast).bytes;
+    const Palm *hands[2]={};float curl[2]={};
+    if(extra.rail>0)for(int s=0;s<2;s++){
+        hands[s]=&palmOf(own?style:-1,s);
+        curl[s]=std::max(.02f,extra.grip)/(railRadius/size+hands[s]->half*1.05f);
+    }
     // Vertices are independent, so a crowd of skinned people spreads over the idle cores.
     auto skinRange=[&](int from,int to){
     auto src=mesh0+13*size_t(from);
@@ -342,7 +404,28 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
-        F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]};
+        F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]},facing={src[3],src[4],src[5]};
+        if(hands[0]&&(ids[0]==15||ids[0]==23)){
+            // Past the knuckles the hand follows an arc about the rail instead of a straight line.
+            // The thumb comes up beside the index finger first and goes over the top with the rest.
+            const Palm &h=*hands[ids[0]==23];const float k=curl[ids[0]==23];
+            F3 d=rest-h.wrist;
+            auto ramp=[](float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);};
+            float along=ramp((simd_dot(d,h.finger)/h.length-.22f)/.24f),beside=ramp((simd_dot(d,h.thumb)-h.edge)/.012f+.5f);
+            F3 raise=h.palm*(-extra.rail*h.opposed*along*beside);rest+=raise;d+=raise;
+            // The rail crosses the hand at an angle, so each finger bends where the rail passes under it.
+            float s=std::max(0.f,simd_dot(d,h.finger)-h.knuckle),u=simd_dot(d,h.finger)-h.knuckle-simd_dot(d,h.thumb)*std::tan(railYaw),up=simd_dot(d,h.palm)-h.middle;
+            const float was=up,tube=railRadius/size,near=std::clamp(-u/tube,0.f,1.f);
+            up-=extra.grip*(1-beside)*s*(h.bend[0]+s*h.bend[1]);
+            // Whatever still reaches into the rail is pressed flat against it.
+            if(u>-tube)up=std::min(up,simd_mix(up,h.half+tube*(1-std::sqrt(1-near*near)),extra.rail));
+            rest+=h.palm*(up-was);
+            if(u>0){
+                float a=u*k,r=1/k-up;
+                rest+=h.finger*(r*std::sin(a)-u)+h.palm*(1/k-r*std::cos(a)-up);
+                facing=simd_act(simd_quaternion(a,simd_cross(h.finger,h.palm)),facing);
+            }
+        }
         F3 shaped=expression(rest,strain,blink,map,features[own?style:0]);
         if(size!=1){
             // Height scales the body; adult heads vary much less, so the skull keeps most of its size.
@@ -350,7 +433,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
             shaped=shaped*size+(shaped-restPos[17])*(skull*(1-size)*.6f);
         }
         F3 v=simd_act(rotation,shaped)+translation;
-        F3 n=simd_normalize(simd_act(rotation,F3{src[3],src[4],src[5]}));
+        F3 n=simd_normalize(simd_act(rotation,facing));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
     }
     };
@@ -695,7 +778,7 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
                 // during a stride and the original one-way test on vehicles.
                 float sunk=held.pavement?-std::clamp(.165f-ankle.y,0.f,.035f):0.f;
                 auto shin=simd_mul(simd_quaternion(simd_normalize(simd_act(trunk,rest[a+2]-rest[a+1])),simd_normalize(heel-knee)),trunk);
-                for(auto &t:shoe)sunk=std::max(sunk,depth(heel*(t.shin+t.foot)+front*t.toe+simd_act(shin,t.p*size-rest[a+2])*t.shin
+                for(auto &t:shoe)sunk=std::max(sunk,-extra.hem*std::min(1.f,t.shin*7)+depth(heel*(t.shin+t.foot)+front*t.toe+simd_act(shin,t.p*size-rest[a+2])*t.shin
                     +simd_act(tilted,t.p*size-rest[a+2])*t.foot+simd_act(level,t.p*size-rest[a+3])*t.toe));
                 heel+=up*sunk;front+=up*sunk;
             };
@@ -760,11 +843,18 @@ static void animateRunner(const Game &g,SCNNode *target=actor,SCNMaterial *mater
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         const auto sleeve=spine.on?simd_slerp(turn,chest,loose?go:0):trunk;
         auto lower=link(b+1,b+2,elbow,wrist,hung(sleeve,link(b,b+1,shoulder,elbow,sleeve)));
-        if(!loose||extra.rail){
+        if(extra.rail>0){
+            // The palm settles on the handrail whatever the forearm does, and the forearm takes half of the twist.
+            auto hand=simd_slerp(lower,railHand(palmOf(performer&&independent(style)?style:-1,s),s),extra.rail);
+            F3 d=simd_normalize(wrist-elbow);auto between=simd_mul(hand,simd_conjugate(lower));
+            if(between.vector.w<0)between.vector=-between.vector;
+            float twist=2*std::atan2(simd_dot(between.vector.xyz,d),between.vector.w);
+            set(b+1,elbow,simd_mul(simd_quaternion(.5f*twist,d),lower));lower=hand;
+        }
+        if(!loose){
             // Palms lie over the push bar; the fingers do not hang down through the basket.
-            // On a railing the slope is fixed, whatever the forearm does.
-            F3 d=simd_normalize(wrist-elbow);const float dip=extra.rail?-.16f:-.30f;
-            if(extra.rail||d.y<dip){F3 flat=simd_normalize(F3{d.x,0,d.z})*std::sqrt(1-dip*dip);flat.y=dip;lower=simd_mul(simd_quaternion(d,flat),lower);}
+            F3 d=simd_normalize(wrist-elbow);const float dip=-.30f;
+            if(d.y<dip){F3 flat=simd_normalize(F3{d.x,0,d.z})*std::sqrt(1-dip*dip);flat.y=dip;lower=simd_mul(simd_quaternion(d,flat),lower);}
         }
         if(extra.turf){
             // A palm pressed on the ground bends back at the wrist.

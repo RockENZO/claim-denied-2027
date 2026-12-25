@@ -184,8 +184,9 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --district
 "$app" --homes
 "$app" --homes bodies   # seven bodies on both beds and the pouf, contact depths printed
-"$app" --homes clip     # every tick of bed, pouf and railing for seven bodies; "clip 0 7" runs one body, so seven can run in parallel
+"$app" --homes clip     # every tick of bed, pouf and railing for seven bodies, exit 1 past the limits; "clip 0 7" runs one body, so seven can run in parallel
 "$app" --homes terrace  # walk out, lean and come back with real input, .build/deck-*.jpg
+"$app" --homes grip     # hands on the round terrace rail and the seat from close up, .build/{grip,reach,perch}-*.jpg; add a performer number
 "$app" --homes sound    # burner and boiling loops: level, clipping, seam
 "$app" --homes video    # 24 fps frames, .build/home-*.jpg
 "$app" --homes walk     # walk, turn, stop and stand in the villa from a following lens, .build/walk-*.jpg, 24 fps; add a performer number

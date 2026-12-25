@@ -16,14 +16,15 @@ struct Rest {
     double stature=1,heft=1;
     double back=.127,rear=.237,palm=.03;                         // body thickness behind the spine and below the hips
     double ground=0;                        // rug under the feet, when the bed stands on one
-    double settle=0,gripY=0,gripZ=0,belly=0;        // fitted on the skinned body: seat height, wrists on the railing, room for the stomach
+    double settle=0,belly=0;                // fitted on the skinned body: seat height, room for the stomach at the railing
+    V grip[2]={{0,.05,.10},{0,.05,.10}};    // from the middle of the handrail to each wrist
     std::array<V,11> body{};
     V side{1,0,0};
     double strain=0;   // furthest any limb target was beyond its reach, metres
 
     // Measured on the skinned scans. Kit never takes the backpack off, Vic keeps the raincoat on.
     void wear(const Claims::Performer &p){
-        constexpr double depth[]={.127,.285,.12,.19},under[]={.237,.236,.284,.275},cuff[]={.03,.05,.09,.06};
+        constexpr double depth[]={.127,.285,.12,.19},under[]={.237,.236,.297,.275},cuff[]={.03,.05,.09,.06};
         int i=std::clamp(p.base,0,3);palm=cuff[i];
         stature=p.stature();heft=p.heft();
         back=depth[i]+.045*std::max(0.,p.girth);rear=under[i]+.03*std::max(0.,p.girth);
@@ -165,14 +166,16 @@ struct Rest {
         for(int s=0;s<2;s++)a.foot[s]={(s?1:-1)*.115*stature,ankle*stature,-standing};
         solve(a);
     }
-    // Both hands on a railing: height above the floor, distance in front of the feet.
+    // Both hands on a railing: height of its middle above the floor, distance in front of the feet.
     void railing(double t,double height,double far,double breath=0){
         double k=stature,u=Game::ease(t);
         Pose p=stand();p.hip.z+=(belly-.035)*u;p.pitch+=(.10+.10*k+breath)*u;p.nod-=.12*u;
         for(int s=0;s<2;s++){
-            double sign=s?1:-1;V wrist={sign*(.29+.03*k),height+.02+palm+gripY,-standing-far+.075+gripZ};
-            p.hand[s]=p.hand[s]+(wrist-p.hand[s])*u+V{0,.16*std::sin(M_PI*u),0};
-            p.elbow[s]=V{sign*.5,-.2,1}*(1-u)+V{sign*.9,-.7,.5}*u;
+            double sign=s?1:-1;V wrist=V{sign*(.29+.03*k),height,-standing-far}+grip[s];
+            // Up first, then out over the rail and down onto it, so the fingers never pass through.
+            double up=Game::ease(t/.5),out=Game::ease((t-.28)/.40);V from=p.hand[s];
+            p.hand[s]={from.x+(wrist.x-from.x)*out,from.y+(wrist.y-from.y)*up+.09*up*(1-Game::ease((t-.5)/.35)),from.z+(wrist.z-from.z)*out};
+            p.elbow[s]=V{sign*.5,-.2,1}*(1-u)+V{sign*.8,-.9,.55}*u;
         }
         solve(p);
     }

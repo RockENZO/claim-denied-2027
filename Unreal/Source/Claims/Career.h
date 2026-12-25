@@ -155,7 +155,8 @@ struct District {
     double chairStep(int leg,double &from,double &to)const{
         double u=8*approach();int step=2*int(std::floor((u-leg)/2))+leg;
         if(step<0||step>=8){from=to=step>=8;return 0;}
-        from=std::max(0,step-1)/8.;to=step>=6?1.:(step+1)/8.;
+        // Each shoe lands half a step ahead of the hips, so it has not been left behind when its turn comes again.
+        from=step<2?0:(step-.5)/8;to=step>=6?1.:(step+1.5)/8;
         return Game::ease(u-step);
     }
     double chairToe(int leg)const{
@@ -163,7 +164,8 @@ struct District {
     }
     V chairFoot(int leg,double k)const{
         auto at=[&](double t){
-            double yaw=chairYaw(t),x=(leg?1:-1)*.115*k;
+            // Starts from the standing stance, so nothing shuffles before the first step.
+            double yaw=chairYaw(t),x=(leg?1:-1)*(t<=0?.13:.115)*k;
             return chairPath(t)+V{x*cos(yaw),Rest::ankle*k,-x*sin(yaw)};
         };
         double a,b,f=chairStep(leg,a,b);
@@ -174,7 +176,7 @@ struct District {
     // Walking pace indoors. The run between lots covers four metres a second.
     static constexpr double pace=1.9;
     // The villa's glass has one open bay. Outside, a daybed and the planting close the two ends.
-    static constexpr double doorLeft=-1.92,doorRight=-.01,rail=-6.76;
+    static constexpr double doorLeft=-1.92,doorRight=-.01,rail=-6.76,railY=1.076,railR=.022;   // round handrail
     double lean=0,leanTime=0;                          // hands on the terrace railing
     bool outside()const{return indoors&&villaRoom&&roomZ<-3.6;}
     bool atRail()const{return outside()&&roomZ<=rail+.35&&std::abs(std::remainder(heading,2*M_PI))<.6;}
@@ -293,6 +295,11 @@ struct District {
             if(!villaRoom)cook(seconds);
             if(errand!=Idle){attend(mag,seconds);return;}
             if(seat>0||seated){
+                if(seat<=0&&strideBlend>0){               // finish the stride first
+                    double rest=std::min(seconds,strideBlend/8);strideBlend=rest<seconds?0:strideBlend-rest*8;seconds-=rest;
+                    if(strideBlend<1e-9)strideBlend=0;
+                    if(seconds<=0)return;
+                }
                 seat=std::clamp(seat+(seated?1:-1)*seconds/chairSeconds,0.,1.);
                 seatTime=seat>0?seatTime+seconds:0;
                 strideBlend=0;return;
@@ -306,7 +313,7 @@ struct District {
             if(mag>.01)aim(std::atan2(-right,forward),seconds);
             double moved=std::hypot(roomX-a,roomZ-b);
             strideBlend=std::clamp(strideBlend+(moved>1e-6?1:-1)*seconds*8,0.,1.);
-            lean=std::clamp(lean+(atRail()&&moved<=1e-6&&strideBlend==0?seconds/.8:-seconds/.3),0.,1.);
+            lean=std::clamp(lean+(atRail()&&moved<=1e-6&&strideBlend==0?seconds/.8:-seconds/.45),0.,1.);
             leanTime=lean>0?leanTime+seconds:0;
             idle=strideBlend==0?idle+seconds:0;
             travel+=moved;return;

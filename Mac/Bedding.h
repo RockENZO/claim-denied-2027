@@ -236,15 +236,20 @@ struct Pouf {
         int i=int(a),j=int(b);double u=a-i,v=b-j;
         return (dent[i][j]*(1-u)+dent[i+1][j]*u)*(1-v)+(dent[i][j+1]*(1-u)+dent[i+1][j+1]*u)*v;
     }
-    // Every bit of skin over the seat, as footprint position and distance below the top of the cushion.
+    // Height of the untouched leather: flat on top, rounding over towards the welt.
+    static double crown(double x,double z){
+        double r=std::pow(x*x*x*x+z*z*z*z,.25);
+        return r<=.321?top:r>=.394?-9:top-.355*Game::ease(std::asin((r-.321)/.073)/M_PI);
+    }
+    // Every bit of skin over the seat, as footprint position and distance below the leather there.
     template<class F> static void under(SCNNode *actor,F each){
         auto src=[actor.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
         const char *bytes=(const char*)src.data.bytes+src.dataOffset;
         for(NSInteger k=0;k<src.vectorCount;k++){
             float q[3];memcpy(q,bytes+k*src.dataStride,12);
-            if(q[1]>top+.2||q[2]<.39||q[2]>.96)continue;
+            if(q[1]>top+.2||q[2]<.30||q[2]>1.02)continue;
             double x=.154+cos(-2.93)*q[0]+sin(-2.93)*q[2],z=.716-sin(-2.93)*q[0]+cos(-2.93)*q[2];
-            if(std::abs(x)<=.39&&std::abs(z)<=.39)each(x,z,top-(q[1]+.024));
+            if(std::abs(x)<=.39&&std::abs(z)<=.39)each(x,z,crown(x,z)-(q[1]+.024));
         }
     }
     static double deepest(SCNNode *actor){double d=-.2;under(actor,[&](double,double,double v){d=std::max(d,v);});return d;}

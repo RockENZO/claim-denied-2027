@@ -104,7 +104,9 @@ static void makeTown(){
 }
 // Scans differ in how much cloth, rucksack or glove sits between bone and surface. Pose each performer once
 // against the pouf and the railing, read the skin back, and keep the correction.
-struct Fit {int cast=-1;uint32_t salt=0;double settle=0,gripY=0,gripZ=0,belly=0;};
+constexpr float gathered=.026f;   // trouser cloth that gathers on the rug under a bent knee
+static_assert(railRadius==float(District::railR));
+struct Fit {int cast=-1;uint32_t salt=0;double settle=0,inset=0,belly=0;V grip[2];};
 static Fit fit;
 static void fitBody(const Claims::Performer &who){
     if(fit.cast==life.cast&&fit.salt==life.salt)return;
@@ -116,27 +118,35 @@ static void fitBody(const Claims::Performer &who){
         held.under=[y](F3 q){return y-q.y;};extra.firm=true;
         animateRunner(w,resident,fabric);held={};extra.firm=false;extra.flat[0]=extra.flat[1]=0;
     };
-    for(int i=0;i<4;i++){
-        rest.settle=fit.settle;rest.perch(1,Pouf::top,rest.inset());pose(.0015);
-        fit.settle=std::clamp(fit.settle+Pouf::deepest(resident)-Pouf::give(who.mass),-.14,.08);
+    // Somebody whose shoes would hang in the air moves forward and perches on the edge.
+    fit.inset=rest.inset();
+    double flat=0;
+    for(int i=-1;i<16;i++){
+        rest.settle=fit.settle;rest.perch(i<0?0:1,Pouf::top,fit.inset);extra.hem=gathered;pose(.0015);extra.hem=0;
+        double hang=-1;
+        for(int j:{3,4,7,8})hang=std::max(hang,double(Stance::joint(j,who.stature()).y));
+        if(i<0){flat=hang;continue;}   // how high these soles carry the foot when standing
+        double sink=Pouf::deepest(resident)-Pouf::give(who.mass);
+        fit.settle=std::clamp(fit.settle+sink,-.14,.08);
+        if(i<3)continue;
+        hang-=flat;
+        if(hang<.003&&std::abs(sink)<.004)break;
+        if(hang>=.003)fit.inset-=std::clamp(hang*.5,.003,.03);
     }
-    constexpr double height=1.096+.008,far=.34;   // above the deck, in front of the feet
-    for(int i=0;i<6;i++){
-        rest.gripY=fit.gripY;rest.gripZ=fit.gripZ;rest.belly=fit.belly;rest.railing(1,height-.016,far);extra.rail=true;pose(-.018);extra.rail=false;
+    // The wrists follow from the shape of the scanned hands. A big stomach stops two centimetres short of the rail.
+    constexpr double far=.34;
+    int hands=independent(look)?look:-1;
+    for(int side=0;side<2;side++){F3 w=railWrist(palmOf(hands,side),side,who.stature());fit.grip[side]={w.x,w.y,w.z};}
+    for(int i=0;i<4;i++){
+        rest.grip[0]=fit.grip[0];rest.grip[1]=fit.grip[1];rest.belly=fit.belly;
+        rest.railing(1,District::railY-.008,far);extra.rail=extra.grip=1;pose(-.018);extra.rail=extra.grip=0;
         auto src=[resident.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-        auto bytes=(const char*)src.data.bytes+src.dataOffset;double tip=9,palm=9,front=9;
-        for(int pass=0;pass<2;pass++)for(NSInteger k=0;k<src.vectorCount;k++){
+        auto bytes=(const char*)src.data.bytes+src.dataOffset;double front=9;
+        for(NSInteger k=0;k<src.vectorCount;k++){
             float q[3];memcpy(q,bytes+k*src.dataStride,12);
-            if(std::abs(q[0])<.17&&std::abs(q[1]-1.09)<.06)front=std::min(front,double(q[2]));
-            if(std::abs(q[0])<.17||q[1]<.92||q[1]>1.3||q[2]>-.12)continue;
-            if(!pass)tip=std::min(tip,double(q[2]));
-            else if(std::abs(q[2]+far)<.028)palm=std::min(palm,double(q[1]));
+            if(std::abs(q[0])<.17&&std::abs(q[1]-District::railY)<.06)front=std::min(front,double(q[2]));
         }
-        // Finger ends reach four centimetres past the middle of the rail.
-        // A big stomach stops two centimetres short of it.
         if(front<9)fit.belly=std::clamp(fit.belly-(front+far-.044),0.,.16);
-        if(tip<9)fit.gripZ=std::clamp(fit.gripZ-.8*(tip+far+.04),-.14,.14);
-        if(palm<9)fit.gripY=std::clamp(fit.gripY-.8*(palm-(1.096-.004)),-.10,.10);
     }
 }
 static void syncTown(){
@@ -201,7 +211,7 @@ static void syncTown(){
             // Hips on the pouf, shoes on the rug in front of it, whatever the leg length.
             Rest rest;rest.wear(who);rest.settle=fit.settle;
             double blend=Game::ease(d.approach()*5);
-            rest.perch(d.lower(),Pouf::top,rest.inset(),motion.enabled&&d.seated?.012*sin(d.seatTime*1.89):0);
+            rest.perch(d.lower(),Pouf::top,fit.inset,motion.enabled&&d.seated?.012*sin(d.seatTime*1.89):0);
             walker.time+=d.seatTime;
             for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
             walker.side=rest.side;extra.flat[0]=extra.flat[1]=1;
@@ -211,17 +221,17 @@ static void syncTown(){
                 V delta=d.chairFoot(leg,walker.stature)-base;
                 V foot={delta.x*cos(facing)-delta.z*sin(facing),delta.y,delta.x*sin(facing)+delta.z*cos(facing)};
                 V &ankle=walker.body[8+2*leg];
-                walker.body[7+2*leg]=walker.body[7+2*leg]+(foot-ankle)*(.5*blend);
-                ankle=ankle+(foot-ankle)*blend;
+                walker.body[7+2*leg]=walker.body[7+2*leg]+(foot-ankle)*.5;ankle=foot;
                 extra.toe[leg]=float(d.chairToe(leg)-facing);
             }
-            footing(.0255-base.y);
+            footing(.0255-base.y);extra.hem=gathered;
         }else if(d.indoors&&d.lean>0){
-            Rest rest;rest.wear(who);rest.gripY=fit.gripY;rest.gripZ=fit.gripZ;rest.belly=fit.belly;
-            rest.railing(d.lean,1.096-d.floorY(),d.roomZ-District::rail,motion.enabled?.008*sin(d.leanTime*1.6):0);
+            Rest rest;rest.wear(who);rest.grip[0]=fit.grip[0];rest.grip[1]=fit.grip[1];rest.belly=fit.belly;
+            rest.railing(d.lean,District::railY-d.floorY(),d.roomZ-District::rail,motion.enabled?.008*sin(d.leanTime*1.6):0);
             double blend=Game::ease(d.lean*4);
             for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
-            walker.side=rest.side;footing(-.01-d.floorY());extra.rail=true;
+            walker.side=rest.side;footing(-.01-d.floorY());
+            extra.rail=float(Game::ease(d.lean/.8));extra.grip=float(Game::ease((d.lean-.45)/.55));
             facing=std::remainder(facing,2*M_PI)*(1-Game::ease(d.lean));
         }else if(abed||atStove){
             Rest rest;rest.wear(who);if(abed&&d.villaRoom)rest.ground=District::bedRug;
@@ -241,7 +251,7 @@ static void syncTown(){
             extra.flat[0]=extra.flat[1]=level;
         }else for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
-        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=0;extra.rail=extra.firm=false;held={};
+        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=extra.rail=extra.grip=extra.hem=0;extra.firm=false;held={};
         if(d.indoors){
             int id=life.home;
             beds[id].press(resident,abed?d.nap:0,id?d.bedX()-2.95:-.12-d.bedZ());

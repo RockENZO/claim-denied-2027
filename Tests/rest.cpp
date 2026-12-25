@@ -57,6 +57,18 @@ int main(){
         assert(d.errand==District::Idle&&d.nap==0&&d.atBed());
         px=d.roomX;pz=d.roomZ;d.step(0,0,dt);assert(std::hypot(d.roomX-px,d.roomZ-pz)<1e-9);
     }
+    // Sitting down: the shoe that carries the weight stays put, and pressing sit in mid-stride ends the stride first.
+    {District d;d.enter(true);d.roomX=-.96;d.roomZ=1.2;
+     for(int leg=0;leg<2;leg++){
+         d.seat=0;V start=d.chairFoot(leg,1);assert(std::abs(std::abs((start-d.chairPath(0)).x*cos(d.chairYaw(0))-(start-d.chairPath(0)).z*sin(d.chairYaw(0)))-.13)<1e-9);
+         int still=0,moved=0;V last=start;
+         for(int k=1;k<=288;k++){d.seat=k/288.;V f=d.chairFoot(leg,1);((f-last).len()<1e-9?still:moved)++;last=f;}
+         assert(moved>40&&still>120);
+     }
+     d.enter(true);d.roomX=-.96;d.roomZ=1.2;for(int i=0;i<30;i++)d.step(0,i%2?.4:-.4,dt);
+     assert(d.strideBlend>0&&d.atLight());d.seated=true;
+     while(d.strideBlend>0){d.step(0,0,dt);assert(d.seat==0||d.strideBlend==0);}
+     d.step(0,0,dt);assert(d.seat>0);}
     // Changing your mind on the way costs nothing.
     {District d;d.enter();d.roomX=-1;d.roomZ=-.5;assert(d.lieDown(1));d.step(0,0,dt);d.getUp();assert(d.errand==District::Idle);
      d.enter();assert(!d.lieDown(1)&&!d.useStove());}
@@ -101,7 +113,17 @@ int main(){
             assert(!flat.outside()&&!flat.atRail()&&flat.lean==0);
         }
         for(int i=0;i<64;i++){
-            auto who=Claims::Performer::make(i,721);Rest r;r.wear(who);r.railing(1,1.088,.34);assert(r.strain<.01);
+            auto who=Claims::Performer::make(i,721);Rest r;r.wear(who);
+            V last[2];double height=District::railY+.01;
+            for(int k=0;k<=96;k++){                          // 0.8 s: up, over and down, never through the rail and never a leap
+                r.railing(k/96.,height,.34);assert(r.strain<.01);
+                for(int s=0;s<2;s++){
+                    V h=r.body[s?6:4];
+                    assert(std::hypot(h.y-height,h.z+Rest::standing+.34)>District::railR+.02);
+                    if(k)assert((h-last[s]).len()<.03);
+                    last[s]=h;
+                }
+            }
             for(double x:{-1.53,-.96,-.76})for(double z:{.71,1.8})for(int leg=0;leg<2;leg++)for(int k=0;k<288;k++){
                 District d;d.enter(true);d.roomX=x;d.roomZ=z;assert(d.atLight());
                 d.seat=k/288.;V a=d.chairFoot(leg,who.stature());

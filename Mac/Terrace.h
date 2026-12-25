@@ -14,6 +14,12 @@ static SCNNode *pane(SCNNode *room,V centre,double w,double h,double strength){
     auto m=f.firstMaterial;m.lightingModelName=SCNLightingModelConstant;m.blendMode=SCNBlendModeAdd;
     m.writesToDepthBuffer=NO;return n;
 }
+// The wall behind the camera, which only the glass can see. Without it the mirror fills the open side of the
+// set with a second, brighter sky: the category mask does not keep the panorama out.
+static void fourthWall(SCNNode *room){
+    auto n=node(room,[SCNPlane planeWithWidth:80 height:60],{0,0,9},0x0d0a08);n.eulerAngles=xyz({0,M_PI,0});
+    n.geometry.firstMaterial.lightingModelName=SCNLightingModelConstant;n.castsShadow=NO;
+}
 static void openBay(SCNNode *r){
     int bronze=0x392d25;
     // One panel is slid back over its neighbour. A flush sill marks the opening.
@@ -33,7 +39,7 @@ static SCNNode *terrace(){
     auto r=[SCNNode node],soft=[SCNNode node];
     for(int i=0;i<24;i++)finishBox(r,{0,-.065,-3.68-i*.16},{12,.11,.158},walnut,oak);
     for(int i=-4;i<=4;i++)box(r,{i*1.55,.54,-6.76},{.028,1.08,.028},bronze);
-    box(r,{0,1.08,-6.76},{12,.032,.048},bronze);
+    pipe3(r,{-6,District::railY,District::rail},{6,District::railY,District::rail},District::railR,bronze);
     for(int i=0;i<18;i++){
         double a=i*2.4;
         V pot={1.69,-.03,-4.84};

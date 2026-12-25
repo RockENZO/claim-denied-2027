@@ -63,6 +63,7 @@ static SCNNode *hillsRoom(){
     [set addChildNode:soft.flattenedClone];[set addChildNode:terrace()];
     // Fixed glazing right of the opening, and the slid panel parked over the bay on its left.
     pane(set,{(District::doorRight+2.55)/2,1.70,-3.555},2.55-District::doorRight,3.18,.45);
+    fourthWall(set);
     pane(set,{(District::doorLeft-3.17)/2,1.70,-3.475},3.17+District::doorLeft,3.18,.45);
     roomShade(set,{-1.78,.031,1.95},1.42,1.42);
     roomShade(set,{-3.11,.031,-.21},3.38,2.1);

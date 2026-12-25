@@ -135,6 +135,7 @@ static SCNNode *rental(){
     }
     auto set=room.flattenedClone;
     [set addChildNode:soft.flattenedClone];
+    fourthWall(set);
     pane(set,{centre,(sill+2.95)*.5,-2.86},width,2.95-sill,.45);
     spill(set,{-.99,1.31,-2.966},1.49,2.07,0,.43);
     bedLamps[0].push_back({roomLight(set,{-.99,1.2,-2.08},0xffb669,275,3.7),275});

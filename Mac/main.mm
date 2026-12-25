@@ -1232,6 +1232,28 @@ int main(int argc,char**argv){@autoreleasepool{
             [view enterTown];
             if(argc>2&&!strcmp(argv[2],"sound")){HomeCheck::sound();return 0;}
             if(argc>2&&!strcmp(argv[2],"clip"))return HomeCheck::run(argc>3?atoi(argv[3]):0,argc>4?atoi(argv[4]):1);
+            if(argc>2&&!strcmp(argv[2],"grip")){
+                // Hands on the railing from close by, and from the lounge with the glass in view.
+                motion.enabled=true;padUI=true;
+                life=Career{};life.cast=argc>3?atoi(argv[3]):0;life.salt=721;life.home=true;wardrobe();
+                district=District{};district.enter(true);notice=nil;
+                district.roomX=-1;district.roomZ=District::rail+.34;district.lean=1;syncTown();shot(@"grip-glass");
+                localCamera.camera.zNear=.05;
+                for(int k=0;k<3;k++){
+                    localCamera.position=xyz(roomOrigin()+(k==0?V{-2.35,1.62,-6.05}:k==1?V{-1.75,1.42,-7.75}:V{-.35,.80,-7.65}));
+                    [localCamera lookAt:xyz(roomOrigin()+(k==2?V{-.72,1.07,-6.76}:V{-1.24,1.09,-6.74})) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                    localCamera.camera.fieldOfView=26;shot([NSString stringWithFormat:@"grip-%d",k]);
+                }
+                // Hands on their way, then the seat from beside the pouf. syncTown() moves the lens, so place it afterwards.
+                auto close=[&](V from,V to,double fov,NSString *name){
+                    syncTown();localCamera.position=xyz(roomOrigin()+from);localCamera.camera.fieldOfView=fov;
+                    [localCamera lookAt:xyz(roomOrigin()+to) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];shot(name);
+                };
+                for(int i:{0,20,35,50,65,100}){district.lean=i/100.;close({-2.55,1.62,-7.25},{-1.0,1.08,-6.6},40,[NSString stringWithFormat:@"reach-%03d",i]);}
+                district.enter(true);district.roomX=-.9;district.roomZ=1.2;district.seated=true;
+                for(int i:{30,50,70,80,90,100}){district.seat=i/100.;close({.75,.75,3.4},{-1.4,.52,2.3},36,[NSString stringWithFormat:@"perch-%03d",i]);}
+                return 0;
+            }
             if(argc>2&&!strcmp(argv[2],"terrace")){
                 // Walk out through the open bay with real input, along the deck, to the railing and back.
                 motion.enabled=true;padUI=true;
