@@ -153,6 +153,27 @@ static void steelLid(SCNNode *parent){
     auto rim=node(parent,[SCNTorus torusWithRingRadius:.47 pipeRadius:.011],{0,.155,0},0xc9cdd0);rim.geometry.firstMaterial.lightingModelName=SCNLightingModelPhysicallyBased;rim.geometry.firstMaterial.metalness.contents=@.9;rim.geometry.firstMaterial.roughness.contents=@.3;
     for(double r:{.12,.23}){auto ring=node(parent,[SCNTorus torusWithRingRadius:r pipeRadius:.004],{0,.101,0},0x8d9194);ring.castsShadow=NO;}
 }
+static SCNNode *skirtFor(SCNNode *body,bool brief){
+    auto skirt=node(body,nil,{},0);skirt.geometry=[SCNBox boxWithWidth:.01 height:.01 length:.01 chamferRadius:0];
+    auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(brief?0x3b1f1a:0x592b36);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;return skirt;
+}
+// Origin in the middle of the grip. The shaft meets it ahead of the index finger, clear of the fist.
+static SCNNode *walkingStick(SCNNode *stage){
+    auto gear=node(stage,nil,{},0);
+    constexpr double tall=People::Stick::length,fore=-.056;constexpr int wood=0x2a1a14,brass=0xac8c52;
+    pipe3(gear,{0,-tall,0},{0,-.012,fore},.0105,wood);pipe3(gear,{0,-tall+.015,-.001},{0,-tall+.055,-.004},.0125,brass);
+    pipe3(gear,{0,-.075,fore+.004},{0,-.05,fore+.003},.0128,brass);
+    pipe3(gear,{0,0,.058},{0,0,fore-.004},stickRadius,wood);oval(gear,{0,0,.058},{.0145,.0145,.012},wood);oval(gear,{0,0,fore-.004},{.0135,.0135,.0135},wood);
+    oval(gear,{0,-tall,0},{.0165,.018,.0165},0x1b1b1d);return gear;
+}
+static SCNNode *stickPatch(SCNNode *stage){
+    static NSImage *shadow=drawn(64,64,^{
+        auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.025 alpha:.76] endingColor:[NSColor colorWithWhite:.025 alpha:0]];
+        [g drawFromCenter:NSMakePoint(32,32) radius:0 toCenter:NSMakePoint(32,32) radius:32 options:0];
+    });
+    auto shade=node(stage,[SCNPlane planeWithWidth:1 height:1],{},0);shade.castsShadow=NO;
+    auto dark=shade.geometry.firstMaterial;dark.diffuse.contents=shadow;dark.writesToDepthBuffer=NO;dark.lightingModelName=SCNLightingModelConstant;return shade;
+}
 static void makeKerb(SCNNode *stage){
     // One merged tub, one lid and sixteen numbered boxes, shared by a couple of hundred props.
     SCNNode *lid=nil,*tub=wheelieBin(nil,lid),*boxes[2][8];
@@ -205,17 +226,7 @@ static void makeKerb(SCNNode *stage){
             if(role==Kerb::Cap)node(hair,[SCNCylinder cylinderWithRadius:.10 height:.011],{.004,.706,.136},tone).scale=xyz({.94,1,1.1});
         }
         if(role==Kerb::Cane){
-            auto skirt=folkSkirt[i]=node(n,nil,{},0);skirt.geometry=[SCNBox boxWithWidth:.01 height:.01 length:.01 chamferRadius:0];
-            auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(Kerb::scarfed(i)?0x592b36:0x3b1f1a);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;
-            auto gear=folkGear[i]=node(stage,nil,{},0);
-            // Origin in the middle of the grip. The shaft meets it ahead of the index finger, clear of the fist.
-            constexpr double tall=Kerb::Stick::length,fore=-.056;constexpr int wood=0x2a1a14,brass=0xac8c52;
-            pipe3(gear,{0,-tall,0},{0,-.012,fore},.0105,wood);pipe3(gear,{0,-tall+.015,-.001},{0,-tall+.055,-.004},.0125,brass);
-            pipe3(gear,{0,-.075,fore+.004},{0,-.05,fore+.003},.0128,brass);
-            pipe3(gear,{0,0,.058},{0,0,fore-.004},stickRadius,wood);oval(gear,{0,0,.058},{.0145,.0145,.012},wood);oval(gear,{0,0,fore-.004},{.0135,.0135,.0135},wood);
-            oval(gear,{0,-tall,0},{.0165,.018,.0165},0x1b1b1d);
-            auto shade=stickShade[i]=node(stage,[SCNPlane planeWithWidth:1 height:1],{},0);shade.castsShadow=NO;
-            auto dark=shade.geometry.firstMaterial;dark.diffuse.contents=shadow;dark.writesToDepthBuffer=NO;dark.lightingModelName=SCNLightingModelConstant;
+            folkSkirt[i]=skirtFor(n,!Kerb::scarfed(i));folkGear[i]=walkingStick(stage);stickShade[i]=stickPatch(stage);
         }else if(role==Kerb::Sweeper){
             auto gear=folkGear[i]=node(stage,nil,{},0);pipe3(gear,{0,-.62,0},{0,.72,0},.015,0xc79a58);box(gear,{0,-.64,0},{.34,.07,.07},0x9b2d22,.01);
             for(int k=0;k<9;k++)box(gear,{-.15+.0375*k,-.73,0},{.03,.13,.05},k%2?0xd9b869:0xc7a352);
@@ -231,13 +242,13 @@ static simd_quatf alongShaft(F3 fore,F3 up){
     up=simd_normalize(up);fore-=up*simd_dot(fore,up);fore=simd_length(fore)>1e-4f?simd_normalize(fore):simd_normalize(simd_cross(up,F3{1,0,.01f}));
     return simd_quaternion(simd_matrix(simd_cross(fore,up),up,-fore));
 }
-static V facing(const Kerb::Walker &w){return unit({w.side.z,0,-w.side.x});}
+static V facing(const People::Walker &w){return unit({w.side.z,0,-w.side.x});}
 // The stick turns with its shaft the short way from upright, its grip pointing ahead.
-static simd_quatf stickFrame(const Kerb::Walker &w,V grip,V tip){
+static simd_quatf stickFrame(const People::Walker &w,V grip,V tip){
     F3 front=point(facing(w)),up={0,1,0},right=simd_cross(front,up);
     return simd_mul(simd_quaternion(up,simd_normalize(point(grip-tip))),simd_quaternion(simd_matrix(right,up,-front)));
 }
-static void holdStick(const Kerb::Walker &w,V tip,double fury){
+static void holdStick(const People::Walker &w,V tip,double fury){
     // The heel of the hand rests on top of the grip and the fingers go round its outer side.
     V grip=Kerb::Stick::handle(w);constexpr float over=.62f;
     F3 x={0,0,1},y={std::cos(over),std::sin(over),0};auto frame=simd_mul(stickFrame(w,grip,tip),simd_quaternion(simd_matrix(x,y,simd_cross(x,y))));
@@ -266,12 +277,12 @@ static void holdBroom(const Kerb::Walker &w,int i,float hold,bool on){
     }
 }
 // Dark where the ferrule and whatever else of the shaft is close to the ground.
-static void stickShadow(SCNNode *shade,V grip,V tip,double distance){
-    V d=grip-tip;double low=tip.y-Route::height(tip),rise=(grip.y-Route::height(grip))-low;
+template<class Floor> static void stickShadow(SCNNode *shade,V grip,V tip,double distance,Floor floor){
+    V d=grip-tip;double low=tip.y-floor(tip),rise=(grip.y-floor(grip))-low;
     double reach=std::clamp(rise>1e-4?(.14-low)/rise:1.,0.,1.);V end=tip+d*reach,mid=(tip+end)*.5;
     double run=std::hypot(end.x-tip.x,end.z-tip.z),gap=std::max(0.,low-Kerb::Stick::rubber);
     shade.hidden=gap>.3;if(shade.hidden)return;
-    shade.position=xyz({mid.x,Route::height(mid)+.0235,mid.z});shade.eulerAngles=xyz({-M_PI_2,std::atan2(d.x,d.z),0});
+    shade.position=xyz({mid.x,floor(mid)+.0235,mid.z});shade.eulerAngles=xyz({-M_PI_2,std::atan2(d.x,d.z),0});
     shade.scale=xyz({.085+gap*.3,run*1.15+.095+gap*.3,1});shade.opacity=.95/(1+gap*22)*std::clamp((26-distance)/5,0.,1.);
 }
 static void syncKerb(const Tow &t){
@@ -334,9 +345,9 @@ static void syncKerb(const Tow &t){
             if(role==Kerb::Cane){
                 // Near figures: the grip sits in the drawn fist, the ferrule where the physics has it.
                 const bool drawn=(hip-t.board).len()<26;V tip=t.kerb.sticks[i].tip,grip=drawn?palmed[i]:Kerb::Stick::handle(w);
-                V ahead=facing(w);if(drawn){tip=grip+unit(tip-grip)*Kerb::Stick::length;Kerb::Stick::rest(grip,tip,ahead);}
+                V ahead=facing(w);if(drawn){tip=grip+unit(tip-grip)*Kerb::Stick::length;Kerb::Stick::rest(grip,tip,ahead,Route::height);}
                 gear.simdPosition=point(grip);gear.simdOrientation=drawn?alongShaft(palmedFore[i],point(grip-tip)):stickFrame(w,grip,tip);
-                if(drawn)stickShadow(stickShade[i],grip,tip,(hip-t.board).len());
+                if(drawn)stickShadow(stickShade[i],grip,tip,(hip-t.board).len(),Route::height);
             }else if(down||w.state==Kerb::Walker::Rise){
                 Route r(w.s);V drop=r.p+r.right*w.x;
                 gear.position=xyz({drop.x,Route::height(drop)+.03,drop.z});

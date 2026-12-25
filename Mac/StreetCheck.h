@@ -18,7 +18,7 @@ static int check(Play *view,bool shots,int who,Bars bar){
     for(int i=0;i<=1900;i++)@autoreleasepool{
         Route r(w.s);tow.time+=dt;
         if(i<start||i>=fall+1)tow.stepKerb();
-        else if(i<fall){V from=w.p-r.right*(w.x>0?6.:-6.);tow.kerb.stroll(who,true,from,(w.p-from)*1.4);if(Kerb::beats[who].role==Kerb::Cane)tow.kerb.sticks[who].step(w,tow.kerb.up[who]);}
+        else if(i<fall){V from=w.p-r.right*(w.x>0?6.:-6.);tow.kerb.stroll(who,true,from,(w.p-from)*1.4);if(Kerb::beats[who].role==Kerb::Cane)tow.kerb.sticks[who].step(w,tow.kerb.up[who],Route::height);}
         else{w.v=r.right*(w.x>0?-2.5:2.5)+V{0,1,0};tow.kerb.topple(who,true);tow.stepKerb();}
         static const int extraShot=getenv("CLAIMS_TICK")?atoi(getenv("CLAIMS_TICK")):-9999;const int since=i-fall;bool shot=shots&&(since==extraShot||i==200||i==400||(since>0&&(since==40||since==400||since==640||since==730||since==840||since==1000||since==1150)));
         if(shots?!shot:i%4!=0)continue;

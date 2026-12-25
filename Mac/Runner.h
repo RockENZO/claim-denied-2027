@@ -175,6 +175,22 @@ static NSImage *dyed(const float tee[3],int pants,bool shaven=false,const float 
     }
     return picture(out);
 }
+// Long sleeves on a dyed shirt: the bare arm down to the wrist takes the cloth's colour.
+static NSImage *sleeved(NSImage *shirt,const float tee[3]){
+    auto out=rgba(shirt.TIFFRepresentation);int W=int(out.pixelsWide),H=int(out.pixelsHigh);
+    // The region map sorts by height, so hand it the distance down the forearm in place of that.
+    NSMutableData *mesh=[sourceData mutableCopy];auto v=(float*)mesh.mutableBytes;
+    for(size_t i=0;i<mesh.length/52;i++,v+=13){
+        auto ids=(const unsigned char*)(v+8);float arm=0;const int elbow=v[0]>0?14:22;for(int j=0;j<4;j++)if(ids[j]>=elbow-1&&ids[j]<=elbow+1)arm+=v[9+j];
+        F3 a=restPos[elbow],d=restPos[elbow+1]-a;v[1]=arm>.5f?10+simd_dot(F3{v[0],v[1],v[2]}-a,d)/simd_dot(d,d):0;
+    }
+    auto region=regions(mesh,runnerFaces,W,H,[](float u)->uint8_t{return u>8&&u<10.95f?1:0;});uint8_t *p=out.bitmapData;
+    for(size_t i=0;i<size_t(W)*H;i++)if(region[i]){
+        uint8_t *q=p+4*i;float r=q[0]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*q[1]/255.f+.11f*b,bare=std::clamp((r-b-.005f)/.03f,0.f,1.f);
+        for(int k=0;k<3;k++)q[k]=uint8_t(255*std::clamp((1-bare)*q[k]/255.f+bare*tee[k]*(.62f+.75f*lum),0.f,1.f));
+    }
+    return picture(out);
+}
 // Print a word across the shoulders of the shared scan's shirt. Works back from each texel to the point on the
 // back it covers, so the letters run straight over seams in the texture.
 static NSImage *stencilled(NSImage *shirt,NSString *word){

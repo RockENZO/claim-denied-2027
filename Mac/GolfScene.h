@@ -7,7 +7,7 @@ namespace Links {
 static SCNScene *scene;
 static SCNNode *grove[std::size(Golf::trees)],*markers[std::size(Golf::stamps)];
 static SCNNode *patches[4],*lake;
-static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][10],*keepers[Golf::crowd],*caps[Golf::crowd];
+static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][10],*keepers[Golf::crowd],*caps[Golf::crowd],*ladySkirt,*ladyStick,*ladyShade;
 static SCNMaterial *keeperCloth[Golf::crowd];
 static SCNNode *setNodes[Golf::setCount],*blockNodes[Golf::setCount][Golf::blockCount],*dustNodes[8][9];
 static WalkerShade keeperShade[Golf::crowd];
@@ -36,6 +36,9 @@ static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*boards[9],*pins[Golf::pin
 static bool fixedLens=false;static V fixedEye,fixedAt;
 static const Golf &current(){return replay?golfTape.shown:roundGolf;}
 static V surfaceAt(V p){p.y=Golf::height(p);return p;}
+}
+#include "Course.h"
+namespace Links {
 static void landscape(SCNNode *root){
     constexpr int cells=360;
     std::vector<SCNVector3> pts,normals;
@@ -124,6 +127,8 @@ static void make(){
     scene.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;scene.lightingEnvironment.intensity=.6;
     scene.fogColor=rgb(0xd4dfda);scene.fogStartDistance=72;scene.fogEndDistance=182;
     lens=node(root,nil,{},0);lens.camera=showLens();lens.camera.zFar=190;
+    // At the default the far hills break up into black dots.
+    lens.camera.screenSpaceAmbientOcclusionDepthThreshold=1;
     dome=node(root,[SCNSphere sphereWithRadius:168],{},white);
     dome.scale=xyz({-1,1,1});dome.castsShadow=NO;dome.renderingOrder=-100;
     auto skyMat=dome.geometry.firstMaterial;skyMat.lightingModelName=SCNLightingModelConstant;
@@ -214,6 +219,7 @@ static void make(){
             auto blk=blockNodes[1][j]=box(root,{},{.72,.42+.1*std::sin(j*1.7),.66},j%3?grey:belly,.12);blk.hidden=YES;
         }
     }
+    landmarks(root);firstTee(root);backdrop(root);
     // Dust: soft sprites facing the lens that swell, drift up and thin out.
     static NSImage *haze=drawn(128,128,^{
         CGFloat at[]={0,.45,1};
@@ -232,20 +238,23 @@ static void make(){
         for(int j=0;j<10;j++){spray[k][j]=oval(root,{},{.05,.09,.05},0xd8eeef);spray[k][j].hidden=YES;spray[k][j].castsShadow=NO;}
     }
     // Groundskeepers in blue with caps, members in polo shirts.
-    static const float shirts[Golf::crowd][3]={{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.93f,.80f,.30f},{.80f,.27f,.33f}};
-    static constexpr int pants[]={0,0,0,0,0,2,3};
+    static const float shirts[Golf::crowd][3]={{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.93f,.80f,.30f},{.80f,.27f,.33f},{0,0,0},{.17f,.24f,.22f}};
+    static constexpr int pants[]={0,0,0,0,0,2,3,0,1};
     static constexpr float grey[]={.6f,.59f,.57f},dark[]={.16f,.12f,.1f},fair[]={.62f,.46f,.25f};
     for(int k=0;k<Golf::crowd;k++){
         auto m=keeperCloth[k]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;
-        m.diffuse.contents=dyed(shirts[k],pants[k],k%2,k==5?grey:k==2?fair:dark);
+        m.diffuse.contents=dyed(shirts[k],pants[k],k%2,k==5||k==Golf::gent?grey:k==2?fair:dark);
+        if(k==Golf::lady){m.diffuse.contents=Lady::figure().paint;m.normal.intensity=.35;}   // the scan's tight shirt folds look like bare skin under the night lamp
+        if(k==Golf::gent)m.diffuse.contents=sleeved(m.diffuse.contents,shirts[k]);
         if(Golf::posts[k].staff)m.diffuse.contents=stencilled(m.diffuse.contents,@"STAFF");
         keeperShade[k].build(root);keepers[k]=node(root,nil,{},0);caps[k]=nil;
-        if(!Golf::posts[k].staff)continue;
-        auto hat=caps[k]=node(keepers[k],nil,{},0);int tone=0x1d3470;
+        if(!Golf::posts[k].staff&&k!=Golf::gent)continue;
+        auto hat=caps[k]=node(keepers[k],nil,{},0);int tone=k==Golf::gent?0x59605c:0x1d3470;
         auto crown=node(hat,[SCNSphere sphereWithRadius:.114],{.004,.700,.030},tone);crown.scale=xyz({1,1.05,1.18});((SCNSphere*)crown.geometry).geodesic=NO;
         crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);"};
         node(hat,[SCNCylinder cylinderWithRadius:.10 height:.011],{.004,.706,.136},tone).scale=xyz({.94,1,1.1});
     }
+    ladySkirt=skirtFor(keepers[Golf::lady],true);ladyStick=walkingStick(root);ladyShade=stickPatch(root);
     i=0;
     for(auto at:Golf::holes){
         auto n=pins[i++]=node(root,nil,surfaceAt(at),0);
@@ -342,8 +351,8 @@ static void sync(){
         keeperShade[k].sync(w,away,[](V q){return std::max(0.,Golf::height(q));});
         n.position=xyz(w.p);
         // Skinning is the cost: every frame up close, every third further off, never once they lie still or are lost in the fog.
-        static double posed[Golf::crowd]={-9,-9,-9,-9,-9,-9,-9};static unsigned beat=0;if(!k)beat++;
-        bool jumped=std::abs(g.clock-posed[k])>.2;
+        static double posed[Golf::crowd];static unsigned beat=0;if(!k)beat++;
+        bool jumped=!n.geometry||std::abs(g.clock-posed[k])>.2;
         if(!jumped&&(away>70||(down&&w.still>.7)||(away>14&&(beat+k)%3)))continue;
         posed[k]=g.clock;
         cameo.phase=Game::Fall;cameo.released=false;cameo.stature=1;cameo.side=w.side;cameo.time=g.clock+k*.7;cameo.fall=cameo.impact=0;
@@ -351,9 +360,19 @@ static void sync(){
         extra={-1,k%3,keeperCloth[k]};
         double risen=w.up.time/w.up.slow;for(int j=0;j<2;j++)extra.flat[j]=down?0:rising?float(easeIn((risen-(!j?2.4:w.up.prone?1.8:.3))/.45)):float(People::level(w,j));
         extra.limp=down?1:rising?float(1-Game::ease(risen/.6)):0;
+        const bool lady=k==Golf::lady;auto turf=[](V p){return Golf::height(p);};
+        if(lady){extra.shape=Lady::figure().mesh[0];holdStick(w,g.stick.tip,w.grudge);}
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
+        if(lady){
+            drape(ladySkirt,cameo,true);
+            // The grip sits in the drawn fist, the ferrule where the physics has it.
+            F3 q=inHand(1,stickRadius),fore=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});
+            V grip=w.p+V{q.x,q.y,q.z},tip=grip+unit(g.stick.tip-grip)*People::Stick::length;People::Stick::rest(grip,tip,::facing(w),turf);
+            ladyStick.simdPosition=point(grip);ladyStick.simdOrientation=alongShaft(fore,point(grip-tip));stickShadow(ladyShade,grip,tip,away,turf);
+        }
         if(auto hat=caps[k]){hat.simdOrientation=rig[17].simdOrientation;hat.simdPosition=rig[17].simdPosition+simd_act(hat.simdOrientation,restPos[0]);}
     }
+    courseMoves(g);
     float strain=std::min(1.,g.age*3+g.air*2+std::max(0.,1-(g.clock-g.hit)*2));
     Buggy::settle(driver,g.man.stature);
     auto seat=Buggy::pose(g.man.stature,g.sway,g.steer,Buggy::brow(g),g.clock);
@@ -382,7 +401,9 @@ static void sync(){
     [lens lookAt:xyz(target+front*(1-follow)*4.42) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     F3 aimed=simd_act(simd_inverse(lens.simdOrientation),point(target)-point(eye));
     sight=fixedLens?SCNVector3Make(0,0,1):SCNVector3Make(aimed.x,aimed.y,aimed.z);
-    for(SCNMaterial *m in veiled)[m setValue:[NSValue valueWithSCNVector3:sight] forKey:@"sight"];
+    // Setting it is slow through all the scenery, and riding along it hardly moves.
+    static SCNVector3 told{9,9,9};
+    if(std::abs(sight.x-told.x)+std::abs(sight.y-told.y)+std::abs(sight.z-told.z)>.004){told=sight;for(SCNMaterial *m in veiled)[m setValue:[NSValue valueWithSCNVector3:sight] forKey:@"sight"];}
     if(fixedLens){eye=fixedEye;lens.position=xyz(eye);[lens lookAt:xyz(fixedAt) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];target=fixedAt;}
     Cutaway::film(lens,scene.rootNode,driver);
     dome.position=xyz(eye);horizon.position=xyz({eye.x,0,eye.z});
@@ -406,7 +427,9 @@ static void hud(){
     objective(tileX(0,5),Chain,[NSString stringWithFormat:@"%d/9 signs",g.props()],g.props()==9);
     objective(tileX(1,5),Finish,[NSString stringWithFormat:@"%d/%d pins",g.pins(),Golf::pinCount],g.pins()==Golf::pinCount);
     objective(tileX(2,5),Staff,[NSString stringWithFormat:@"%d/5 staff",g.staff()],g.staff()==5);
-    objective(tileX(3,5),Jump,@"air",g.longest>.24);
+    // As in the original, the clock on the cart runs down while every wheel is off the ground and springs back on landing.
+    double hung=g.longest>=Golf::hang?0:Golf::hang-std::min(Golf::hang,g.phase==Golf::Drive?g.air:0);
+    objective(tileX(3,5),Airborne,[NSString stringWithFormat:@"%d.%02d s air",int(hung),int(hung*100+.5)%100],g.longest>=Golf::hang,true);
     objective(tileX(4,5),Ring,@"creek",g.wet>.12);
     earnings(g.score());
     if(g.phase==Golf::Ready)banner(@"break the signs. take the flags.");

@@ -320,7 +320,7 @@ struct Tow {
                     }
                 }
             }
-            if(Kerb::beats[i].role==Kerb::Cane)kerb.sticks[i].step(w,kerb.up[i]);
+            if(Kerb::beats[i].role==Kerb::Cane)kerb.sticks[i].step(w,kerb.up[i],Route::height);
         }
         for(int i=0;i<Kerb::count;i++){
             auto &o=kerb.props[i];if(!o.loose)continue;

@@ -774,12 +774,22 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(!creek.gain[Links::Tyres]&&creek.gain[Links::Water]>0);
         probe.phase=Golf::Bail;probe.age=2;assert(Links::mixCart(probe).gain[Links::Motor]<.05*turf.gain[Links::Motor]);
         probe.phase=Golf::Done;for(double v:Links::mixCart(probe).gain)assert(v==0);
+        auto setMode=[](const char *name){const char *all[]={"fort","shark","pyramid","volcano","elephant"};for(int k=0;k<5;k++)if(!strcmp(name,all[k]))return k;return -1;};
         auto shot=[&](int frame,bool clean=false){
             [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
             if(!clean){[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];}
             auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
             if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/golf%04d.jpg",frame] atomically:YES])abort();
         };
+        // Stills for the change log: "look x y z  x y z ..." puts a lens at the first point, aimed at the second; heights are above the turf.
+        if(argc>7&&!strcmp(argv[2],"look")){
+            Links::fixedLens=true;
+            for(int i=3,k=0;i+5<argc;i+=6,k++)@autoreleasepool{
+                auto spot=[&](int j){V p{atof(argv[j]),0,atof(argv[j+2])};p.y=Golf::height(p)+atof(argv[j+1]);return p;};
+                Links::fixedEye=spot(i);Links::fixedAt=spot(i+3);Links::sync();[SCNTransaction flush];(void)view.snapshot;shot(9000+k,true);
+            }
+            return 0;
+        }
         (void)view.snapshot;shot(0);tap(g.buttonA);[view simulate:1.25];shot(1);
         [view simulate:1.76];assert(roundGolf.phase==Golf::Drive);
         if(argc>2&&!strcmp(argv[2],"pins")){
@@ -805,7 +815,7 @@ int main(int argc,char**argv){@autoreleasepool{
             // dense: small frames every tenth of a second, on past the rollover, to look for anything crossing the lens.
             bool dense=argc>3&&!strcmp(argv[3],"dense");
             for(int i=0;i<5400&&(roundGolf.phase==Golf::Drive||(dense&&roundGolf.phase==Golf::Bail));i++)@autoreleasepool{
-                pad.x=sin(stress?roundGolf.clock*.48:i*.007);pad.y=stress?.67:.55;
+                pad.x=sin(stress?roundGolf.clock*.48:i*.0065);pad.y=stress?.67:.55;
                 [view simulate:2*dt];
                 auto q=Links::lens.position;V eye={q.x,q.y,q.z};
                 if(i)jump=std::max(jump,(eye-prev).len());
@@ -822,14 +832,15 @@ int main(int argc,char**argv){@autoreleasepool{
             return 0;
         }
         // Close-ups for the change log: a fixed lens on one event, frames every three ticks.
-        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"fort")||!strcmp(argv[2],"shark"))){
-            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue"),fort=!strcmp(mode,"fort"),shark=!strcmp(mode,"shark");
+        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"lady")||setMode(argv[2])>=0)){
+            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue"),lady=!strcmp(mode,"lady");const int set=setMode(mode);
             auto place=[&](V p,V v){roundGolf.pos=p;roundGolf.pos.y=Golf::height(p);roundGolf.vel=v;roundGolf.yaw=roundGolf.cam=0;roundGolf.seat();};
             V look;
             if(roll){V t=Golf::trees[2];place({t.x-1.7,0,t.z},{6,0,0});look=t+V{-1.2,1,0};Links::fixedEye=look+V{-1.5,2.2,8.5};}
             else if(statue){V t=Golf::statues[0];place({t.x,0,t.z+12},{0,0,-9});look=t+V{0,1.6,0};Links::fixedEye=t+V{8.5,3.2,3.5};}
-            else if(fort||shark){
-                int k=shark;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+9)}),t=Golf::setBase(k),to=t-far;to.y=0;
+            else if(lady){V t={Golf::posts[Golf::lady].x,0,Golf::posts[Golf::lady].z};place(t+V{-3,0,7.5},unit(V{3,0,-7.5})*7);roundGolf.yaw=roundGolf.cam=std::atan2(3,7.5);roundGolf.seat();look=t+V{0,1,-1.2};Links::fixedEye=t+V{-5.4,1.5,-3.6};}
+            else if(set>=0){
+                const int k=set;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+9)}),t=Golf::setBase(k),to=t-far;to.y=0;
                 place(far,unit(to)*9);roundGolf.yaw=roundGolf.cam=std::atan2(to.x,-to.z);roundGolf.seat();
                 look=t+V{0,1.2,0};Links::fixedEye=Golf::setWorld(k,{b.hx+9,0,-2})+V{0,3.4,0};Links::fixedEye.y-=t.y;
             }

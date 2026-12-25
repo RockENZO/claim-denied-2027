@@ -147,7 +147,7 @@ int main(){
     {
         int runaway=0,driven=0,tries=0;
         for(int who:{1,5,6})for(int lane=-2;lane<=2;lane++)for(int empty:{0,1}){
-            auto g=start({Golf::posts[who].x+lane*.35,0,Golf::posts[who].z+12});g.vel={0,0,-10};if(empty)g.bail();
+            auto g=start({Golf::posts[who].x+lane*.35,0,Golf::posts[who].z+12});g.vel={0,0,-10};g.smashed=3u<<(3+Golf::Bench);if(empty)g.bail();   // the tee furniture is in this lane
             bool down=false;for(int i=0;i<300;i++){g.step(0,empty?0:1);down|=g.people[who].state==Golf::Person::Down;}
             (empty?runaway:driven)+=down;tries+=empty;
         }
@@ -157,21 +157,80 @@ int main(){
         printf("Runaway cart knocks down %d of %d, driven %d of %d; braced keeper %s the empty cart\n",runaway,tries,driven,tries,braced?"braces for":down?"is hit by":"steps away from");
         assert(runaway<=2&&driven>=12&&!braced&&!down);
     }
-    // The fort and the shark burst into blocks with a cloud of dust and pay like the balls; slow, they stop the cart.
+    // The big sets burst into blocks with a cloud of dust and pay like the balls; slow, they stop the cart. The bench and the notice only break.
     {
         for(int k=0;k<Golf::setCount;k++){
             auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+7)});
             auto g=start(far);V to=Golf::setBase(k)-far;to.y=0;g.yaw=g.cam=std::atan2(to.x,-to.z);g.vel=unit(to)*9;g.seat();
-            int dusts=g.puffCount;
+            int dusts=g.puffCount;const bool paid=k<Golf::paidSets;
             for(int i=0;i<1500;i++)g.step(0,i<120?1:-.3*(g.vel.len()>.3));
             int settled=0;double lowest=9;
-            for(auto &c:g.blocks[k]){settled+=c.rest>.6||c.v.len()<.3||(Golf::height(c.p)<0&&c.v.len()<.6);lowest=std::min(lowest,c.p.y-std::max(-.03,Golf::height(c.p)));}
-            assert(g.smashed>>(3+k)&1&&g.statuesBroken()==1&&(g.puffCount>dusts||Golf::height(Golf::setBase(k))<0)&&settled>=8&&lowest>-.05);
-            auto slow=start(far);slow.yaw=g.yaw;slow.vel=unit(to)*1.5;slow.seat();for(int i=0;i<600;i++)slow.step(0,.15);
+            for(auto &c:g.blocks[k]){settled+=c.rest>.6||c.v.len()<.3||(Golf::height(c.p)<0&&c.v.len()<.6);lowest=std::min(lowest,c.p.y-std::max(-.03,Golf::height(c.p)));
+                assert(std::isfinite(c.p.len()));}
+            assert(g.smashed>>(3+k)&1&&g.statuesBroken()==paid&&(g.puffCount>dusts||Golf::height(Golf::setBase(k))<0)&&settled>=8&&lowest>-.05);
+            double pace=paid?1.5:.5;   // held against the slope
+            auto slow=start(Golf::setWorld(k,{0,0,-(b.hz+2)}));slow.yaw=g.yaw;slow.vel=unit(to)*pace;slow.seat();for(int i=0;i<600;i++)slow.step(0,dot(slow.vel,slow.forward())<pace?.3:-.4);
             V q=Golf::setLocal(k,slow.pos);
-            assert(!(slow.smashed>>(3+k)&1)&&(std::abs(q.x)>b.hx+.8||std::abs(q.z)>b.hz+.8));
-            printf("Set %d: burst at 9 m/s, %d/10 blocks settled, %d dust clouds; at 1.5 m/s it holds\n",k,settled,g.puffCount-dusts);
+            double in=1-b.taper*std::clamp(q.y+.6,0.,2*b.hy)/(2*b.hy);
+            assert(!(slow.smashed>>(3+k)&1)&&(std::abs(q.x)>b.hx*in+.75||std::abs(q.z)>b.hz*in+.75));
+            printf("Set %d: burst at 9 m/s, %d/10 blocks settled, %d dust clouds, $%d; at %.1f m/s it holds\n",k,settled,g.puffCount-dusts,g.statuesBroken()*600,paid?1.5:.5);
         }
+    }
+    // Nothing rides on the canopy for long: pieces slide off the paint in a straight cruise, sooner in a turn or under the brakes.
+    {
+        double left[4]={};const char *how[]={"cruising","turning","braking","parked"};
+        for(int k=0;k<4;k++)for(int lane=0;lane<5;lane++){
+            auto g=start({30,0,46});g.vel=k==3?V{}:V{0,0,-7};g.broken=1;g.smashed=127u<<3;
+            for(auto &c:g.chips[0])c={{60,40,60},{},{},{},1};
+            auto &c=g.chips[0][0];c.p=g.pos+V{(lane-2)*.3,2.07+.3,.35-.2*lane};c.v=g.vel+V{0,-.5,0};c.rest=0;
+            double off=9;for(int i=0;i<1080;i++){
+                g.step(k==1?.8:0,k==2?-1:k==3?0:.35);V d=c.p-g.pos;
+                if(c.p.y<g.pos.y+1.8||std::abs(dot(d,g.right()))>1.2||std::abs(dot(d,g.forward()))>1.6){off=i*dt;break;}
+            }
+            left[k]=std::max(left[k],off);
+        }
+        printf("Off the canopy at the latest: %s %.1f s, %s %.1f, %s %.1f, %s %.1f\n",how[0],left[0],how[1],left[1],how[2],left[2],how[3],left[3]);
+        assert(left[1]<2.5&&left[2]<2.5&&left[0]<5);
+    }
+    // Full lock across a bank. The same lock that only lifts a wheel on the flat goes over where the ground falls away outside the turn.
+    {
+        int over[2]={},n=0;double steep=0;
+        for(int x=-54;x<=54;x+=6)for(int z=-54;z<=54;z+=6)for(int s:{-1,1}){
+            auto g=start({double(x),0,double(z)});if(g.pos.y<.3||!g.clear(x+4,z))continue;
+            V m=Golf::normal(g.pos);double lean=std::acos(m.y);if(lean<.12)continue;
+            steep=std::max(steep,lean);n++;g.smashed=1023;g.broken=511;
+            // Heading along the contour. s=1 turns uphill, so the thrown weight points down the bank.
+            V level=unit(V{-m.z,0,m.x});g.yaw=g.cam=std::atan2(level.x,-level.z);
+            double up=-(g.right().x*m.x+g.right().z*m.z);g.vel=g.forward()*11;g.seat();
+            for(int i=0;i<150&&g.phase==Golf::Drive;i++){bool struck=false;for(auto t:Golf::trees)struck|=std::hypot(g.pos.x-t.x,g.pos.z-t.z)<1.6;for(auto t:Golf::stamps)struck|=std::hypot(g.pos.x-t.x,g.pos.z-t.z)<3.8;if(struck)break;g.step(up*s>0?1:-1,1);}
+            over[s>0]+=g.phase!=Golf::Drive;
+        }
+        printf("Full lock at 11 m/s on banks of 7 to %.0f degrees, %d runs: over %d turning uphill, %d turning downhill\n",steep*57.3,n,over[1],over[0]);
+    }
+    // The first tee. She has a bench to stand by and a stick she never lets go of; run down, she gets up, says so and goes back.
+    {
+        auto g=start({Golf::posts[Golf::lady].x,0,Golf::posts[Golf::lady].z+7});g.vel={0,0,-8};
+        double slip=0,sunk=0,upAt=-1,hitAt=-1,homeAt=-1;auto &w=g.people[Golf::lady];
+        for(int i=0;i<7200;i++){
+            g.step(0,i<60?1:-(g.vel.z<-.2));
+            slip=std::max(slip,std::abs((g.stick.tip-People::Stick::handle(w)).len()-People::Stick::length));
+            sunk=std::max(sunk,Golf::height(g.stick.tip)-g.stick.tip.y);
+            if(hitAt<0&&w.state==Golf::Person::Down)hitAt=g.clock;
+            if(hitAt>0&&upAt<0&&w.state==Golf::Person::Stroll)upAt=g.clock;
+            if(upAt>0&&homeAt<0&&std::hypot(w.p.x-w.home.x,w.p.z-w.home.z)<.2)homeAt=g.clock;
+        }
+        printf("Woman with the cane: down at %.1f s, up %.1f s later, home %.1f s later; stick off its length by %.6f, %.4f m under ground\n",hitAt,upAt-hitAt,homeAt-hitAt,slip,std::max(0.,sunk));
+        assert(hitAt>0&&upAt>0&&homeAt>0&&slip<1e-6&&sunk<.02&&g.membersHit>>Golf::lady&1&&g.staff()==0);
+        // Down the middle the cart misses her and her bench, and the man on the path jumps clear.
+        auto past=start();for(int i=0;i<300;i++)past.step(0,1);
+        assert(past.people[Golf::lady].state!=Golf::Person::Down&&!(past.smashed>>(3+Golf::Bench)&1));
+        printf("Straight off the tee: man on the path %s\n",past.people[Golf::gent].state==Golf::Person::Down?"run down":"jumps clear");
+    }
+    // Hanging in the air for the original's 1.50 s pays a second time; the plain ramp jump does not reach it.
+    {
+        double best=0;int reach=0;for(int k=-10;k<=10;k++){auto g=start();for(int i=0;i<1000&&g.phase==Golf::Drive;i++)g.step(k*.004,1);best=std::max(best,g.longest);reach+=g.longest>=Golf::hang;
+            assert(g.stunts()==(g.longest>.24?750:0)+(g.longest>=1.5?750:0)+(g.wet>.12?450:0));}
+        printf("Hang time off the ramp: best %.2f s, %d of 21 lines reach 1.50\n",best,reach);assert(reach>0&&reach<21);
     }
     // Pieces stack and scatter rather than pass through each other or the cart.
     {

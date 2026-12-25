@@ -275,13 +275,14 @@ static void wireCourse(Rig &r){
         for(double x:{-.7,.7})bulb(n,{x,2.11,.16},{.22,.06,.14},0xfff0cc);
     }
     // The ground staff work the night shift in head torches, so a target on foot can be picked out from the far side of the green.
-    for(auto hat:Links::caps)if(hat){
+    for(int i=0;i<Golf::crowd;i++)if(auto hat=Golf::posts[i].staff?Links::caps[i]:nil){
         auto n=node(hat,nil,{},0);n.hidden=YES;[r.carried addObject:n];
         bulb(n,{.004,.735,.158},{.075,.05,.04},0xf2fbff);halo(n,{.004,.735,.20},1.15,0xcfeaff,.62);
         for(double x:{-.105,.105})bulb(n,{x,.72,.03},{.018,.022,.12},0xffc23a);
     }
     for(auto at:Golf::statues)turf(at,9,0xffb0a0,.34);
-    for(int k=0;k<Golf::setCount;k++)turf(Golf::setBase(k),13,k?0x63c8e8:0xffc27a,.40);
+    static constexpr int washes[Golf::setCount]={0xffc27a,0x63c8e8,0xffd08a,0xff6a2a,0xff8ad0,0xffd796,0xffd796};
+    for(int k=0;k<Golf::setCount;k++)turf(Golf::setBase(k),k<Golf::paidSets?13:5,washes[k],.40);
     // Flush studs: down both banks of the creek and along the path. Nothing here can be driven into.
     for(double x=-64;x<=64;x+=4)for(double s:{-1.,1.}){V p=Links::surfaceAt({x,0,Golf::creek(x)+s*5.4});w.lamp(p+V{0,.03,0},{.17,.05,.17},0x53d6ff);turf(p,1.7,0x38b4e4,.42);}
     for(double z=-62;z<=62;z+=6){double x=16*sin(z*.081)+12;for(double s:{-1.,1.}){V p=Links::surfaceAt({x+s*2.0,0,z});if(std::abs(p.z-Golf::creek(p.x))<6)continue;

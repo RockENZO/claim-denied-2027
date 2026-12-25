@@ -15,11 +15,18 @@ struct Golf {
     // Giant fibreglass balls on tees, the course's own landmarks. One stands in the creek.
     static constexpr V statues[]={{-5,0,35},{21,0,23},{-22,0,-6}};
     static constexpr double ballRadius=1.15,teeHeight=.95;
-    // Large fibreglass set dressing besides the balls: a toy fort in the left rough and a shark breaching the creek.
-    // Boxes for physics: centre on the ground (or the water), yaw, half sizes. Both burst into blocks like the balls.
-    struct Set {double x,z,yaw,hx,hy,hz,sink;};
-    static constexpr int setCount=2,blockCount=10;
-    static constexpr Set sets[setCount]={{-31,28,.35,2.3,1.9,2.3,0},{26,-3.92,M_PI_2,.75,1.25,2.35,.5}};
+    // Large set dressing besides the balls: a toy fort in the left rough, a shark breaching the creek, and after the original's
+    // course a shingled pyramid, a volcano with a gorilla in front of it and a pink elephant. All burst into blocks like the balls.
+    // The bench and the notice at the first tee are matchwood: they break at a touch and nobody is paid for them.
+    // Boxes for physics: centre on the ground (or the water), yaw, half sizes. taper: how far the walls have closed in at the top.
+    struct Set {double x,z,yaw,hx,hy,hz,sink,taper;};
+    enum {Fort,Shark,Pyramid,Volcano,Elephant,Bench,Notice};
+    static constexpr int setCount=7,paidSets=5,blockCount=10;
+    static constexpr Set sets[setCount]={{-31,28,.35,2.3,1.9,2.3,0,0},{26,-3.92,M_PI_2,.75,1.25,2.35,.5,0},
+        {-16,-40,-.3,3.4,2.4,3.4,.4,1},{-50,-50,-.6,3.7,2.5,3.7,.15,.76},{-24,-28,.45,1.05,1.65,1.9,.05,0},
+        {6.5,39.7,.12,.80,.23,.21,0,0},{3.7,43.0,.2,.34,.60,.05,0,0}};
+    // Half the thickness of a piece as it lies: thin slabs and beams, a gorilla or an elephant's head whole.
+    static double bulk(int k,int j){return k<Pyramid?.072:k==Volcano&&!j?.42:k==Elephant?(!j?.45:j<3?.34:j<7?.20:.07):k==Volcano?.24:k>=paidSets?.035:.07;}
     static V setBase(int k){V c={sets[k].x,0,sets[k].z};c.y=std::max(height(c),-.03)-sets[k].sink;return c;}
     // Where p sits in a set's own frame: x across, z along, y up from its base.
     static V setLocal(int k,V p){V d=p-setBase(k);double c=std::cos(sets[k].yaw),s=std::sin(sets[k].yaw);return {d.x*c+d.z*s,d.y,-d.x*s+d.z*c};}
@@ -27,9 +34,11 @@ struct Golf {
     // Five groundskeepers to flatten, as the original counts them, and two members who only get in the way.
     // brace: plant the feet and hold both palms out at the cart. The others jump aside.
     struct Post {double x,z;bool staff,brace;People::Role role;double reaction,legs;};
-    static constexpr int crowd=7;
+    // At the first tee, as in the original's opening: the woman with the cane by her bench and a man in a dark jacket on the path.
+    static constexpr int crowd=9,lady=7,gent=8;
     static constexpr Post posts[crowd]={{.6,34,true,true,People::Cap,.30,2.2},{7.4,28.2,true,false,People::Cap,.26,2.6},{-14.6,-9.6,true,true,People::Cap,.32,2.2},
-        {29.4,17.6,true,false,People::Cap,.24,2.7},{3.6,-33.4,true,true,People::Cap,.30,2.2},{-35.2,-31.8,false,false,People::Magenta,.36,2.3},{10.8,10.2,false,false,People::Magenta,.40,2.0}};
+        {29.4,17.6,true,false,People::Cap,.24,2.7},{3.6,-33.4,true,true,People::Cap,.30,2.2},{-35.2,-31.8,false,false,People::Magenta,.36,2.3},{10.8,10.2,false,false,People::Magenta,.40,2.0},
+        {5.2,39.2,false,false,People::Cane,.62,.75},{1.8,38.6,false,false,People::Magenta,.30,2.5}};
     static constexpr double track=.66,mass=430,personMass=75;
     static double creek(double x){return -4+4*sin(.12*x);}
     static double smooth(double x){x=std::clamp(x,0.,1.);return x*x*(3-2*x);}
@@ -63,7 +72,7 @@ struct Golf {
     double lift=0;
     // The driver's upper body on a sprung waist, cart frame: x right, y up, z back. It lags every change of the cart's speed.
     V sway{},swing{};
-    // smashed and paidStatues: bits 0-2 the balls, 3-4 the fort and the shark.
+    // smashed and paidStatues: bits 0-2 the balls, then the sets in order.
     unsigned broken=0,flags=0,smashed=0,paidStatues=0,staffHit=0,membersHit=0;
     double collected[pinCount]{},direction[pinCount]{};
     double struck[9]{},cracked[3]{};
@@ -78,6 +87,7 @@ struct Golf {
     // bracing: standing their ground in front of a driven cart. Anything else coming, the empty cart or a flying body, they jump from.
     struct Person:People::Walker {double yaw=0,walk=0,rest=0,grudge=0;V home;People::Recovery up;bool bracing=false;};
     std::array<Person,crowd> people{};
+    People::Stick stick;
     int ticks=0;
     bool ejected=false;
     Game man;
@@ -88,6 +98,7 @@ struct Golf {
             // Facing back down the fairway toward the first tee.
             V d=V{0,0,48}-w.p;w.yaw=std::atan2(d.x,-d.z);w.phase=i*1.9;stand(i);
         }
+        stick.step(people[lady],people[lady].up,height,true);
     }
     V forward()const{return {sin(yaw),0,-cos(yaw)};}
     V right()const{return {cos(yaw),0,sin(yaw)};}
@@ -200,6 +211,15 @@ struct Golf {
     V setPush(int k,V &p,double r)const{
         if(smashed&(1u<<(3+k)))return {};
         auto &b=sets[k];V q=setLocal(k,p);
+        if(b.taper>0){
+            // Sloping walls: push square to whichever face is nearest, a little upward.
+            double up=std::clamp(q.y,0.,2*b.hy),in=1-b.taper*up/(2*b.hy),run=b.hx*b.taper/(2*b.hy),k1=1/std::sqrt(1+run*run);
+            if(q.y<-r||q.y>2*b.hy+r)return {};
+            double ox=(b.hx*in-std::abs(q.x))*k1+r,oz=(b.hz*in-std::abs(q.z))*k1+r;if(ox<=0||oz<=0)return {};
+            double c=std::cos(b.yaw),s=std::sin(b.yaw);
+            V out=ox<oz?V{c,0,s}*(q.x<0?-k1:k1):V{-s,0,c}*(q.z<0?-k1:k1);out.y=run*k1;
+            p=p+out*std::min(ox,oz);return out;
+        }
         double ox=b.hx+r-std::abs(q.x),oz=b.hz+r-std::abs(q.z),top=2*b.hy+r-q.y;
         if(ox<=0||oz<=0||top<=0||q.y<-r)return {};
         double c=std::cos(b.yaw),s=std::sin(b.yaw);V n;
@@ -236,7 +256,8 @@ struct Golf {
     }
     // The cart for loose bodies: the tub to bonnet height, the seat back and the roof. Above the bonnet the front is open,
     // so a body that is hit folds onto it and over instead of being shoved along upright.
-    bool cartBox(V &p,V &old,double r){
+    // loose: a piece of scenery. It slides on the painted, crowned canopy instead of riding along on it.
+    bool cartBox(V &p,V &old,double r,bool loose=false){
         if(std::abs(roll)>.5)return (p-world({0,1,0})).len()<2.4+r&&panelled(p,old,r,.02);
         struct Part {double z,hx,hz,y0,y1;};
         static constexpr Part parts[]={{0,.79,1.29,0,.97},{-.36,.72,.1,.97,1.26},{0,.89,1.26,1.93,2.07}};
@@ -252,12 +273,18 @@ struct Golf {
             p=p+n*depth;
             // Whatever the cart is doing at that face is what the body now has to do; a little grip on top.
             double gain=std::max(0.,dot(vel-v,n));V after=v+n*gain;
-            if(n.y>.5){V slip=after-vel;slip.y=0;after=after-slip*std::min(1.,dt*6);}
+            if(n.y>.5&&loose&&q.y1>2){
+                // Paint on paint grips at a fifth of the weight. The crown, the cart's lean and the wind take it off.
+                V slip=after-vel;slip.y=0;double l=slip.len();if(l>1e-9)after=after-slip*(std::min(l,.2*gravity*dt)/l);
+                after=after+(right()*(.16*x/q.hx-std::sin(bank))+forward()*(.16*(z-q.z)/q.hz-std::sin(pitch)))*(gravity*dt);
+                // Thin boards and hollow shells: at speed the wind over the roof is stronger than that grip.
+                after=after-vel*(.05*vel.len()*dt);
+            }else if(n.y>.5){V slip=after-vel;slip.y=0;after=after-slip*std::min(1.,dt*6);}
             old=p-after*dt;any=true;x=dot(p-pos,right());z=dot(p-pos,forward());up=p.y-pos.y;
         }
         return any;
     }
-    void fly(Chip &c,double size,double now){
+    void fly(Chip &c,double size){
         if(c.rest>.6)return;
         c.v.y-=gravity*dt;c.p=c.p+c.v*dt;c.e=c.e+c.w*dt;
         double floor=height(c.p);bool wet=floor<0;
@@ -277,7 +304,6 @@ struct Golf {
             c.e.x+=(flatX-c.e.x)*std::min(1.,dt*7);c.e.z+=(flatZ-c.e.z)*std::min(1.,dt*7);
             c.rest=c.v.len()<.12&&!wet?c.rest+dt:0;
         }
-        (void)now;
     }
     void burst(Chip *set,int count,V at,V hit,double size,double lift,int seed){
         V side=unit(V{hit.z,0,-hit.x}+V{1e-6,0,0}),dir=unit(V{hit.x,0,hit.z}+V{0,0,1e-6});
@@ -296,7 +322,9 @@ struct Golf {
     int staff()const{return __builtin_popcount(staffHit);}
     int members()const{return __builtin_popcount(membersHit);}
     int statuesBroken()const{return __builtin_popcount(paidStatues);}
-    int stunts()const{return (longest>.24?750:0)+(wet>.12?450:0);}
+    // The original's cart icon carries a clock that runs down from 1.50 s while all four wheels are off the ground and resets on landing.
+    static constexpr double hang=1.5;
+    int stunts()const{return (longest>.24?750:0)+(longest>=hang?750:0)+(wet>.12?450:0);}
     int score()const{return std::max(0,props()*350+pins()*550+staff()*300+statuesBroken()*600+stunts()-members()*120);}
     static constexpr double fume=2.4;
     bool clear(double x,double z)const{
@@ -313,7 +341,7 @@ struct Golf {
         w.p.y=height(w.p);
         People::balance(w,post.role,facing(w.yaw),w.walk>.5);
         if(w.bracing)People::halt(w,w.alarm);
-        if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock);
+        if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock,post.role==People::Cane);
     }
     // What is coming at a spot: the cart, or the performer once thrown. Time until closest, and how close.
     // driven: the threat is the cart with somebody at the wheel. from: where it is now.
@@ -358,14 +386,14 @@ struct Golf {
         }else if(w.alarm<.1&&w.state==Person::Stroll){
             V d=w.home-w.p;d.y=0;
             if(d.len()>.1){
-                V go=unit(d)*(1.15*dt);
+                const double pace=post.role==People::Cane?.55:1.15;V go=unit(d)*(pace*dt);
                 if(!clear(w.p.x+go.x,w.p.z+go.z)){V aside={-go.z,0,go.x};go=clear(w.p.x+aside.x,w.p.z+aside.z)?aside:V{};}
                 if(go.len()>0){w.p=w.p+go;w.walk=1;want=std::atan2(go.x,-go.z);}
             }else{V d0=V{0,0,48}-w.home;want=std::atan2(d0.x,-d0.z);}
         }
         double rate=w.grudge>0?3:brace&&alarmed?9:7;
         double turn=std::remainder(want-w.yaw,2*M_PI);w.yaw+=std::clamp(turn,-rate*dt,rate*dt);
-        w.phase+=dt*(w.walk>.5?6.4:w.alarm>.3?4:1.6);
+        w.phase+=dt*(w.walk>.5?(post.role==People::Cane?6.05:6.4):w.alarm>.3?4:1.6);
         stand(i);w.v=(w.p-before)*(1/dt);w.v.y=0;
     }
     // The cart reaches someone still on their feet: they go over the bonnet with its speed.
@@ -457,6 +485,7 @@ struct Golf {
             else if(w.state==Person::Rise)rise(i);
             else{stroll(i);runDown(i);}
         }
+        stick.step(people[lady],people[lady].up,height);
     }
     void tumble(){
         age+=dt;man.fall=age;
@@ -534,7 +563,7 @@ struct Golf {
             V old=c.p-c.v*dt;
             // Light foam signs, hollow shells and heavier scenery blocks, in kg.
             double kg=r<.35?.35:r>.41?1.1:1.8;
-            if((c.p-pos).len()<3&&cartBox(c.p,old,r)){
+            if((c.p-pos).len()<3&&cartBox(c.p,old,r,true)){
                 V delta=((c.p-old)*(1/dt)-c.v)*(mass/(mass+kg));
                 c.v=c.v+delta;vel=vel-delta*(kg/mass);wake(c);
             }
@@ -692,19 +721,23 @@ struct Golf {
         for(int k=0;k<setCount;k++){
             if(smashed&(1u<<(3+k)))continue;
             V at=pos+V{0,.6,0},n=setPush(k,at,.85);if(n.len()==0)continue;
+            bool light=k>=paidSets;n.y=0;n=unit(n);
             double into=-dot(vel,n);
-            if(into>2.4){
-                // The fort's walls and the shark are thin fibreglass on a frame: they burst into blocks and the cart goes on.
-                smashed|=1u<<(3+k);if(driving)paidStatues|=1u<<(3+k);
+            if(into>(light?.8:2.4)){
+                // The sets are thin fibreglass on a frame: they burst into blocks and the cart goes on.
+                smashed|=1u<<(3+k);if(driving&&!light)paidStatues|=1u<<(3+k);
                 auto &b=sets[k];
                 burst(blocks[k],blockCount,setBase(k),vel*.5,std::max(b.hx,b.hz)*.8,b.hy*.9,k+40);
                 for(int j=0;j<blockCount;j++){
                     double u=std::sin(j*2.3+k),w=std::cos(j*1.7);
                     blocks[k][j].p=setWorld(k,{u*b.hx*.7,b.hy*(.4+.9*std::abs(std::sin(j*1.1))),w*b.hz*.7});
                 }
+                // The volcano goes off: rock and lava are thrown up as well as along.
+                if(k==Volcano)for(int j=1;j<blockCount;j++)blocks[k][j].v=blocks[k][j].v+V{2.2*std::sin(j*2.4),3.2+2.4*std::abs(std::sin(j*1.3)),2.2*std::cos(j*2.4)};
                 // On land a cloud of dust, in the creek a sheet of water.
-                if(height(setBase(k))<0)ripple({b.x,0,b.z},12);else dust(setBase(k)+V{0,b.hy*.6,0},5.5);
-                vel=vel*.72;hit=clock;peak=std::max(peak,into*.6);
+                if(light)dust(setBase(k)+V{0,.3,0},.8);
+                else if(height(setBase(k))<0)ripple({b.x,0,b.z},12);else dust(setBase(k)+V{0,b.hy*.6,0},5.5);
+                vel=vel*(light?.96:.72);hit=clock;peak=std::max(peak,into*(light?.15:.6));
             }else if(into>0){
                 pos.x=at.x;pos.z=at.z;
                 V before=vel;vel=vel+n*(1.27*into);
@@ -733,9 +766,9 @@ struct Golf {
         }else{
             // Pins and boards the empty cart runs into still fall, but nobody is paid for them.
         }
-        for(auto &set:chips)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,1.09,clock);
-        for(auto &set:shells)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,ballRadius,clock);
-        for(auto &set:blocks)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,.9,clock);
+        for(auto &set:chips)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,1.09);
+        for(auto &set:shells)for(auto &c:set)if(c.v.len()>0||c.rest>0)fly(c,ballRadius);
+        for(int k=0;k<setCount;k++)for(int j=0;j<blockCount;j++){auto &c=blocks[k][j];if(c.v.len()>0||c.rest>0)fly(c,bulk(k,j)/.08);}
         knock();
         crowdStep();
         prop();

@@ -314,7 +314,7 @@ static int run(Play *view,bool shots,const char *only,int k0=0,int n0=1){
                 if(shot)for(auto &s:{Shot{"side",{-3.0,1.5,-.9},{-.1,1.0,-.1},36},Shot{"rear",{1.3,2.0,2.9},{-.1,1.0,-.1},36},Shot{"front",{-1.2,1.55,-3.1},{-.1,1.05,0},34}})
                     photograph(Links::scene,Links::car,s,[NSString stringWithFormat:@".build/contact/golf-%s-%d-%s.jpg",c.why,i,s.tag]);
             }
-            report("golf",c,r);printf("            seat hip %.3f %.3f, hand off the rim by %.1f cm at worst, rises %.1f cm off the seat; at rest %.1f cm into the cushion, feet hang %.1f cm\n",Buggy::fit.y,Buggy::fit.z,slack*100,lift*100,-Buggy::fit.air*100,Buggy::fit.tuck*100);
+            report("golf",c,r);printf("            seat hip %.3f %.3f, hand off the rim by %.1f cm at worst, rises %.1f cm off the seat; at rest %.1f cm into the cushion, soles %.1f cm up on %d files\n",Buggy::fit.y,Buggy::fit.z,slack*100,lift*100,-Buggy::fit.air*100,Buggy::fit.sole*100,3-int(Buggy::binders[0].hidden)-int(Buggy::binders[1].hidden)-int(Buggy::binders[2].hidden));
             loose=std::max(loose,slack);air=std::max(air,std::abs(Buggy::fit.air+.016));
             for(int k=0;k<PartCount;k++)sum[3].add(Part(k),r.deep[k],r.where[k]);sum[3].bad+=r.bad;sum[3].frames+=r.frames;sum[3].stretch=std::max(sum[3].stretch,r.stretch);
         }

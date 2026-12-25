@@ -4,7 +4,7 @@ namespace Buggy {
 constexpr double floorY=.34,bench=.73,restY=1.0,backZ=.30,recline=.12,seatX=-.29;
 constexpr V hub{seatX,1.145,-.36};            // steering wheel
 constexpr double rimRadius=.18,rake=.80,wind=.8;    // wind: how far full lock turns the wheel
-static SCNNode *wheels[4],*steering;
+static SCNNode *wheels[4],*steering,*binders[3];
 static SCNMaterial *gloss(int colour,double rough=.28,double metal=.12){return Dodgem::finish(colour,metal,rough);}
 // A side profile, drawn as (z, y), given a width across the cart.
 static SCNNode *profile(SCNNode *car,NSBezierPath *path,double width,double x,SCNMaterial *m,double round=.02){
@@ -69,6 +69,13 @@ static void build(SCNNode *car){
     for(int k=0;k<3;k++){double a=k*2*M_PI/3+M_PI_2;auto n=pipe3(steering,{0,0,0},{rimRadius*cos(a),0,rimRadius*sin(a)},.011,0);n.geometry.firstMaterial=steel;}
     oval(steering,{0,.01,0},{.045,.022,.045},trim);
     for(double x:{-.10,.08}){auto pedal=panel({seatX+x,.44,-.700},{.085,.13,.02},steel,.008);pedal.eulerAngles=xyz({-.3,0,0});}
+    // Closed claims, as thick as they need to be: something for short drivers to put their feet on.
+    for(int k=0;k<3;k++){
+        static constexpr int covers[]={0x26406b,0x7a1f2b,0x2f5a3c};
+        auto b=binders[k]=node(car,nil,{seatX+(k==1?.008:-.004),floorY,-.50},0);b.eulerAngles=xyz({0,(k-1)*.045,0});b.hidden=YES;
+        box(b,{0,.5,0},{.405,.80,.262},0xf3efe2);for(double y:{.05,.95})box(b,{0,y,0},{.42,.10,.28},covers[k]);
+        box(b,{0,.5,.139},{.42,1,.007},covers[k]);box(b,{-.06,.5,.1435},{.16,.62,.002},0xf4e6c4);box(b,{-.06,.5,.1448},{.11,.16,.001},0xbe1c30);
+    }
     // Crowned canopy with a rolled edge, a little narrower at the front.
     auto edge=[](double a){double c=std::abs(cos(a)),s=std::abs(sin(a));return std::pow(std::pow(s/.89,7)+std::pow(c/1.26,7),-1./7);};
     auto top=[SCNNode nodeWithGeometry:Dodgem::surfaceOf(15,97,true,^V(double u,double v){
@@ -90,12 +97,12 @@ static void build(SCNNode *car){
     auto plate=node(car,[SCNPlane planeWithWidth:.56 height:.17],{0,.72,1.2725},::white);
     plate.geometry.firstMaterial.diffuse.contents=drawn(390,118,^{wash(0,0,390,118,0xfaf2ce);print(@"NO COVER",195,6,62,0x30212b);});
 }
-struct Fit {int who=-1;float girth=9;double size=0,y=.89,z=.14,room=.08,tuck=0,air=0;};   // room: how far the thighs can rise before the rim stops them; tuck: short legs hang this far off the floor; air: daylight left under the seat of the trousers
+struct Fit {double sole=0,ball=-.5,belly=.10;int who=-1;float girth=9;double size=0,y=.89,z=.14,room=.08,tuck=0,air=0;};   // room: how far the thighs can rise before the rim stops them; tuck: short legs hang this far off the floor; belly: how far the trunk can swing forward before the rim stops it; air: daylight left under the seat of the trousers
 static Fit fit;
 // Arms, spine and legs of whoever drives, in cart space. steer turns the wheel under the hands; brow shades the eyes.
 static Game pose(double size,V sway,double steer,double brow,double clock){
     Game g;g.phase=Game::Fall;g.stature=size;g.time=clock;g.side={1,0,0};auto &p=g.body;
-    V lean{sway.x,0,std::clamp(sway.z,-.18,.012)};
+    V lean{sway.x,0,std::clamp(sway.z,-std::min(.18,fit.belly*1.5),.012)};
     double rise=std::min(sway.y+.35*std::abs(sway.x),fit.room);   // leaning over lifts one hip off the cushion
     p[0]={seatX+sway.x*.08,fit.y+rise,fit.z};
     p[1]=p[0]+unit(V{0,std::cos(recline),std::sin(recline)}*(.4*size)+lean)*(.4*size);
@@ -139,7 +146,7 @@ static double rimDepth(V p){
 // Slide this body onto the bench: thighs on the cushion, back (or rucksack) against the rest.
 static void settle(SCNNode *driver,double size){
     if(fit.who==look&&fit.girth==bulk&&fit.size==size)return;
-    fit={look,bulk,size,bench+.17*size,.12,.08,0,0};
+    fit=Fit{};fit.who=look;fit.girth=bulk;fit.size=size;fit.y=bench+.17*size;fit.z=.12;
     for(int pass=0;pass<14;pass++){
         dress(driver,pose(size,{},0,0,0),0);
         auto src=[driver.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
@@ -170,6 +177,20 @@ static void settle(SCNNode *driver,double size){
         fit.tuck=std::clamp(fit.tuck+(dip-(gap<.004?.0095:.003))*1.2,0.,.16);
         fit.y+=dy*.9;fit.z+=dz*.9;if(std::abs(dy)+std::abs(dz)<.001&&dip<.004)break;
     }
+    // Where the soles ended up decides how many files go under them.
+    dress(driver,pose(size,{},0,0,0),0);
+    auto src=[driver.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+    auto bytes=(const char*)src.data.bytes+src.dataOffset;double sole=9,toe=9,heel=-9;
+    auto feet=[&](auto see){for(NSInteger k=0;k<src.vectorCount;k++){auto p=(const float*)(bytes+k*src.dataStride);if(p[1]<.7&&p[2]<-.1&&std::abs(p[0]-seatX)<.35)see(p);}};
+    feet([&](const float *p){sole=std::min(sole,double(p[1]));});
+    feet([&](const float *p){if(p[1]<sole+.03){toe=std::min(toe,double(p[2]));heel=std::max(heel,double(p[2]));}});
+    for(NSInteger k=0;k<src.vectorCount;k++){
+        auto p=(const float*)(bytes+k*src.dataStride);if(p[1]<.95||p[1]>1.32||p[2]<hub.z+.05||std::abs(p[0]-seatX)>.17)continue;
+        for(double on=0;on<fit.belly;on+=.004)if(rimDepth({p[0],p[1],p[2]-on})>-.004){fit.belly=on;break;}
+    }
+    fit.sole=sole-floorY;fit.ball=std::clamp((toe+heel)/2,-.575,-.26);
+    const int files=fit.sole<.02?0:std::min(3,int(std::ceil(fit.sole/.055)));
+    for(int k=0;k<3;k++){binders[k].hidden=k>=files;if(k>=files)continue;double thick=fit.sole/files;binders[k].position=xyz({seatX+(k==1?.008:-.004),floorY+k*thick,fit.ball});binders[k].scale=xyz({1,thick,1});}
 }
 // How far a point has gone into the bodywork, with the name of the part.
 template<class F> static void solids(V p,F hit){
