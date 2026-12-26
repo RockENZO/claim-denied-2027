@@ -11,6 +11,7 @@ static SCNNode *rental(){
     int wood=0x947053,wall=0xb9a38a,trim=0x523c32;
     int linen=0x90afaa,accent=0x295763;
     double span=3.55;
+    static_assert(District::hall.top==.016);   // the rug laid below
     // Staggered oak, a low rug, plaster and trim.
     for(int i=0;i<30;i++){
         int shade=(i*7%5)*0x030303;

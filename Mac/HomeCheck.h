@@ -15,6 +15,8 @@ static std::vector<V> skin(){
     }
     return out;
 }
+// What is really drawn underfoot in the villa's lounge: the rug (Villa.h), or bare stone beside it. Written out again here on purpose.
+static double lounge(V p){return p.x>-5.635&&p.x<-.985&&p.z>-2.42&&p.z<3.30?.0255:0;}
 // The bone that moves each vertex most. A shoe is what the foot carries alone; cloth hanging over it goes with the shin.
 static std::vector<uint8_t> owners(float cloth=.15f){
     NSData *mesh=independent(look)?ownBody[look].data:sourceData;std::vector<uint8_t> out(mesh.length/52);auto v=(const float*)mesh.bytes;
@@ -54,15 +56,15 @@ static int run(int part,int parts){
     for(int i:{low,tall,wide})casts.push_back(i);
     bool passed=true;
     for(int c=0;c<int(casts.size());c++){
-        if(c%parts!=part)continue;
         for(int home=0;home<2;home++)@autoreleasepool{
+            if((c*2+home)%parts!=part)continue;
             life=Career{};life.cast=casts[c];life.salt=721;life.injury=42;life.home=home;life.lease=6;wardrobe();
             auto who=life.performer();auto &d=district;d=District{};d.enter(home);
             printf("%s, %.0f cm, %s\n",talent().UTF8String,who.height*100,home?"villa":"flat");
             d.roomX=home?2.1:-1;d.roomZ=home?1:.2;assert(d.lieDown(who.stature()));
             for(int i=0;i<900&&d.nap<=0;i++)d.step(0,0,dt);
             double floor=home?.0385:0;
-            Tally bed;
+            Tally bed;const auto worn=owners();double edgeHover=0,edgeAt=0;
             for(int i=1;i<=372;i++)@autoreleasepool{
                 d.nap=i/372.;syncTown();std::map<std::string,double> now;
                 for(auto &p:skin()){
@@ -73,15 +75,21 @@ static int run(int part,int parts){
                     if(p.y<Rest::bed-.105&&p.y>Rest::bed-.24&&along>.05&&along<2.4&&out>-.4)   // below the deepest hollow
                         now["quilt side"]=std::max(now["quilt side"],std::min(.012-out,Rest::bed-.105-p.y));
                 }
+                if(d.nap>.03&&d.nap<.29){
+                    // Down on the edge of the bed: both shoes still carry weight.
+                    auto all=skin();double low[2]={9,9};
+                    for(size_t k=0;k<all.size();k++)if(int b=worn[k];b==3||b==4||b==7||b==8)low[b>=7]=std::min(low[b>=7],all[k].y-floor);
+                    if(double up=std::max(low[0],low[1]);up>edgeHover){edgeHover=up;edgeAt=d.nap;}
+                }
                 now["mattress"]=beds[home].depth;bed.add(now,d.nap);
             }
-            passed&=bed.worst("quilt side")<.01;
-            bed.print("bed");
+            passed&=bed.worst("quilt side")<.01&&edgeHover<.004;
+            bed.print("bed");printf("         shoes off the floor on the way down to the bed %.1f cm @%.2f\n",edgeHover*100,edgeAt);
             if(!home)continue;
             // Pouf: planted soles must not travel, and the leather has to give way under the seat.
             d.enter(true);d.roomX=-.9;d.roomZ=1.2;d.seated=true;
             const auto bone=owners(),sole=owners(.02f);
-            Tally seat;std::vector<V> from[2],prev;V plant[2]{};double slip=0,scuff=0,touch=9,hover=0;
+            Tally seat;std::vector<V> from[2],prev;V plant[2]{};double slip=0,scuff=0,touch=9,hover=0,hoverAt=0;
             for(int i=1;i<=289;i++)@autoreleasepool{
                 d.seat=std::min(1.,i/288.);syncTown();auto now=skin();std::map<std::string,double> deep;
                 double gap=9;
@@ -89,8 +97,8 @@ static int run(int part,int parts){
                 for(size_t k=0;k<now.size();k++){
                     auto &p=now[k];const int b=bone[k];
                     bool shoe=b==3||b==4||b==7||b==8;
-                    if(shoe)low[b>=7]=std::min(low[b>=7],p.y-.0255);
-                    auto &under=deep[shoe?"shoe in rug":"hem in rug"];under=std::max(under,.0255-p.y);
+                    if(shoe)low[b>=7]=std::min(low[b>=7],p.y-lounge(p));
+                    auto &under=deep[shoe?"shoe in rug":"hem in rug"];under=std::max(under,lounge(p)-p.y);
                     double x=p.x+1.78,z=p.z-1.95;
                     if(std::max(std::abs(x),std::abs(z))<.36&&p.y>.3){
                         double top=Pouf::crown(x,z)-pouf.sample(x,z);
@@ -99,7 +107,7 @@ static int run(int part,int parts){
                     }
                 }
                 deep["dent"]=pouf.depth;
-                if(d.approach()>=1)hover=std::max({hover,low[0],low[1]});
+                if(d.approach()>=1)if(double up=std::max(low[0],low[1]);up>hover){hover=up;hoverAt=d.seat;}
                 for(int leg=0;leg<2;leg++){
                     V at=d.chairFoot(leg,who.stature());
                     if(from[leg].empty()||(at-plant[leg]).len()>1e-9){plant[leg]=at;from[leg]=now;continue;}
@@ -107,7 +115,7 @@ static int run(int part,int parts){
                         // Only this foot's own shoe: the other one swings through the same circle.
                         if(bone[k]!=3+4*leg&&bone[k]!=4+4*leg)continue;
                         V q=now[k];
-                        if(q.y>.034||from[leg][k].y>.034||std::hypot(q.x-at.x,q.z-at.z)>.2||std::hypot(from[leg][k].x-at.x,from[leg][k].z-at.z)>.2)continue;
+                        if(q.y-lounge(q)>.0085||from[leg][k].y-lounge(from[leg][k])>.0085||std::hypot(q.x-at.x,q.z-at.z)>.2||std::hypot(from[leg][k].x-at.x,from[leg][k].z-at.z)>.2)continue;
                         double drift=std::hypot(q.x-from[leg][k].x,q.z-from[leg][k].z);
                         if(d.approach()<=.2)continue;
                         scuff=std::max(scuff,drift);if(sole[k]==bone[k])slip=std::max(slip,drift);
@@ -116,7 +124,7 @@ static int run(int part,int parts){
                 if(i>=288)touch=gap;
                 seat.add(deep,d.seat);
             }
-            seat.print("pouf");printf("         planted sole drift %.1f cm (upper %.1f), seated gap %.1f cm, shoes off the rug while sitting %.1f cm\n",slip*100,scuff*100,touch*100,hover*100);
+            seat.print("pouf");printf("         planted sole drift %.1f cm (upper %.1f), seated gap %.1f cm, shoes off the rug while sitting %.1f cm @%.2f\n",slip*100,scuff*100,touch*100,hover*100,hoverAt);
             // Hands on the terrace railing.
             d.enter(true);d.roomX=-1;d.roomZ=District::rail+.34;d.heading=0;
             Tally deck;double grip[2],leap=0;int wrap[2];std::vector<V> last,now;
@@ -136,7 +144,7 @@ static int run(int part,int parts){
                 for(int s=0;s<2;s++)wrap[s]=15*int(std::count(ring[s],ring[s]+24,true));
                 last=now;deck.add(deep,d.lean);
             }
-            passed&=slip<.005&&std::abs(touch)<.005&&hover<.01&&grip[0]>-.006&&grip[1]>-.006&&grip[0]<.004&&grip[1]<.004&&std::min(wrap[0],wrap[1])>=180&&leap<.035;
+            passed&=slip<.005&&scuff<.006&&seat.worst("hem in rug")<.003&&seat.worst("shoe in rug")<.004&&deck.worst("rail")<.004&&std::abs(touch)<.005&&hover<.004&&grip[0]>-.006&&grip[1]>-.006&&grip[0]<.004&&grip[1]<.004&&std::min(wrap[0],wrap[1])>=180&&leap<.035;
             deck.print("rail");printf("         hands to rail %.1f and %.1f cm, round %d and %d degrees of it, fastest hand %.1f cm a tick\n",grip[0]*100,grip[1]*100,wrap[0],wrap[1],leap*100);
         }
     }

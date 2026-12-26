@@ -172,9 +172,9 @@ struct Rest {
         Pose p=stand();p.hip.z+=(belly-.035)*u;p.pitch+=(.10+.10*k+breath)*u;p.nod-=.12*u;
         for(int s=0;s<2;s++){
             double sign=s?1:-1;V wrist=V{sign*(.29+.03*k),height,-standing-far}+grip[s];
-            // Up first, then out over the rail and down onto it, so the fingers never pass through.
+            // Up first, then out over the rail and down onto it, so the fingers never pass through. Gloves need more room.
             double up=Game::ease(t/.5),out=Game::ease((t-.28)/.40);V from=p.hand[s];
-            p.hand[s]={from.x+(wrist.x-from.x)*out,from.y+(wrist.y-from.y)*up+.09*up*(1-Game::ease((t-.5)/.35)),from.z+(wrist.z-from.z)*out};
+            p.hand[s]={from.x+(wrist.x-from.x)*out,from.y+(wrist.y-from.y)*up+(.09+.35*std::max(0.,palm-.06))*up*(1-Game::ease((t-.5)/.35)),from.z+(wrist.z-from.z)*out};
             p.elbow[s]=V{sign*.5,-.2,1}*(1-u)+V{sign*.8,-.9,.55}*u;
         }
         solve(p);

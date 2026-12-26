@@ -148,7 +148,8 @@ struct District {
     // Eight alternating steps along the open side of the pouf. Same path on the way out.
     V chairPath(double t)const{
         double u=Game::ease(t);
-        return {roomX+(-1.626-roomX)*u+.29*sin(M_PI*u),.02+.004*u,roomZ+(2.666-roomZ)*u};
+        double x=roomX+(-1.626-roomX)*u+.29*sin(M_PI*u),z=roomZ+(2.666-roomZ)*u;
+        return {x,ground(villaRoom,x,z,.25)-.0015*u,z};   // the seat was fitted with the soles that much proud
     }
     double chairYaw(double t)const{return heading+std::remainder(-2.93-heading,2*M_PI)*Game::ease(t);}
     // Where this foot was last put down, where it goes next, and how far along it is.
@@ -180,8 +181,20 @@ struct District {
     double lean=0,leanTime=0;                          // hands on the terrace railing
     bool outside()const{return indoors&&villaRoom&&roomZ<-3.6;}
     bool atRail()const{return outside()&&roomZ<=rail+.35&&std::abs(std::remainder(heading,2*M_PI))<.6;}
-    double floorY()const{return outside()?.008:villaRoom&&roomX>2.4?bedRug:.02;}
-    static constexpr double bedRug=.0385;
+    // Rugs lie on the bare floor at zero; the terrace is a little lower. Drawn from the same numbers the shoes stand on.
+    struct Mat {double x0,x1,z0,z1,top;};
+    static constexpr double bedRug=.0385,deck=-.01;
+    static constexpr Mat hall{-1.04,1.24,-1.70,1.98,.016},lounge{-5.635,-.985,-2.42,3.30,.0255},alcove{2.485,5.675,-1.72,1.90,bedRug};
+    // soft: how far outside an edge the climb onto it begins, metres. All of the rug itself is at full height.
+    static double ground(bool villa,double x,double z,double soft=.04){
+        auto rise=[&](double inside){return Game::ease((inside+soft)/soft);};
+        auto on=[&](const Mat &m){return m.top*rise(std::min({x-m.x0,m.x1-x,z-m.z0,m.z1-z}));};
+        if(!villa)return on(hall);
+        double sill=Game::ease((-3.40-z)/.30);
+        return std::max(on(lounge),on(alcove))*(1-sill)+deck*sill;
+    }
+    // Under the hips, so the body rises over the edge of a rug during the step and not all at once.
+    double floorY()const{return ground(villaRoom,roomX,roomZ,.25);}
     void roamVilla(double a,double b,double right,double forward,double seconds){
         constexpr double inner=-3.22,outer=-3.92,left=doorLeft+.30,open=doorRight-.30;
         bool within=b>=inner,without=b<=outer;

@@ -421,13 +421,15 @@ static int closeUp=-1;                // tests: 1 always draws the working face,
 // seated: how much of the weight is in a seat, where the hips cannot turn with the knees.
 // hold: what each hand is holding. ground: depth of a point below the ground in the figure's space, for loose bodies.
 // hem: how much of a trouser leg may crumple on the floor instead of lifting the shoe, metres.
+// rug: how far a point is above the floor somebody stands or sits on, in the figure's space. Trouser cloth folds on it, and whatever
+// lies against a planted sole stays with the shoe. planted: how much of that second part applies to each foot.
 // from, keep: ease out of another figure's joints, `keep` of the way still in them. still: pose the joints, draw nothing.
 // A round bar in one hand. In its own frame the bar runs along x, the palm comes down on it from +y and the fingers point
 // along -z. turn: how far the hand has settled onto it. close: how far the fingers are round it.
 // placed: the wrist goes where this hand's shape needs it for the bar to pass through `at`; otherwise it stays put.
 struct Clasp {float turn=0,close=0,radius=.022f;simd_quatf frame=simd_quaternion(0.f,F3{0,1,0});bool placed=false;F3 at={};
     float bend=0;F3 inward={};};   // bend: 1 / radius of a rim, curving toward `inward` in the bar's own frame
-struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0;float toe[2]={0,0};
+struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0,planted[2]={0,0};std::function<float(F3)> rug;float toe[2]={0,0};
     Clasp hold[2];std::function<float(F3)> ground;
     float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false;
     const struct Stance *from=nullptr;float keep=0;bool still=false;NSData *shape=nil;   // shape: this passer-by's own cut of the shared scan
@@ -505,6 +507,8 @@ static Clasp onRim(int side,V hub,double rake,double ring,double angle,float tur
     c.at=F3{float(hub.x),float(hub.y),float(hub.z)}+out*float(ring);c.bend=float(1/ring);c.inward=simd_act(simd_conjugate(c.frame),-out);
     return c;
 }
+// Cloth and shoe leather this close to the sole (height in bind space) are held by the floor, not by the shin above.
+static float gripped(float y){float t=std::clamp((.085f-y)/.045f,0.f,1.f);return t*t*(3-2*t);}
 // Kit's rucksack, in bind space.
 constexpr F3 sackLow={-.169f,1.054f,-.385f},sackHigh={.161f,1.555f,-.136f};
 static bool inSack(const float *v){return v[2]<-.125f&&v[1]>1.f&&v[1]<1.75f&&!(v[1]>1.6f&&v[2]>-.16f);}
@@ -537,15 +541,31 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     // A body on the ground is pressed flat where it lies: cloth and flesh by millimetres, a rucksack by much more.
     const auto *ground=extra.ground&&flattened?&extra.ground:nullptr;
     if(ground){float near=9;for(int j=0;j<24;j++)near=std::min(near,-(*ground)(rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*size)));if(near>.55f)ground=nullptr;}
+    // Where the bar each hand is closed round really runs, once the arm is posed.
+    struct Bar {bool on=false;F3 at,way;float radius,press;} bars[2];
+    for(int s=0;s<2;s++)if(auto &c=clasped[s];hands[s]&&c.bend==0){
+        const Palm &h=*hands[s];auto q=rig[s?23:15].simdOrientation;
+        bars[s]={true,rig[s?23:15].simdPosition+simd_act(q,h.wrist*size+h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+c.radius)),
+            simd_act(simd_mul(q,simd_conjugate(railHand(h,s))),F3{1,0,0}),c.radius,std::clamp(c.turn,0.f,1.f)*std::clamp(c.close*2,0.f,1.f)};
+    }
+    F3 rest0[24];for(int j=0;j<24;j++)rest0[j]=restPos[j]*size;
+    const bool standing=extra.rug&&flattened;
     // Vertices are independent, so a crowd of skinned people spreads over the idle cores.
     auto skinRange=[&](int from,int to){
     auto src=mesh0+13*size_t(from);
     for(int i=from;i<to;i++,src+=13){
         auto ids=(const unsigned char*)(src+8);
-        simd_float4 r={},d={};
+        simd_float4 r={},d={};float cloth=0;
         for(int j=0;j<4;j++)if(src[9+j]>0){
-            int bone=ids[j];
-            float weight=simd_dot(real[bone],real[ids[0]])<0?-src[9+j]:src[9+j];
+            int bone=ids[j];float share=src[9+j];
+            if(standing&&(bone==2||bone==6)){
+                cloth+=share;
+                if(float k=extra.planted[bone==6]*gripped(src[1]);k>0){
+                    const int foot=bone+1;float weight=share*k*(simd_dot(real[foot],real[ids[0]])<0?-1:1);
+                    r+=weight*real[foot];d+=weight*dual[foot];share*=1-k;
+                }
+            }
+            float weight=simd_dot(real[bone],real[ids[0]])<0?-share:share;
             r+=weight*real[bone];d+=weight*dual[bone];
         }
         float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
@@ -586,6 +606,21 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         if(ground){
             const float give=own&&style==1&&inSack(src)?.022f:.005f,high=-(*ground)(v);
             if(high<6*give)v.y+=give*std::log1p(std::exp(high/give))-high;
+        }
+        if(standing&&src[1]<.4f&&v.y<.12f){
+            // Leather stops at the rug. Cloth folds there: what cannot go down goes outwards, away from the ankle.
+            const float give=.0015f*std::min(1.f,cloth*4),high=extra.rug(v);
+            const float to=give>1e-5f?give*std::log1p(std::exp(std::min(high/give,40.f))):std::max(0.f,high),up=high>12*give?0:to-high;
+            if(up>0){
+                v.y+=up;
+                const int foot=src[0]*restPos[3].x>0?3:7;F3 out=v-(rig[foot].simdPosition+simd_act(rig[foot].simdOrientation,rest0[foot]));out.y=0;
+                const float far=simd_length(out);if(far>.01f)v+=out/far*(.55f*up*std::min(1.f,cloth*2));
+            }
+        }
+        if((ids[0]==15||ids[0]==23)&&bars[ids[0]==23].on){
+            // The heel of the hand and the thumb flatten where they lean on the bar.
+            const Bar &b=bars[ids[0]==23];F3 out=v-b.at;out-=b.way*simd_dot(out,b.way);
+            const float away=simd_length(out);if(away<b.radius&&away>.3f*b.radius)v+=out/away*((b.radius-away)*b.press);
         }
         F3 n=simd_normalize(simd_act(rotation,facing));
         dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
@@ -1076,10 +1111,13 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
                 auto tilted=simd_mul(roll,level);
                 // A stance foot may lower onto the pavement. Preserve toe lift
                 // during a stride and the original one-way test on vehicles.
-                float sunk=held.pavement?-std::clamp(.165f-ankle.y,0.f,.035f):0.f;
+                // Measured from the floor itself, and in proportion: tall people have thicker soles.
+                float sunk=held.pavement?-std::clamp(.165f*std::max(1.f,size)-(extra.rug?extra.rug(ankle):ankle.y),0.f,.035f):0.f;
                 auto shin=simd_mul(simd_quaternion(simd_normalize(simd_act(trunk,rest[a+2]-rest[a+1])),simd_normalize(heel-knee)),trunk);
-                for(auto &t:shoe)sunk=std::max(sunk,-extra.hem*std::min(1.f,t.shin*7)+depth(heel*(t.shin+t.foot)+front*t.toe+simd_act(shin,t.p*size-rest[a+2])*t.shin
-                    +simd_act(tilted,t.p*size-rest[a+2])*t.foot+simd_act(level,t.p*size-rest[a+3])*t.toe));
+                for(auto &t:shoe){
+                    const float held=t.shin*extra.planted[s]*gripped(t.p.y),calf=t.shin-held,foot=t.foot+held;   // as deform() will skin it
+                    sunk=std::max(sunk,-extra.hem*std::min(1.f,t.shin*7)+depth(heel*(calf+foot)+front*t.toe+simd_act(shin,t.p*size-rest[a+2])*calf
+                    +simd_act(tilted,t.p*size-rest[a+2])*foot+simd_act(level,t.p*size-rest[a+3])*t.toe));}
                 heel+=up*sunk;front+=up*sunk;
             };
             F3 heel,front;stand(0,heel,front);

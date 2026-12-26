@@ -19,7 +19,10 @@ static SCNNode *hillsRoom(){
     finishBox(r,{2.77,1.8,-2.74},{.44,3.6,1.63},0xaa9983,stone);
     for(int i=0;i<6;i++)finishBox(r,{3.21+i*.46,1.76,-2.34},{.445,3.52,.14},walnut,oak);
     // Low sectional facing the hearth, with an inset plinth and loose cushions.
-    finishBox(r,{-3.31,.013,.02},{4.65,.025,4.88},0x9a8b7b,cloth);
+    auto rug=[&](const District::Mat &m,double thick,int color){
+        finishBox(r,{(m.x0+m.x1)/2,m.top-thick/2,(m.z0+m.z1)/2},{m.x1-m.x0,thick,m.z1-m.z0},color,cloth);
+    };
+    rug(District::lounge,.025,0x9a8b7b);
     finishBox(r,{-4.98,.205,.24},{1.08,.26,3.75},0x45362b,oak,.036);
     finishBox(r,{-5.43,.72,.24},{.28,.89,3.86},cream,cloth,.093);
     for(int i=0;i<4;i++){
@@ -47,7 +50,7 @@ static SCNNode *hillsRoom(){
         pipe3(r,a,b,.008,0x454332);oval(r,b,{.058,.106,.035},0x62704a).eulerAngles=xyz({.42,i*.56,i*.85});
     }
     // The bed faces across the room instead of occupying the skyline.
-    finishBox(r,{4.08,.02,.09},{3.19,.037,3.62},0xd0bba1,cloth);
+    rug(District::alcove,.037,0xd0bba1);
     finishBox(r,{5.64,1.18,.07},{.19,2.36,4.38},walnut,oak);
     for(int i=0;i<7;i++)finishBox(r,{5.45,.949,-1.15+.404*i},{.21,1.31,.396},0x947760,cloth,.047);
     finishBox(r,{4.16,.13,.06},{2.48,.20,2.31},walnut,oak,.05);

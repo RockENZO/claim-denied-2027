@@ -51,7 +51,7 @@ static void roomShade(SCNNode *room,V pos,double w,double d){
     static NSImage *shadow=drawn(128,128,^{
         auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.015 alpha:.81]
             endingColor:[NSColor colorWithWhite:.015 alpha:0]];
-        [g drawFromCenter:NSMakePoint(64,64) radius:20 toCenter:NSMakePoint(64,64) radius:64 options:0];
+        [g drawFromCenter:NSMakePoint(64,64) radius:20 toCenter:NSMakePoint(64,64) radius:64 options:NSGradientDrawsBeforeStartingLocation];   // and no hole in the middle
     });
     auto n=node(room,[SCNPlane planeWithWidth:w height:d],pos,0);
     n.eulerAngles=xyz({-M_PI_2,0,0});n.castsShadow=NO;

@@ -100,7 +100,8 @@ static void makeTown(){
     [lateLights addChildNode:lit.flattenedClone];
     curbLamp=roomLight(stage,{},0xffb765,0,9);
     resident=node(stage,nil,{},0);
-    footShadow=oval(stage,{}, {.4,.006,.32},blackInk);footShadow.opacity=.28;
+    footShadow=node(stage,nil,{},0);
+    for(int s=0;s<2;s++)roomShade(node(footShadow,nil,{},0),{0,0,0},.24,.46);
     ride=motor(stage,SedanB,0x255289,true);headlamps(ride);
     makePassers(stage);
 }
@@ -117,8 +118,8 @@ static void fitBody(const Claims::Performer &who){
     auto pose=[&](double y){
         for(int i=0;i<11;i++)w.body[i]=rest.body[i]+V{0,0,Rest::standing};
         w.side=rest.side;extra.flat[0]=extra.flat[1]=1;held.on=held.pavement=true;
-        held.under=[y](F3 q){return y-q.y;};extra.firm=true;
-        animateRunner(w,resident,fabric);held={};extra.firm=false;extra.flat[0]=extra.flat[1]=0;
+        held.under=[y](F3 q){return y-q.y;};extra.firm=true;extra.rug=[y](F3 q){return float(q.y-y+.0015);};extra.planted[0]=extra.planted[1]=1;
+        animateRunner(w,resident,fabric);held={};extra.firm=false;extra.flat[0]=extra.flat[1]=extra.planted[0]=extra.planted[1]=0;extra.rug=nullptr;
     };
     // Somebody whose shoes would hang in the air moves forward and perches on the edge.
     fit.inset=rest.inset();
@@ -141,7 +142,7 @@ static void fitBody(const Claims::Performer &who){
     for(int side=0;side<2;side++){F3 w=railWrist(palmOf(hands,side),side,who.stature());fit.grip[side]={w.x,w.y,w.z};}
     for(int i=0;i<4;i++){
         rest.grip[0]=fit.grip[0];rest.grip[1]=fit.grip[1];rest.belly=fit.belly;
-        rest.railing(1,District::railY-.008,far);extra.grab(1,1);pose(-.018);extra.grab(0,0);
+        rest.railing(1,District::railY-District::deck,far);extra.grab(1,1);pose(.0015);extra.grab(0,0);
         auto src=[resident.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
         auto bytes=(const char*)src.data.bytes+src.dataOffset;double front=9;
         for(NSInteger k=0;k<src.vectorCount;k++){
@@ -203,12 +204,19 @@ static void syncTown(){
         walker.time=d.travel/2.45+d.idle;
         if(d.villaRoom&&d.indoors)fitBody(who);
         // Standing still, both soles rest on whatever floor this is.
-        auto footing=[&](double y){held.on=held.pavement=true;held.under=[y](F3 q){return y-q.y;};};
-        if(d.indoors){extra.flat[0]=extra.flat[1]=float(1-gait);footing(.0015);}
+        // p and facing are read when the figure is drawn, after the pose below has had its say.
+        double facing=d.heading;
+        if(d.indoors){
+            extra.flat[0]=extra.flat[1]=float(1-gait);held.on=held.pavement=true;
+            extra.rug=[&](F3 q){
+                double c=cos(facing),s=sin(facing),x=p.x+q.x*c+q.z*s,z=p.z-roomOrigin().z-q.x*s+q.z*c;
+                return float(p.y+q.y-District::ground(d.villaRoom,x,z));
+            };
+            held.under=[&](F3 q){return .0015-extra.rug(q);};
+        }
         bool abed=d.indoors&&d.errand==District::Bed&&d.nap>0,atStove=d.indoors&&d.errand==District::Stove&&d.reach>0;
         // Poses fitted to furniture keep the back they were measured with.
         extra.firm=d.indoors&&(d.seat>0||d.lean>0||abed||atStove);
-        double facing=d.heading;
         if(d.indoors&&d.seat>0){
             // Hips on the pouf, shoes on the rug in front of it, whatever the leg length.
             Rest rest;rest.wear(who);rest.settle=fit.settle;
@@ -226,13 +234,13 @@ static void syncTown(){
                 walker.body[7+2*leg]=walker.body[7+2*leg]+(foot-ankle)*.5;ankle=foot;
                 extra.toe[leg]=float(d.chairToe(leg)-facing);
             }
-            footing(.0255-base.y);extra.hem=gathered;
+            extra.hem=gathered;extra.planted[0]=extra.planted[1]=float(blend);
         }else if(d.indoors&&d.lean>0){
             Rest rest;rest.wear(who);rest.grip[0]=fit.grip[0];rest.grip[1]=fit.grip[1];rest.belly=fit.belly;
-            rest.railing(d.lean,District::railY-d.floorY(),d.roomZ-District::rail,motion.enabled?.008*sin(d.leanTime*1.6):0);
+            rest.railing(d.lean,District::railY-p.y,d.roomZ-District::rail,motion.enabled?.008*sin(d.leanTime*1.6):0);
             double blend=Game::ease(d.lean*4);
             for(int i=0;i<11;i++)walker.body[i]=walker.body[i]*(walker.stature*(1-blend))+(rest.body[i]+V{0,0,Rest::standing})*blend;
-            walker.side=rest.side;footing(-.01-d.floorY());
+            walker.side=rest.side;
             extra.grab(float(Game::ease(d.lean/.8)),float(Game::ease((d.lean-.45)/.55)));
             facing=std::remainder(facing,2*M_PI)*(1-Game::ease(d.lean));
         }else if(abed||atStove){
@@ -245,15 +253,15 @@ static void syncTown(){
                 if(d.nap>.93)walker.time=1.8+3.2-look*.49;
                 p=roomOrigin()+V{d.bedX(),0,d.bedZ()};
                 for(auto &q:walker.body)q.y+=d.floorY()/walker.stature;
-                footing(rest.ground+.0015);
             }else rest.reach(d.reach,{.12,.845,-Rest::standing-(2.60-District::stoveX)});
             for(int i=0;i<11;i++)walker.body[i]=(walker.body[i]*walker.stature+V{0,0,abed?-Rest::standing:0})*(1-blend)+(rest.body[i]+shift)*blend;
             walker.side=rest.side;
             float level=abed?float(Game::ease((.46-d.nap)/.14)):1.f;
             extra.flat[0]=extra.flat[1]=level;
+            if(abed){extra.hem=gathered*level*float(blend);extra.planted[0]=extra.planted[1]=level*float(blend);}
         }else for(auto &q:walker.body)q=q*walker.stature;
         animateRunner(walker,resident,fabric);
-        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=extra.hem=0;extra.grab(0,0);extra.firm=false;held={};
+        extra.flat[0]=extra.flat[1]=extra.toe[0]=extra.toe[1]=extra.stride=extra.hem=extra.planted[0]=extra.planted[1]=0;extra.rug=nullptr;extra.grab(0,0);extra.firm=false;held={};
         if(d.indoors){
             int id=life.home;
             beds[id].press(resident,abed?d.nap:0,id?d.bedX()-2.95:-.12-d.bedZ());
@@ -266,7 +274,15 @@ static void syncTown(){
             }
         }
         resident.position=xyz(p);resident.eulerAngles=xyz({0,facing,0});
-        footShadow.position=xyz(p+V{0,.023,0});
+        // One soft contact shadow under each shoe, thinning as it lifts.
+        for(int s=0;s<2;s++){
+            F3 q=(Stance::joint(3+4*s,float(size))*.35f+Stance::joint(4+4*s,float(size))*.65f),way=Stance::joint(4+4*s,float(size))-Stance::joint(3+4*s,float(size));
+            double c=cos(facing),n=sin(facing),x=p.x+q.x*c+q.z*n,z=p.z-q.x*n+q.z*c;
+            double under=d.indoors?District::ground(d.villaRoom,x,z-roomOrigin().z):p.y,gap=std::max(0.,p.y+q.y-under-.10*size);
+            auto mark=footShadow.childNodes[s];mark.position=xyz({x,under+.004,z});
+            mark.eulerAngles=xyz({0,std::atan2(double(way.x),double(way.z))+facing,0});
+            mark.scale=xyz({1+2*gap,1,1+2*gap});mark.opacity=.85/(1+gap*14);
+        }
         if(abed||d.outside())footShadow.hidden=YES;
         static bool beyond=false;
         if(beyond!=d.outside()){beyond=d.outside();unmirrored(resident,beyond);}

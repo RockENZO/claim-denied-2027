@@ -1339,6 +1339,32 @@ int main(int argc,char**argv){@autoreleasepool{
                 for(int i:{30,50,70,80,90,100}){district.seat=i/100.;close({.75,.75,3.4},{-1.4,.52,2.3},36,[NSString stringWithFormat:@"perch-%03d",i]);}
                 return 0;
             }
+            if(argc>2&&!strcmp(argv[2],"soles")){
+                // --homes soles [cast]: shoes and trouser legs from the floor, on the pouf, on the edge of the bed, on bare boards and across a rug's edge.
+                motion.enabled=true;padUI=true;const int who=argc>3?atoi(argv[3]):0;
+                auto close=[&](V from,V to,double fov,NSString *name){
+                    syncTown();localCamera.camera.zNear=.05;localCamera.position=xyz(roomOrigin()+from);localCamera.camera.fieldOfView=fov;
+                    [localCamera lookAt:xyz(roomOrigin()+to) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                    [SCNTransaction flush];(void)view.snapshot;auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];   // no captions over the shoes
+                    if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.95}]writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES])abort();
+                };
+                for(int home:{1,0}){
+                    life=Career{};life.cast=who;life.salt=721;life.home=home;life.lease=6;life.injury=42;wardrobe();district=District{};district.enter(home);notice=nil;
+                    if(home){
+                        district.roomX=-.9;district.roomZ=1.2;district.seated=true;
+                        for(int i:{40,85,100}){district.seat=i/100.;close({-.55,.42,3.75},{-1.62,.13,2.62},24,[NSString stringWithFormat:@"soles-pouf-%d",i]);}
+                        close({-3.1,.30,3.05},{-1.62,.13,2.62},22,@"soles-side");
+                    }else{
+                        district.roomX=-1;district.roomZ=.2;const bool down=district.lieDown(life.performer().stature());assert(down);
+                        for(int i=0;i<900&&district.nap<=0;i++)district.step(0,0,dt);
+                        for(int i:{2,20,29}){district.nap=i/100.;close({-.30,.34,.35},{-1.33,.12,district.bedZ()},24,[NSString stringWithFormat:@"soles-bed-%d",i]);}
+                        district=District{};district.enter(false);district.roomX=1.75;district.roomZ=.4;
+                        close({.55,.30,1.35},{1.75,.12,.4},24,@"soles-boards");
+                        district.roomX=1.24;close({.25,.30,1.55},{1.24,.12,.4},24,@"soles-edge");
+                    }
+                }
+                return 0;
+            }
             if(argc>2&&!strcmp(argv[2],"terrace")){
                 // Walk out through the open bay with real input, along the deck, to the railing and back.
                 motion.enabled=true;padUI=true;
