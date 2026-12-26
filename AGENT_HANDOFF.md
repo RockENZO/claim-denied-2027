@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 MOTION-03；原版细节缺得最多的是 HILL-04（下山开场被踹下石台），建议优先。FACE-04 于 2026-12-25 再次因锁屏改为 BLOCKED，桌面解锁且窗口可见时可改回 READY 重测。
-- 最新实现 `24ee4b3`（Claude，HILL-03）。看 [FlagClock.jpg](FlagClock.jpg)，左旧右新，同一组输入、同一拍。Canyon.h 里 shift 是两个项目共用的 90 秒主时钟，prompt 是旗标的 30 秒，late() 之后到底也不算 win()，没有完赛奖励和赞助。mark、idle、way 记录最深位置、多久没有前进和脱困方向，patience 为 6 秒，调小会让 30 秒内到达的比例大幅上升。hillTape 改为 deque，避免 90 秒录像扩容时整段复制。改动后跑 Tests/canyon.cpp、Tests/stature.cpp、--hill-take hold 0.5、--contact fall hill。余项见 HILL-04。
+- 下一条 READY 为 LIGHT-05；原版细节缺得最多的是 HILL-04（下山开场被踹下石台），建议优先。FACE-04 于 2026-12-25 再次因锁屏改为 BLOCKED，桌面解锁且窗口可见时可改回 READY 重测。
+- 最新实现 `8040e14`（Claude，MOTION-03）。看 [Momentum.jpg](Momentum.jpg)，每两行上旧下新。Mac/Runner.h 的 Momentum 给每个全身角色存 24 个关节的角速度，单拍角速度变化超过 sudden（按 120 Hz 一拍计，屏幕慢也不放宽）的部分转成偏移，按临界阻尼 pull 收回；时间倒退或间隔超过 0.1 秒就清空。因此画出来的姿势不再只由当拍物理决定，还取决于前几拍，离线截图要从事件前连续画过来。它按该次表演的时钟推进，回放相同。四元数要先与上一拍同号，否则会绕远路。折叠的肢体用 slung() 逐骨摆放，最多折 140 度。过渡中的手脚由 Stance::carry() 按 extra.ground 托起，上限 0.2 米；逐骨托起试过两种，都会造成新的突跳。碰碰车的 extra.ground 在台边必须连续。改动后跑 --contact tumble（分 10 份约一分钟）、--contact tumble frames、--contact fall、--contact jumps。余项见 MOTION-04。
+- 较早实现 `24ee4b3`（Claude，HILL-03）。看 [FlagClock.jpg](FlagClock.jpg)，左旧右新，同一组输入、同一拍。Canyon.h 里 shift 是两个项目共用的 90 秒主时钟，prompt 是旗标的 30 秒，late() 之后到底也不算 win()，没有完赛奖励和赞助。mark、idle、way 记录最深位置、多久没有前进和脱困方向，patience 为 6 秒，调小会让 30 秒内到达的比例大幅上升。hillTape 改为 deque，避免 90 秒录像扩容时整段复制。改动后跑 Tests/canyon.cpp、Tests/stature.cpp、--hill-take hold 0.5、--contact fall hill。余项见 HILL-04。
 - 较早实现 `2758471`（Claude，CART-07）。看 [Marshal.jpg](Marshal.jpg)，每两列左旧右新。场务的全部状态在 Unreal/Source/Claims/Marshal.h，由 Duel::step 在两辆车之后推进，Game 里原来的 avoid 和 shuffle 已删。judge() 按未来约一秒的走向算擦身距离，body 和 side 是画出来的姿势（平衡之上再加视线和手），w 是平衡本身，别把 body 写回 w。回放用 crewTape，与 tape 同步压入和清空，新增录像入口要一起压。Duel::done() 会等他落脚，最多约半秒。急刹的蹬车脚在 Stunt.h 的 plant 和 brace()，改身高系数要看 --contact cart 的 basket 和 bone stretch。离线检查里直接调用 cueStarter 必须包在 SCNTransaction 里提交，否则每拍的蒙皮都留在内存，会涨到十几 GB。改动后跑 Tests/duel.cpp、Tests/roof.cpp、--contact crew、--contact cart、--preview duel stop。余项见 CART-08。
 - 较早实现 `c21c905`（Claude，GOLF-08）。看 [Tee.jpg](Tee.jpg)，每两列左旧右新。发球台、金字塔、火山、大象和远景在 Mac/Course.h，物理在 Golf.h 的 sets[]（taper 为斜墙收口，paidSets 之后的长椅和告示牌不计钱），加布景要同步 bulk()、blockNodes 和 NightSets.h 的 washes。人物顺序见 Golf::lady、gent，只有 staff 计数。球场内容一变，固定输入的路线就会变，--golf long 可能中途翻车，先比较多条路线的翻车率再换频率。遮挡参数 sight 只在变化时写入，每帧写很慢。身体前倾由 Buggy::fit.belly 限制，脚垫高度由 settle() 量取。改动后跑 Tests/golf.cpp、--golf 各项（含 lady、pyramid、volcano、elephant、look）、--contact golf。余项见 GOLF-09。
 - 较早实现 `66cbba6`（Claude，TOW-08）。看 [Lady.jpg](Lady.jpg)，上排旧、下排新。Mac/Lady.h 在加载时把共用扫描改形并重画贴图，经 extra.shape 传给 deform()，用完随 extra 清空。Kerb::scarfed() 的两位保留头巾长裙。手杖的原点在杖柄中心，杖柄位置由 Kerb::Stick::handle() 决定，绘制时取 inHand() 算出的实际掌心，改长度要同步 Stick::length。裙子在 Drape.h，第三个参数为及膝短裙，腰头跟随画出来的骨盆。扫帚握法在 holdBroom()，松手时沿用最后一次的握姿渐放，改成实时跟随会跳变。改动后跑 --street lady、--street rise、--contact jumps street 和 Tests/tow.cpp。余项见 TOW-09。
@@ -64,7 +65,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 动作余项见 MOTION-03，服装余项见 BODY-07，下山余项见 HILL-04，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-09。牵引滑板余项见 TOW-09。面部与性能余项见 FACE-04、FACE-06，住房见 LIFE-06，夜景余项见 LIGHT-05。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 动作余项见 MOTION-04，服装余项见 BODY-07，下山余项见 HILL-04，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-09。牵引滑板余项见 TOW-09。面部与性能余项见 FACE-04、FACE-06，住房见 LIFE-06，夜景余项见 LIGHT-05。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
