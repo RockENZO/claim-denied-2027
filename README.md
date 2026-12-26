@@ -158,7 +158,7 @@ open "Claim Denied 2027 - Rooftop.app"
 ### 购物车
 
 - 默认单人练习。按 **2** 进入三回合电脑对决，按 **1** 切回单人。切换会重置比赛。
-- **空格** 起跑，左脚踩在车底架上，右脚蹬地推车。A / D 横向转向，S 刹车。按住 S 直到停稳约 0.7 秒即结算，提前松开会继续推。停在挡杆前 4 米内最多 $500，不上车就没有滑行片酬。按住刹车会突出停车提示。刹车时镜头退到楼沿外，成功停车的半速回放也保留这个远景。[场务让路、停车与回放对照](BrakeReplay.jpg)。[对比图](PushOff.jpg)，前三行左旧右新。到最后两道橙线之间，按空格弃车。新手建议保持直线，在最后一个箭头附近跳。
+- **空格** 起跑，左脚踩在车底架上，右脚蹬地推车。A / D 横向转向，S 刹车。按住 S 直到停稳约 0.7 秒即结算，提前松开会继续推。停在挡杆前 4 米内最多 $500，不上车就没有滑行片酬。按住刹车会突出停车提示。刹车时镜头退到楼沿外，成功停车的半速回放也保留这个远景。[场务让路、停车与回放对照](BrakeReplay.jpg)。急刹时左脚蹬住车架后立柱，右脚拖地，挡杆边的场务会躲开朝他拐过来的车，车经过时抬手，[同机位对照](Marshal.jpg)，每两列左旧右新。[对比图](PushOff.jpg)，前三行左旧右新。到最后两道橙线之间，按空格弃车。新手建议保持直线，在最后一个箭头附近跳。
 - **W / Y** 助跑到每秒 3 米以上后可跳上车尾滑行，A / D 靠重心转向，S 放下一只脚刹车，车停稳即结算。滑行每米 $15，停在挡杆前 4 米内另加最多 $500，越近越多。滑行中仍可按空格弃车。滑行停车没有伤势，按“干净镜头”片酬减半，也不算赞助任务达标。数值为试玩版选择。[滑行对照图](Ride.jpg)，每组上排为改动前。
 - 主动弃车并撞中至少五个不同纸箱才算达标。对决中未达标且没有停稳记零。双方都停稳时，离挡杆近的一方赢。其他情况比较金额，金额相同双方都不加胜场。三回合后比胜场。
 - **P** 从另一侧半速回放，再按退出。结算后空格准备下一回合，第三回合后空格准备新比赛，再按空格起跑。
@@ -218,6 +218,9 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --contact fall shots hill 1   # stills for performer 1, .build/fall/
 "$app" --contact grip           # or one of cart dodgem golf tow
 "$app" --contact grip shots cart 1   # .build/grip/
+# Marshal.jpg: how close late swings bring the carts to the marshal, and how suddenly he moves. Exit 1 past the limits.
+"$app" --contact crew bar       # or bail, brake, ride, feint, about 10 s each; no name runs all five
+"$app" --contact crew shots     # fixed-lens stills, .build/crew/
 mkdir -p .build/contact
 "$app" --contact shots car     # fixed-lens stills, .build/contact/
 "$app" --portrait

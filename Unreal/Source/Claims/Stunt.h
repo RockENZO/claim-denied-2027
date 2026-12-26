@@ -75,6 +75,8 @@ struct Game {
     V landing()const{return cart+V{.15*stature+vel.x*.05,.145*stature,pushHip()-kickAhead*stature};}
     // Drawn sole pitch: peels toe-down behind the hips, levels out before landing.
     double peel()const{double t=feet[1].swing;return feet[1].planted?0:-1.15*footing*ease(t/.2)*(1-ease((t-.45)/.45));}
+    // Sole of the braced shoe: toes tipped up against the upright while skidding.
+    double brace()const{return 1.05*ease(skid)*(1-ease(ride));}
     // How far a point of a shoe is below the roof, or below the rack when it is over it. Drawing only.
     double below(V p)const{
         V q=p-cart;
@@ -109,20 +111,6 @@ struct Game {
         return at;
     }
     bool braking=false,holdingBrake=false;
-    // The marshal commits once and stays clear even if the player reverses the steering input.
-    double avoid=0;
-    static constexpr double shuffleTime=.8;
-    struct Shuffle {double centre,foot[2],lift[2];};
-    static Shuffle shuffle(double t){
-        Shuffle a{};
-        a.centre=.62*ease(t);
-        for(int i=0;i<2;i++){
-            double u=t*4-i;
-            a.foot[i]=.31*(ease(u)+ease(u-2));
-            a.lift[i]=.085*(sin(M_PI*ease(u))+sin(M_PI*ease(u-2)));
-        }
-        return a;
-    }
     bool parkingCue()const{return phase==Drive&&(holdingBrake||rest>0);}
 
     // Riding: after a run-up the performer hops onto the lower rack, coasts, and
@@ -194,7 +182,7 @@ struct Game {
         body[0].y-=size*push*(.03+.035*back);
         // Hips drop for the start. In a skid the body hangs low off the handle on straight arms.
         body[0].y-=size*(.1*crouchAmount+.34*skid);
-        body[0].z+=size*(.06*crouchAmount-.08*skid);
+        body[0].z+=size*(.06*crouchAmount+(.02-.4*std::max(0.,1-size))*skid);   // short arms hang closer
         double on=ease(ride);
         // Ride stance: weight back over the rear edge so the knees clear the basket.
         // Dragging a foot sits the hips down and further back.
@@ -221,8 +209,8 @@ struct Game {
                 ankle=ankle*(1-push)+on*push;
             }
             if(skid>0){
-                // Heels dig in ahead of the hips and slide with the cart.
-                V plant=cart+V{sign*.17*size,.13*size,standoff(i?.66:.78)};
+                // As in the original: the left sole braces on the cart's rear upright, the right heel scrapes along.
+                V plant=cart+(i?V{.13*size,.13*size,standoff(.72)}:V{-.265,.29+.12*size-.25*std::max(0.,size-1),.47+.185*size});
                 ankle=ankle*(1-skid)+plant*skid;
             }
             if(mounted){
@@ -285,8 +273,8 @@ struct Game {
         double speed=vel.len();
         bool rub=phase==Drive&&speed>.35&&(mounted?drag>.5:skid>.45);
         if(!rub){marking=false;return;}
-        double wide=mounted?0:.17*stature;
-        V at=mounted?body[10]:cart+V{0,0,standoff(.9)};
+        double wide=0;   // one shoe drags, the other is on the cart
+        V at=body[10];
         if(!marking||std::hypot(marks[(markTotal-1)%markCount].x-at.x,marks[(markTotal-1)%markCount].z-at.z)>.45){
             Mark next={float(at.x),float(at.z),float(at.x),float(at.z),float(wide)};
             if(marking){auto &last=marks[(markTotal-1)%markCount];next.x=last.x2;next.z=last.z2;}
@@ -438,8 +426,6 @@ struct Game {
         cart=cart+vel*dt;
         double limit=lane==0?7.4:2.65;
         if(std::abs(cart.x-lane)>limit){cart.x=lane+std::copysign(limit,cart.x-lane);vel.x*=-.5;}
-        if(lane<0&&(avoid>0||(cart.z<-14&&cart.x>-2.2)))
-            avoid=std::min(1.,avoid+dt/shuffleTime);
         if(phase==Drive){
             holdingBrake=brake;
             posture(brake);

@@ -1,5 +1,5 @@
 #pragma once
-#include "Stunt.h"
+#include "Marshal.h"
 
 namespace Roof {
 // Independent lanes use the same physics. Ed's play depends only on
@@ -8,11 +8,12 @@ struct Duel {
     int round=1, playerWins=0, rivalWins=0, ticks=0;
     bool enabled=false, settled=false, dragging=false;
     Game rival;
+    Marshal marshal;
     double heft=1,stature=1;   // the player's mass relative to 79 kg and height relative to 1.78 m
     void setup(Game& player){
         ticks=0;settled=dragging=false;
         player=Game(enabled?-3.25:0);player.heft=heft;player.stature=stature;player.crouch();
-        rival=Game(3.25);rival.crouch();
+        rival=Game(3.25);rival.crouch();marshal=Marshal(enabled);
     }
     void reset(Game& player,bool versus){
         enabled=versus;round=1;playerWins=rivalWins=0;setup(player);
@@ -23,7 +24,8 @@ struct Duel {
         else{round++;setup(player);}
     }
     bool done(const Game& player)const{
-        return player.phase==Game::Result&&(!enabled||rival.phase==Game::Result);
+        // Not while the marshal is in the middle of a step: the result card would freeze him on one leg.
+        return player.phase==Game::Result&&(!enabled||rival.phase==Game::Result)&&marshal.settled();
     }
     // Round one is a parking contest, like the original's braking line. After that Ed
     // bails for boxes, unless he already leads and only has to post a safe number.
@@ -57,6 +59,7 @@ struct Duel {
         }
         ticks++;
         player.step(axis,brake);
+        marshal.step(player,enabled?&rival:nullptr);
         if(done(player)){
             settled=true;
             if(enabled){

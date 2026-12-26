@@ -75,4 +75,45 @@ int main(){
         }
     }
     printf("parking duel: %d closer wins, %d short stops lost, %d hit the bar\n",won,lost,barred);
+    // The marshal by the bar. Every late swing at him, five ways, all three rounds of Ed's play.
+    {
+        double cartGap=9,riderGap=9,slip=0,far=0,limb=0,jump=0;int runs=0,dodged=0,unsettled=0;
+        auto reach=[&](const Marshal &m,const Game &g){
+            for(auto &n:People::limbs){
+                for(auto &b:People::limbs)riderGap=std::min(riderGap,People::nearest(g.body[b.a],g.body[b.b],m.body[n.a],m.body[n.b]).gap-b.r*g.stature-n.r);
+                for(double t:{0.,.5,1.}){V q=m.body[n.a]+(m.body[n.b]-m.body[n.a])*t-g.cart;
+                    cartGap=std::min(cartGap,std::hypot(std::max(0.,std::abs(q.x)-.339),std::max(0.,std::abs(q.z-.008)-.61))-n.r);}
+            }
+        };
+        for(int way=0;way<5;way++)for(int from=190;from<=514;from+=2)for(double size:{1.60/1.78,1.97/1.78}){
+            Game g;Duel d;d.stature=size;d.reset(g,true);d.round=1+runs%3;d.setup(g);g.phase=Game::Drive;runs++;
+            for(int i=0;i<2600&&!d.settled;i++){
+                auto was=d.marshal;
+                if(way==3&&i==220)g.mount();
+                if(way==1&&g.cart.z<-22)g.eject(true);
+                d.step(g,i<from?0:way==4&&i>=from+36?-1:1,way==2?g.barGap()<3.4:way==3&&g.barGap()<5.5);
+                auto &m=d.marshal;
+                for(auto p:m.body)assert(std::isfinite(p.len()));
+                // A shoe that is not swinging stays where it is.
+                for(int k=0;k<2;k++)if(m.w.alarm>.34&&was.w.alarm>.34&&(m.w.progress>=1||m.w.foot!=k)){V s=m.body[8+2*k]-was.body[8+2*k];slip=std::max(slip,std::hypot(s.x,s.z));}
+                for(int k=0;k<11;k++)jump=std::max(jump,(m.body[k]-was.body[k]).len());
+                for(int k=0;k<2;k++)limb=std::max(limb,std::abs((m.body[1]-m.body[3+2*k]).len()-People::segment(1,3)));
+                far=std::max(far,std::abs(m.w.p.x));
+                if((g.body[0]-m.w.p).len()<4||(g.cart-m.w.p).len()<4)reach(m,g);
+                if((d.rival.body[0]-m.w.p).len()<4)reach(m,d.rival);
+            }
+            assert(d.settled);dodged+=d.marshal.moved>0;unsettled+=!d.marshal.settled();
+        }
+        printf("marshal: %d late swings, stepped aside in %d | cart no closer than %.2f m, riders %.2f m | goes to %.2f m | planted slip %.4f m, joint step %.3f m, arm error %.1e | still moving at the end %d\n",
+            runs,dodged,cartGap,riderGap,far,slip,jump,limb,unsettled);
+        assert(cartGap>.5&&riderGap>.15&&dodged>runs/3&&far<=1.25&&slip<.012&&jump<.12&&limb<1e-6&&!unsettled);
+        // A straight run leaves him where he is, but his hands still go up as the carts come past.
+        Game g;Duel d;d.reset(g,true);g.phase=Game::Drive;double hands=0;
+        for(int i=0;i<2600&&!d.settled;i++){d.step(g,0,false);if(g.phase==Game::Drive)hands=std::max(hands,d.marshal.shock);}
+        assert(d.marshal.moved==0&&d.marshal.w.p.x==Marshal::home&&hands>.9);
+        // Alone, he watches from next door.
+        d.reset(g,false);g.phase=Game::Drive;assert(d.marshal.shock==0);
+        for(int i=0;i<2600&&!d.settled;i++)d.step(g,1,false);
+        assert(d.marshal.w.p.x==8.75&&d.marshal.moved==0);
+    }
 }

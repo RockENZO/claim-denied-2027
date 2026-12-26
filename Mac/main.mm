@@ -25,12 +25,14 @@ static void aim(SCNNode *n,V a,V b){
 static Game game;
 static Duel match;
 static std::vector<Game> rivalTape;
+static std::vector<Marshal> crewTape;
 static SCNNode *rivalRoot,*rivalCart,*rivalActor,*rivalCargo[30];
 static SCNMaterial *rivalFabric;
 static bool keys[128],replay=false;
 static std::vector<Game> tape;
 static size_t cursor=0;
 static const Game& opponent(){return replay&&cursor<rivalTape.size()?rivalTape[cursor]:match.rival;}
+static const Marshal& crewman(){return replay&&cursor<crewTape.size()?crewTape[cursor]:match.marshal;}
 static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
 static SCNCamera *showLens(){
     auto camera=[SCNCamera camera];
@@ -312,7 +314,7 @@ static bool resultVisible(){
         if(selection!=nextCover)motion.turn(selection);
     }
     replay=false;cursor=0;menu=false;
-    tape.clear();rivalTape.clear();hillTape.clear();
+    tape.clear();rivalTape.clear();crewTape.clear();hillTape.clear();
     golfTape.clear();golf=key==26;
     carTape.clear();bumper=key==22;streetTape.clear();street=key==23;
     outdoors=key==20||key==21;
@@ -455,14 +457,14 @@ static bool resultVisible(){
     if(k==15){
         if(match.enabled&&!match.settled)match.setup(game);
         else match.reset(game,match.enabled);
-        tape.clear();rivalTape.clear();replay=false;
+        tape.clear();rivalTape.clear();crewTape.clear();replay=false;
         syncScene(game);Dark::shoot();self.hud.needsDisplay=YES;
     }
     if((k==13||k==126)&&!replay&&game.mount()){self.hud.needsDisplay=YES;return;}
     if(k==35&&match.done(game)&&!tape.empty()){toggleReplay();syncScene(replay?tape[0]:game);}
     if(k==49&&!replay){
         if(match.enabled&&match.settled){
-            match.advance(game);tape.clear();rivalTape.clear();Dark::shoot();
+            match.advance(game);tape.clear();rivalTape.clear();crewTape.clear();Dark::shoot();
         }else if(match.done(game))[self action:15];
         else if(game.phase==Game::Ready){game.phase=Game::Drive;Booth::say(Booth::Action);}
         else game.eject(true);
@@ -672,7 +674,7 @@ static bool resultVisible(){
         }else if(game.phase!=Game::Ready&&!match.settled){
             int old=game.hits;
             match.step(game,horizontal(),pad.brake||keys[1]||keys[125]);
-            tape.push_back(game);if(match.enabled)rivalTape.push_back(match.rival);
+            tape.push_back(game);crewTape.push_back(match.marshal);if(match.enabled)rivalTape.push_back(match.rival);
             if(game.hits>old)[[NSSound soundNamed:@"Pop"] play];
             if(match.settled){
                 bool booked=game.won()&&(!match.enabled||Duel::points(game)>Duel::points(match.rival));
@@ -697,6 +699,7 @@ static bool resultVisible(){
 #include "BoothCheck.h"
 #include "ScreenCheck.h"
 #include "ContactCheck.h"
+#include "CrewCheck.h"
 #include "StreetCheck.h"
 #include "HomeCheck.h"
 #include "FallCheck.h"
@@ -725,7 +728,7 @@ int main(int argc,char**argv){@autoreleasepool{
     // And the hour the take is shot at.
     if(const char *at=getenv("CLAIMS_HOUR"))Dark::hourOverride=atoi(at)%24;
     if(argc>1&&!strcmp(argv[1],"--contact")){
-        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair] | --contact handover [dodgem|golf|kick|lid] [performer]
+        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair] | --contact handover [dodgem|golf|kick|lid] [performer] | --contact crew [shots|bar|bail|brake|ride|feint]
         bool shots=false;const char *only=nullptr;int k=0,n=1;
         for(int i=2;i<argc;i++)if(!strcmp(argv[i],"shots"))shots=true;else if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else only=argv[i];
         if(argc>2&&!strcmp(argv[2],"handover"))return Contact::handover(view,argc>3?argv[3]:"dodgem",argc>4?atoi(argv[4]):0);
@@ -741,6 +744,7 @@ int main(int argc,char**argv){@autoreleasepool{
             assert(n>0&&k>=0&&k<n);return Falls::run(view,stills,take,who,k,n);
         }
         if(argc>2&&!strcmp(argv[2],"jumps"))return Contact::jumps(view,argc>3?argv[3]:nullptr);
+        if(argc>2&&!strcmp(argv[2],"crew"))return argc>3&&!strcmp(argv[3],"shots")?Crew::shots(view):Crew::run(view,argc>3?argv[3]:nullptr);
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
@@ -1993,11 +1997,11 @@ int main(int argc,char**argv){@autoreleasepool{
             match.reset(game,true);game.phase=Game::Drive;
             for(int tick=0;tick<720;tick++){
                 match.step(game,tick>=295&&tick<390?1.:0.,game.barGap()<3.4);
-                tape.push_back(game);rivalTape.push_back(match.rival);
+                tape.push_back(game);rivalTape.push_back(match.rival);crewTape.push_back(match.marshal);
             }
             assert(tape.back().stopped);
             for(int t:{340,370,400,430,500,530,565,605})for(int pass=0;pass<2;pass++)@autoreleasepool{
-                cursor=t;game=tape[t];match.rival=rivalTape[t];replay=pass;
+                cursor=t;game=tape[t];match.rival=rivalTape[t];match.marshal=crewTape[t];replay=pass;
                 syncScene(game);
                 if(t==605){
                     assert(game.rest>0&&game.parkingCue()&&cam.position.x< -20);

@@ -939,8 +939,8 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
             }
         }
         if(shoe)toe=simd_mix(toe,ankle+size*point(*shoe),held.on?held.weight:1);
-        float sole=s?peel*(loose?1-go:1):0;
-        if(sole<0)toe=ankle+simd_act(simd_quaternion(sole,F3{1,0,0}),toe-ankle);
+        float sole=(s?peel:held.on||extra.dress?0.f:float(g.brace()))*(loose?1-go:1);
+        if(sole!=0)toe=ankle+simd_act(simd_quaternion(sole,F3{1,0,0}),toe-ankle);
         if(extra.flat[s]>0){
             F3 front=simd_cross(up,point(g.side));front.y=0;
             // A planted shoe keeps pointing where it was put down while the body turns above it.

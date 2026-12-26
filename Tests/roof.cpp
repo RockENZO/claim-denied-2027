@@ -124,22 +124,19 @@ int main(){
                size*178,kicks,100.*ground/ticks,rack,held,step,arm);
         assert(rack<1e-9&&held<1e-9&&kicks>=5&&step<.1&&arm<=1e-9);
     }
-    // Four alternating placements. The supporting ankle never travels during a swing.
-    {
-        Game near(-3.25),clear(-3.25);near.phase=clear.phase=Game::Drive;
-        int active=0;double raise=0;
-        for(int i=0;i<480;i++){
-            auto was=Game::shuffle(near.avoid);
-            near.step(i>=295&&i<390?1.:0.,false);clear.step(0,false);
-            auto now=Game::shuffle(near.avoid);
-            assert(clear.avoid==0&&now.centre>=was.centre);
-            for(int k=0;k<2;k++)if(now.lift[k]>.0001){
-                assert(now.lift[1-k]<1e-8&&std::abs(now.foot[1-k]-was.foot[1-k])<1e-8);
-                raise=std::max(raise,now.lift[k]);active++;
-            }
+    // Skidding on foot: the left sole braces on the cart's rear upright, the right heel stays on the roof, arms hold.
+    for(double size:{1.60/1.78,1.,1.97/1.78}){
+        Game k;k.stature=size;k.crouch();k.phase=Game::Drive;double gap=-9,low=9,step=0,leg=0;
+        for(int i=0;i<395;i++){
+            auto was=k.body[8]-k.cart;k.step(0,i>=300);
+            if(i>=300)step=std::max(step,(k.body[8]-k.cart-was).len());
+            gap=std::max(gap,k.gripGap());low=std::min(low,k.body[10].y);
+            for(int j=0;j<2;j++)leg=std::max(leg,(k.body[8+2*j]-(k.body[0]+V{(j?.1:-.1)*size,-.09*size,0})).len()/(.79*size));
         }
-        assert(near.avoid==1&&raise>.08&&active>80);
-        printf("Marshal: %d swing ticks, peak ankle lift %.3f m, centre %.2f m\n",active,raise,Game::shuffle(near.avoid).centre);
+        V sole=k.body[8]-k.cart;
+        printf("skid %.0f cm: braced ankle %.3f %.3f %.3f, dragged ankle %.3f m up, foot step %.3f m, hand gap %.3f, leg reach %.3f\n",size*178,sole.x,sole.y,sole.z,k.body[10].y,step,gap,leg);
+        assert(k.skid>.95&&k.brace()>1&&std::abs(sole.x+.265)<.02&&sole.y>.38&&sole.y<.45&&sole.z>.60&&k.body[10].y<.15);
+        assert(step<.05&&gap<=1e-9&&leg<1.09);
     }
     // Braking on foot: settles once held at a standstill, pays for the gap, and lets go again if released.
     {
