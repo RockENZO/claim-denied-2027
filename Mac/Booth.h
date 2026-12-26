@@ -13,6 +13,7 @@ static AVAudioPlayer *host,*monitor;
 static bool paused=false;
 static int level=2;
 static double next[Count],slate=4;
+static int waiting=-1,rung=-1;static double due=0;   // a call that rings once the host has finished
 // A line without a recording stays a caption.
 static AVAudioPlayer *clip(int line){
     if(!bank[line]){
@@ -22,7 +23,7 @@ static AVAudioPlayer *clip(int line){
     return bank[line];
 }
 static void clear(){
-    [host stop];[monitor stop];host=nil;monitor=nil;paused=false;slate=4;
+    [host stop];[monitor stop];host=nil;monitor=nil;paused=false;slate=4;waiting=-1;
 }
 static void say(Cue cue){
     if(!saveEnabled||!level)return;
@@ -39,6 +40,21 @@ static void verdict(Script::Moment m){
     if(!v.aloud)return;
     host=clip(v.line);host.currentTime=0;host.volume=level*.42f;
     [host playAtTime:host.deviceCurrentTime+.45];   // let the settlement sting land first
+}
+// The production office rings once about each booking: when its shift has come, and again if it was missed.
+// Returns the line, so the screen can say the same thing, or -1 when there is no news.
+static int ring(double delay){
+    auto &p=life.plan;int what=-1;
+    if(p.miss.event>=0)what=p.miss.dropped?Script::Dropped:p.moved+1>=Schedule::chances?Script::LastChance:Script::Moved;
+    else if(p.calling())what=Script::OnCall+p.event;
+    int news=what<0?-1:(p.booked*8+p.moved)*16+what;
+    if(what<0||news==rung)return -1;
+    rung=news;waiting=Script::call(what);due=CACurrentMediaTime()+delay;return waiting;
+}
+static void answer(){
+    if(waiting<0||CACurrentMediaTime()<due||host.playing)return;
+    int line=waiting;waiting=-1;if(!saveEnabled||!level)return;
+    host=clip(line);host.currentTime=0;host.volume=level*.42f;[host play];
 }
 static NSString *caption(Script::Moment m){return @(script.caption(m));}
 static void volume(){

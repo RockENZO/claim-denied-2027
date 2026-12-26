@@ -355,7 +355,9 @@ static bool resultVisible(){
     }
     savedRoom=-1;
     Dark::rest();if(!neighborhood)makeTown();
-    self.scene=neighborhood;self.pointOfView=localCamera;syncTown();
+    self.scene=neighborhood;self.pointOfView=localCamera;
+    if(!district.indoors)Sheet::phone(.7);
+    syncTown();
     self.hud.needsDisplay=YES;
 }
 -(void)action:(int)k{
@@ -558,10 +560,11 @@ static bool resultVisible(){
         if(!confirmBuy&&!jobs){
             double start=district.travel,gait=district.strideBlend,seat=district.seat;
             auto was=district;
-            while(acc>=dt){district.step(horizontal(),vertical(),dt);acc-=dt;}
+            while(acc>=dt){district.step(horizontal(),vertical(),dt);if(!district.indoors)passers.step(district,darkness()>=.5);acc-=dt;}
+            Booth::answer();
             if(district.travel!=start)notice=nil;
             if(district.indoors)homeEvents(was);
-            if(fading||district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))||(motion.enabled&&!district.driving&&district.idle>0)){syncTown();self.hud.needsDisplay=YES;}
+            if(!district.indoors||fading||district.travel!=start||district.strideBlend!=gait||district.seat!=seat||(district.indoors&&(district.lean!=was.lean||(district.lean>0&&motion.enabled)||district.busy()||was.busy()||(district.seated&&motion.enabled)))||(motion.enabled&&!district.driving&&district.idle>0)){syncTown();self.hud.needsDisplay=YES;}
         }else acc=0;
         return acc;
     }
@@ -1268,6 +1271,43 @@ int main(int argc,char**argv){@autoreleasepool{
             auto dome=[NSBitmapImageRep imageRepWithData:nightCity().TIFFRepresentation];
             [[dome representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}] writeToFile:@".build/hour-sky.jpg" atomically:YES];
             printf("Hours: %d pictures\n",int(hours.size())*8);return 0;
+        }
+        if(argc>2&&!strcmp(argv[2],"crowd")){
+            // --district crowd [hour ...]: everybody on the street from the player's lens and from close by, a run at one of them,
+            // the cost of a frame with and without them, and when the phone rings.
+            Booth::level=0;motion.enabled=false;padUI=false;
+            std::vector<int> hours;for(int i=3;i<argc;i++)hours.push_back(atoi(argv[i])%24);if(hours.empty())hours={12,1};
+            for(int hour:hours){
+                life=Career{};life.cash=9000;life.salt=721;life.plan.clock=24+(hour+17)%24;life.plan.book(life.salt,1);
+                [view enterTown];notice=nil;passers=Passers{};bool night=darkness()>=.5;
+                auto pass=[&](double seconds,double x=0,double y=0){for(int i=0;i<seconds*120;i++){district.step(x,y,dt);passers.step(district,night);if(i%4==0)syncTown();}syncTown();};
+                auto near=[&](int who,double turn,double far,NSString *name){
+                    auto &w=passers.people[who];V f=Passers::facing(w.yaw+turn);[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                    localCamera.position=xyz(w.p+f*far+V{0,1.45,0});localCamera.camera.fieldOfView=36;[localCamera lookAt:xyz(w.p+V{0,.95,0}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];[SCNTransaction commit];view.hud.alphaValue=0;[SCNTransaction flush];(void)view.snapshot;
+                    auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];[[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}]writeToFile:[NSString stringWithFormat:@".build/%@.jpg",name] atomically:YES];view.hud.alphaValue=1;
+                };
+                for(int who=0;who<Passers::crowd;who++)if(Passers::beats[who].night==night){
+                    auto &w=passers.people[who];district.x=w.p.x*.45;district.distance=std::clamp(-w.p.z-5.,0.,150.);pass(1.2);
+                    shot([NSString stringWithFormat:@"crowd-%02d-%d",hour,who]);near(who,.7,2.7,[NSString stringWithFormat:@"crowd-%02d-%d-near",hour,who]);
+                }
+                int who=night?6:0;auto &w=passers.people[who];district.x=w.p.x*.6;district.distance=std::clamp(-w.p.z-3.6,0.,150.);int dodged=0;
+                for(int i=0;i<240&&dodged<45;i++){V go=unit(V{w.p.x-district.x,0,w.p.z+district.distance});district.step(go.x,-go.z,dt);passers.step(district,night);dodged+=w.state==Passers::Person::Dodge;if(i%2==0)syncTown();if(dodged==30)near(who,.9,3.2,[NSString stringWithFormat:@"crowd-%02d-dodge",hour]);}
+                assert(dodged);
+                double cost[2]={};for(int k=0;k<240;k++)@autoreleasepool{bool with=k%2;passers.step(district,night);if(!with)for(auto &b:strollers)b.hidden=YES;
+                    double from=CACurrentMediaTime();if(with)syncPassers(district,district.x<0?V{-4,3,-district.distance+6}:V{4,3,-district.distance+6},darkness());cost[with]+=CACurrentMediaTime()-from;}
+                printf("%02d:00 %d people out, %.2f ms a frame to pose them\n",hour,Passers::crowd/2,(cost[1]-cost[0])/120*1000);
+            }
+            // The phone: once per booking, once more when it is lost, never for news already heard.
+            life=Career{};life.salt=721;life.plan.book(life.salt,1,true);Booth::rung=-1;
+            for(int what=0;what<Schedule::events;what++){
+                life.plan.event=what;Booth::rung=-1;[view enterTown];assert(notice&&detail()&&Booth::waiting==Claims::Commentary::call(what));
+                [view.hud display];if(what==0)shot(@"crowd-call");[view enterTown];assert(!notice&&Booth::waiting<0);
+            }
+            for(int k=0;k<3;k++){
+                life.plan.pass(24*(k+1),Schedule::Slept,life.salt,1);assert(life.plan.miss.event>=0);
+                [view enterTown];assert(notice&&Booth::waiting==Claims::Commentary::call(Claims::Commentary::Moved+k));[view enterTown];assert(!notice);
+            }
+            puts("Crowd passed");return 0;
         }
         if(!strcmp(argv[1],"--homes")){
             Booth::level=0;

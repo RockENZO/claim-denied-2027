@@ -47,6 +47,12 @@ int main(){
             for(int i:pool)assert(count[i]==60/int(pool.size()));
         }
     }
+    // The phone: one line per event and three about lost bookings, all recorded, none shared with an ending.
+    for(int what=0;what<C::CallCount;what++){
+        int i=C::call(what);assert(i>10&&i<int(all.size())&&!std::strncmp(all[i].clip,"call-",5));
+        assert(seconds(std::string("Assets/Booth/")+all[i].clip+".wav")>0);
+        assert(used.insert(i).second);
+    }
     for(int i=11;i<int(all.size());i++)assert(used.count(i));   // no orphan clips
     // An evening of random endings, one every 20 s.
     C c;std::vector<double> said(all.size(),-1e9);uint32_t s=7;int aloud=0,echo=0,last=-1;

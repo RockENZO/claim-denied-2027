@@ -1,4 +1,4 @@
-// --nights [hour ...] | --nights cost [n] | --nights seen
+// --nights [event] [hour ...] | --nights cost [n] | --nights gpu [event] | --nights seen
 // Every event from the same lens at several hours, or snapshot cost by day and by night in turn.
 static int nightCheck(Play *view,int argc,char **argv){
     assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;padUI=false;helmet=false;
@@ -36,8 +36,53 @@ static int nightCheck(Play *view,int argc,char **argv){
         }
         return 0;
     }
+    if(argc>2&&!strcmp(argv[2],"gpu")){
+        // What the lights cost: the same still frame drawn back to back off screen, with parts of the rig taken away in turn.
+        // CPU is the time to encode one frame, GPU is Metal's own clock.
+        const char *only=argc>3?argv[3]:nullptr;view.rendersContinuously=NO;
+        const int wide=2304,high=1296;
+        auto device=view.device;auto queue=[device newCommandQueue];
+        auto kind=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:wide height:high mipmapped:NO];
+        kind.usage=MTLTextureUsageRenderTarget;kind.storageMode=MTLStorageModePrivate;auto flat=[device newTextureWithDescriptor:kind];
+        kind.textureType=MTLTextureType2DMultisample;kind.sampleCount=4;auto colour=[device newTextureWithDescriptor:kind];
+        kind.pixelFormat=MTLPixelFormatDepth32Float;auto depth=[device newTextureWithDescriptor:kind];
+        auto pass=[MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture=colour;pass.colorAttachments[0].resolveTexture=flat;pass.colorAttachments[0].loadAction=MTLLoadActionClear;pass.colorAttachments[0].storeAction=MTLStoreActionMultisampleResolve;
+        pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+        for(auto &t:takes){
+            if(only&&strcmp(only,t.name))continue;
+            const char *names[]={"day","night","no lamp shadow","no fixed lights","no carried lights"};
+            std::vector<double> cpu[5],gpu[5];int nodes=0;
+            for(int pass3=0;pass3<4;pass3++)for(int v=0;v<5;v++)@autoreleasepool{
+                Dark::hourOverride=v?1:12;run(t,t.at[1]);auto &r=Dark::rig(Dark::current());
+                [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                if(v==2)r.lamp.light.castsShadow=NO;if(v==3)r.lit.hidden=YES;if(v==4)for(SCNNode *n in r.carried)n.hidden=YES;
+                [SCNTransaction commit];[SCNTransaction flush];
+                if(v==1&&!pass3){__block int count=0;auto tally=^(SCNNode *n,BOOL*){count+=int(n.geometry.geometryElementCount);};
+                    [r.lit enumerateHierarchyUsingBlock:tally];for(SCNNode *c in r.carried)[c enumerateHierarchyUsingBlock:tally];nodes=count;}
+                auto scene=view.scene;auto eye=view.pointOfView;view.scene=nil;
+                auto renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=scene;renderer.pointOfView=eye;
+                for(int i=0;i<46;i++)@autoreleasepool{
+                    auto buffer=[queue commandBuffer];double from=CACurrentMediaTime();
+                    [renderer renderAtTime:100+i/60. viewport:CGRectMake(0,0,wide,high) commandBuffer:buffer passDescriptor:pass];
+                    double spent=(CACurrentMediaTime()-from)*1000;[buffer commit];[buffer waitUntilCompleted];
+                    if(i<16)continue;cpu[v].push_back(spent);gpu[v].push_back((buffer.GPUEndTime-buffer.GPUStartTime)*1000);
+                }
+                view.scene=scene;view.pointOfView=eye;
+                [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                if(v==2)r.lamp.light.castsShadow=YES;if(v==3)r.lit.hidden=NO;
+                [SCNTransaction commit];r.level=-1;Dark::rest();
+            }
+            printf("%s, %d draws in the night rig\n",t.name,nodes);
+            for(int v=0;v<5;v++){auto mid=[](std::vector<double> &c,double u){std::sort(c.begin(),c.end());return c[size_t((c.size()-1)*u)];};
+                printf("  %-18s encode %5.2f p95 %5.2f   gpu %6.2f p95 %6.2f ms\n",names[v],mid(cpu[v],.5),mid(cpu[v],.95),mid(gpu[v],.5),mid(gpu[v],.95));}
+            fflush(stdout);
+        }
+        return 0;
+    }
     if(argc>2&&!strcmp(argv[2],"seen")){
         // How far things stand out: draw the frame with and without each one and compare the pixels it covers.
+        // The water is compared with the lit lining under it, not with the lawn round the pool.
         auto grey=[&]{
             [SCNTransaction flush];(void)view.snapshot;auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
             std::vector<float> v(rep.pixelsWide*rep.pixelsHigh);int per=int(rep.samplesPerPixel);
@@ -59,16 +104,19 @@ static int nightCheck(Play *view,int argc,char **argv){
         seen(takes[0],405,"performer",^{return actor;});seen(takes[0],405,"cart",^{return cart;});seen(takes[0],560,"box",^{return cargo[0];});
         seen(takes[1],430,"rival",^{return rivalActor;});
         seen(takes[2],111,"performer",^{return hero;});for(int i:{0,1,2})seen(takes[2],1,"boulder",^{return obstacles[i];});seen(takes[2],111,"gate flag",^{return pennants[0][0];});
-        seen(takes[3],190,"performer",^{return hero;});seen(takes[3],190,"pool",^{return waters[0];});seen(takes[3],330,"red car",^{return redWreck;});seen(takes[3],330,"workman",^{return locals[Yard::Mechanic];});
+        seen(takes[3],190,"performer",^{return hero;});seen(takes[3],190,"pool water",^{return waters[0];});seen(takes[3],330,"red car",^{return redWreck;});seen(takes[3],330,"workman",^{return locals[Yard::Mechanic];});
         seen(takes[4],300,"performer",^{return skater;});seen(takes[4],270,"barrier",^{return gates[0];});seen(takes[4],300,"pickup",^{return tug;});seen(takes[4],300,"parked car",^{return cars[4];});
         seen(takes[5],150,"own car",^{return dodgems[0];});seen(takes[5],150,"rival car",^{return dodgems[1];});seen(takes[5],150,"far car",^{return dodgems[2];});for(int i:{3,9,15,21})seen(takes[5],150,"vent",^{return vents[i];});
         seen(takes[6],265,"cart",^{return Links::car;});for(int i=0;i<5;i++)seen(takes[6],1,"keeper",^{return Links::keepers[i];});seen(takes[6],265,"flag 1",^{return Links::pins[0];});for(int i:{0,1,2})seen(takes[6],265,"sign",^{return Links::boards[i];});seen(takes[6],265,"statue",^{return Links::balls[0];});
         printf("Hard to see at night: %d\n",faint);return 0;
     }
-    std::vector<int> hours;for(int i=2;i<argc;i++)hours.push_back(atoi(argv[i])%24);if(hours.empty())hours={12,18,1};
-    for(auto &t:takes)for(int hour:hours)for(int k=0;k<int(t.at.size());k++)@autoreleasepool{
+    // An event's name limits the pictures to that one, and skips the rest of the check.
+    const char *one=nullptr;for(int i=2;i<argc;i++)if(!isdigit(argv[i][0]))one=argv[i];
+    std::vector<int> hours;for(int i=2;i<argc;i++)if(isdigit(argv[i][0]))hours.push_back(atoi(argv[i])%24);if(hours.empty())hours={12,18,1};
+    for(auto &t:takes)if(!one||!strcmp(one,t.name))for(int hour:hours)for(int k=0;k<int(t.at.size());k++)@autoreleasepool{
         Dark::hourOverride=hour;run(t,t.at[k]);picture([NSString stringWithFormat:@"%s-%d-%02d",t.name,k,hour],false);
     }
+    if(one)return 0;
     // The reaction window and the menu follow the hour, and a replay keeps the light it was shot in.
     for(int hour:hours){
         Dark::hourOverride=hour;run(takes[4],300);picture([NSString stringWithFormat:@"window-%02d",hour],true);
@@ -90,6 +138,7 @@ static int nightCheck(Play *view,int argc,char **argv){
         assert(r.key.light.intensity==r.keyLevel&&r.fill.light.intensity==r.fillLevel&&[r.key.light.color isEqual:r.keyTint]&&[r.fill.light.color isEqual:r.fillTint]);
         assert(r.scene.lightingEnvironment.intensity==r.env&&r.scene.fogStartDistance==r.from&&r.scene.fogEndDistance==r.to&&[r.scene.fogColor isEqual:r.haze]);
         for(SCNNode *n in r.carried)assert(n.hidden);for(auto &d:r.dimmers)assert(d.map.intensity==d.day);
+        for(auto &f:r.floods)assert([[f.paint valueForKey:@"flood"] floatValue]==0);
     }
     puts("Night sets passed");return 0;
 }

@@ -77,6 +77,8 @@ static SCNNode *pool(SCNNode *parent,V at,double w,double d,int color,double str
             NSColor *hot=[rgb(0) blendedColorWithFraction:strength ofColor:rgb(color)],*mid=[rgb(0) blendedColorWithFraction:strength*.38 ofColor:rgb(color)];
             [[[NSGradient alloc]initWithColorsAndLocations:hot,0.,mid,.45,rgb(0),1.,nil] drawFromCenter:NSMakePoint(64,64) radius:0 toCenter:NSMakePoint(64,64) radius:63 options:0];
         });
+        // With an alpha the haze is added over the whole plane, and its edge shows on dark ground. Nothing is left before the plane ends.
+        m.shaderModifiers=@{SCNShaderModifierEntryPointFragment:@"#pragma body\n_output.color=float4(_output.color.rgb*(1.0-smoothstep(0.55,0.95,2.0*length(_surface.diffuseTexcoord-float2(0.5)))),0.0);"};
         paints[key]=m;
     }
     auto n=[SCNNode nodeWithGeometry:[SCNPlane planeWithWidth:w height:d]];n.geometry.firstMaterial=m;

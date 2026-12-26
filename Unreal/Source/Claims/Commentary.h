@@ -71,11 +71,25 @@ struct Commentary {
             {"golf-bail",Ryan,"The cart kept your deposit."},
             {"golf-time",Aiden,"Your membership lasted ninety seconds."},
             {"golf-roll",Ryan,"Nice roll. Wrong ball."},
+            // The production office on the phone, in the order of the call sheet, then what became of the booking.
+            {"call-checkout",Ryan,"You’re on call. The boxes are waiting."},
+            {"call-downhill",Ryan,"You’re on call. The mountain has an opening."},
+            {"call-airmail",Aiden,"You’re on call. Please sign for yourself."},
+            {"call-rushhour",Ryan,"You’re on call. The pickup won’t wait."},
+            {"call-riot",Ryan,"You’re on call. Three drivers want your spot."},
+            {"call-parole",Aiden,"You’re on call. The golf club regrets it already."},
+            {"call-duel",Ryan,"You’re on call. Ed is already warming up."},
+            {"call-moved",Aiden,"You missed the call. So did your fee."},
+            {"call-last",Aiden,"Last chance. They are measuring your understudy."},
+            {"call-dropped",Aiden,"Your job went to somebody punctual."},
         };
         return all;
     }
     enum Moment {CartWon,CartParked,CartPassenger,CartLost,DuelWon,DuelLost,DuelTied,RoundWon,RoundLost,RoundTied,
         HillWon,HillGold,HillLost,AirWon,AirLost,Public,TowCar,TowWon,TowReleased,TowLost,RiotFell,RiotWon,RiotBailed,RiotTime,GolfBail,GolfTime,GolfRoll,MomentCount};
+    // Phone calls about the booking. The first ones follow the events on the call sheet.
+    enum Call {OnCall,Moved=7,LastChance,Dropped,CallCount};
+    static int call(int what){static const int first=find("call-checkout");return first+what;}
     static int find(const std::string &clip){
         auto &all=lines();
         for(int i=0;i<int(all.size());i++)if(clip==all[i].clip)return i;

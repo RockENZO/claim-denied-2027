@@ -18,10 +18,11 @@ static const Look looks[]={
     {165,0xa3b8f4,185,0x8fa5d6,.10,0x0c131d,46,260, 1200,0xfff3e0,34,84,{-6.,13.,7.},10.},
 };
 struct Dimmer {SCNMaterialProperty *map;double day,night;};
+struct Flood {SCNMaterial *paint;double night;};
 struct Rig {
     SCNScene *scene=nil;SCNNode *key=nil,*fill=nil,*dome=nil,*lit=nil,*lamp=nil;
     double keyLevel=0,fillLevel=0,env=0,from=0,to=0;NSColor *keyTint=nil,*fillTint=nil,*haze=nil;SCNNode *day=nil;NSInteger order=0;BOOL deep=NO;
-    NSMutableArray<SCNNode*> *carried=nil;std::vector<Dimmer> dimmers;
+    NSMutableArray<SCNNode*> *carried=nil;std::vector<Dimmer> dimmers;std::vector<Flood> floods;
     double level=0;
 };
 static Rig rigs[5];
@@ -66,43 +67,116 @@ static NSImage *starry(NSImage *day,bool land,int glow){
 }
 
 // ---- Things that glow ----
-// Haze is added to additive paint as well, which would outline every pool as a grey card. These skip it
-// and thin out with distance instead. Alpha stays 0: ambient occlusion takes an opaque card for a step in the ground.
-static SCNNode *glowPool(SCNNode *parent,V at,double w,double d,int color,double strength){
-    static NSMutableDictionary *paints=[NSMutableDictionary dictionary];
-    auto n=pool(parent,at,w,d,color,strength);
-    NSString *key=[NSString stringWithFormat:@"%06x-%.2f",color,strength];SCNMaterial *m=paints[key];
-    if(!m){
-        m=[n.geometry.firstMaterial copy];
-        m.shaderModifiers=@{SCNShaderModifierEntryPointFragment:@"#pragma body\n_output.color=float4(_surface.diffuse.rgb*exp(-length(_surface.position)*0.008),0.0);"};
-        paints[key]=m;
-    }
-    n.geometry.firstMaterial=m;return n;
+static float straight(double c){return float(c<=.04045?c/12.92:std::pow((c+.055)/1.055,2.4));}
+// The light a painted colour gives off once dimmed to this strength.
+static F3 linear(int hex,double strength=1){
+    auto c=[[rgb(0) blendedColorWithFraction:strength ofColor:rgb(hex)] colorUsingColorSpace:NSColorSpace.sRGBColorSpace];
+    return {straight(c.redComponent),straight(c.greenComponent),straight(c.blueComponent)};
 }
-static SCNNode *bulb(SCNNode *to,V p,V s,int tint){auto n=box(to,p,s,0,std::min({s.x,s.y,s.z})*.3);n.geometry.firstMaterial=shining(tint);n.castsShadow=NO;return n;}
-// Soft flare round a lamp. It turns to the lens, so it cannot be merged with the rest.
-static SCNNode *halo(SCNNode *to,V p,double size,int tint,double strength=.5){
-    auto n=glowPool(to,p,size,size,tint,strength);n.eulerAngles=xyz({0,0,0});n.constraints=@[[SCNBillboardConstraint billboardConstraint]];return n;
+// All additive light of one cell, or of one car, is a single mesh: the colour is in the vertices, so one paint serves
+// every lamp. Haze is added to additive paint as well, which would outline each pool as a grey card. This paint skips it
+// and thins out with distance instead. Alpha stays 0: ambient occlusion takes an opaque card for a step in the ground.
+static SCNMaterial *glowPaint(){
+    static SCNMaterial *m=nil;if(m)return m;
+    m=[SCNMaterial material];m.lightingModelName=SCNLightingModelConstant;m.blendMode=SCNBlendModeAdd;m.writesToDepthBuffer=NO;
+    // The street's pools of light, at a typical strength, set the fall-off: read one back and bring its middle up to white.
+    auto stage=[SCNNode node];NSImage *art=pool(stage,{},1,1,0xffffff,.46).geometry.firstMaterial.diffuse.contents;constexpr int N=128;
+    auto rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:N pixelsHigh:N bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSCalibratedRGBColorSpace bytesPerRow:4*N bitsPerPixel:32];
+    rep=[rep bitmapImageRepByRetaggingWithColorSpace:NSColorSpace.sRGBColorSpace];
+    [NSGraphicsContext saveGraphicsState];NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    [art drawInRect:NSMakeRect(0,0,N,N)];[NSGraphicsContext restoreGraphicsState];
+    auto px=rep.bitmapData;const NSInteger row=rep.bytesPerRow;const float full=straight(px[N/2*row+N/2*4]/255.);
+    for(int y=0;y<N;y++)for(int x=0;x<N;x++){auto p=px+y*row+4*x;double v=std::min(1.f,straight(p[0]/255.)/full);
+        v=v<=.0031308?12.92*v:1.055*std::pow(v,1/2.4)-.055;p[0]=p[1]=p[2]=(unsigned char)std::lround(255*v);p[3]=255;}
+    auto image=[[NSImage alloc]initWithSize:NSMakeSize(N,N)];[image addRepresentation:rep];m.diffuse.contents=image;
+    // Which way a flare's corner reaches across the screen is in the normal, how far is in the alpha. Light lying on something reaches nowhere.
+    m.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:@"#pragma body\n"
+            "float2 reach=normalize(_geometry.normal.xy+float2(0.00001,0.0))*(_geometry.color.a*8.0);\n"
+            "_geometry.position.xyz+=(scn_node.inverseModelViewTransform*float4(reach,0.0,0.0)).xyz;\n"
+            "_geometry.normal=float3(0.0,0.0,1.0);_geometry.color.a=1.0;\n",
+        SCNShaderModifierEntryPointFragment:@"#pragma body\n_output.color=float4(_surface.diffuse.rgb*exp(-length(_surface.position)*0.008),0.0);"};
+    return m;
+}
+struct Glow {
+    std::vector<SCNVector3> at,reach;std::vector<CGPoint> uv;std::vector<float> tint;std::vector<unsigned> tri;double wide=0;
+    void corners(int color,double strength,double far=0){
+        unsigned k=unsigned(uv.size());F3 c=linear(color,strength);
+        for(int i=0;i<4;i++){uv.push_back(CGPointMake(i==1||i==2,i>1));tint.insert(tint.end(),{c.x,c.y,c.z,float(far/8)});}
+        tri.insert(tri.end(),{k,k+1,k+2,k,k+2,k+3});
+    }
+    // Light lying on a surface that spans r and u, half a width each. It faces r x u.
+    void lay(V c,V r,V u,int color,double strength){
+        for(int i=0;i<4;i++){at.push_back(xyz(c+r*(i==1||i==2?1:-1)+u*(i>1?1:-1)));reach.push_back(SCNVector3Make(0,0,1));}
+        corners(color,strength);
+    }
+    void floor(V c,double w,double d,int color,double strength){lay(c,{w/2,0,0},{0,0,-d/2},color,strength);}
+    // Soft flare round a lamp. It turns to the lens in the vertex shader.
+    void halo(V c,double size,int color,double strength=.5){
+        for(int i=0;i<4;i++){at.push_back(xyz(c));reach.push_back(SCNVector3Make(i==1||i==2?M_SQRT1_2:-M_SQRT1_2,i>1?M_SQRT1_2:-M_SQRT1_2,0));}
+        corners(color,strength,size*M_SQRT1_2);wide=std::max(wide,size*.71);
+    }
+    SCNNode *hang(SCNNode *to)const{
+        if(at.empty())return nil;
+        auto paint=[SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:tint.data() length:tint.size()*4] semantic:SCNGeometrySourceSemanticColor vectorCount:at.size() floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16];
+        auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+        auto g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:at.data() count:at.size()],[SCNGeometrySource geometrySourceWithNormals:reach.data() count:at.size()],
+            [SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()],paint] elements:@[el]];
+        g.firstMaterial=glowPaint();auto n=[SCNNode nodeWithGeometry:g];n.castsShadow=NO;
+        // Flares reach past their own points.
+        SCNVector3 lo,hi;[g getBoundingBoxMin:&lo max:&hi];
+        lo=SCNVector3Make(lo.x-wide,lo.y-wide,lo.z-wide);hi=SCNVector3Make(hi.x+wide,hi.y+wide,hi.z+wide);[n setBoundingBoxMin:&lo max:&hi];
+        [to addChildNode:n];return n;
+    }
+};
+// Bulbs share a paint the same way, and so does the ironwork. Unlit, so only the outline of the rounded box counts.
+static SCNNode *bulb(SCNNode *to,V p,V s,int tint){
+    static SCNMaterial *m=nil;if(!m){m=[SCNMaterial material];m.lightingModelName=SCNLightingModelConstant;m.diffuse.contents=NSColor.whiteColor;m.doubleSided=YES;}
+    const double half[]={s.x/2,s.y/2,s.z/2},round=std::min({s.x,s.y,s.z})*.3;
+    std::vector<SCNVector3> at;std::vector<unsigned> tri;
+    // Three points at every corner, one on each face that meets there.
+    for(int k=0;k<8;k++)for(int face=0;face<3;face++){double q[3];for(int i=0;i<3;i++)q[i]=(k>>i&1?1:-1)*(half[i]-(i==face?0:round));at.push_back(SCNVector3Make(q[0],q[1],q[2]));}
+    auto quad=[&](unsigned a,unsigned b,unsigned c,unsigned d){tri.insert(tri.end(),{a,b,c,a,c,d});};
+    for(int face=0;face<3;face++){
+        unsigned u=1u<<(face+1)%3,v=1u<<(face+2)%3,w=1u<<face;
+        for(unsigned side:{0u,w})quad(3*side+face,3*(side|u)+face,3*(side|u|v)+face,3*(side|v)+face);
+        for(unsigned k:{0u,u,v,u|v}){unsigned n1=(face+1)%3,n2=(face+2)%3;quad(3*k+n1,3*(k|w)+n1,3*(k|w)+n2,3*k+n2);}
+    }
+    for(unsigned k=0;k<8;k++)tri.insert(tri.end(),{3*k,3*k+1,3*k+2});
+    F3 c=linear(tint);std::vector<float> rgba;for(size_t i=0;i<at.size();i++)rgba.insert(rgba.end(),{c.x,c.y,c.z,1.f});
+    auto paint=[SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:rgba.data() length:rgba.size()*4] semantic:SCNGeometrySourceSemanticColor vectorCount:at.size() floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16];
+    auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+    auto g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:at.data() count:at.size()],paint] elements:@[el]];
+    g.firstMaterial=m;auto n=[SCNNode nodeWithGeometry:g];n.position=xyz(p);n.castsShadow=NO;[to addChildNode:n];return n;
+}
+static SCNNode *iron(SCNNode *n){
+    static SCNMaterial *m=nil;if(!m){m=[SCNMaterial material];m.lightingModelName=SCNLightingModelBlinn;m.diffuse.contents=rgb(0x2a2e32);}
+    n.geometry.firstMaterial=m;return n;
 }
 // Fixed light is collected in 48 m cells and each cell is merged.
 struct Wiring {
-    SCNNode *lit;std::map<std::pair<int,int>,SCNNode*> cells;int seed;
+    typedef std::pair<int,int> Cell;
+    SCNNode *lit;std::map<Cell,SCNNode*> cells;std::map<Cell,Glow> glows;int seed;
     Wiring(SCNNode *n,int s):lit(n),seed(s){}
-    SCNNode *at(V p){auto &n=cells[{int(std::floor(p.x/48)),int(std::floor(p.z/48))}];if(!n)n=node(lit,nil,{},0);return n;}
+    static Cell cell(V p){return {int(std::floor(p.x/48)),int(std::floor(p.z/48))};}
+    SCNNode *at(V p){auto &n=cells[cell(p)];if(!n)n=node(lit,nil,{},0);return n;}
+    Glow &glow(V p){return glows[cell(p)];}
     void window(V p,double w,double h,double yaw){litWindow(at(p),p,w,h,yaw,seed++);}
     void lamp(V p,V s,int tint){bulb(at(p),p,s,tint);}
-    void spill(V p,double w,double d,int tint,double strength){glowPool(at(p),p,w,d,tint,strength);}
-    void post(V foot,double tall,int tint=0x2c3034){pipe3(at(foot),foot,foot+V{0,tall,0},.055,tint);}
+    void spill(V p,double w,double d,int tint,double strength){glow(p).floor(p,w,d,tint,strength);}
+    void halo(V p,double size,int tint,double strength=.5){glow(p).halo(p,size,tint,strength);}
+    void bar(V a,V b,double r){iron(pipe3(at(a),a,b,r,0));}
+    void post(V foot,double tall){bar(foot,foot+V{0,tall,0},.055);}
     // A crew work light: a mast with a bank of four, facing `toward`.
     void mast(V foot,double tall,V toward,int tint=0xf3f6ff){
         post(foot,tall);V top=foot+V{0,tall,0},f=unit(V{toward.x-foot.x,0,toward.z-foot.z}),r={-f.z,0,f.x};double yaw=std::atan2(f.x,f.z);
-        auto bar=box(at(foot),top,{1.5,.07,.07},0x2c3034);bar.eulerAngles=xyz({0,yaw,0});
+        iron(box(at(foot),top,{1.5,.07,.07},0)).eulerAngles=xyz({0,yaw,0});
         for(int k=0;k<4;k++){V c=top+r*((k-1.5)*.36)+V{0,k%2?.17:-.17,0};
-            auto shell=box(at(foot),c-f*.07,{.31,.27,.14},0x22262a);shell.eulerAngles=xyz({0,yaw,0});
+            iron(box(at(foot),c-f*.07,{.31,.27,.14},0)).eulerAngles=xyz({0,yaw,0});
             auto face=bulb(at(foot),c+f*.02,{.26,.22,.05},tint);face.eulerAngles=xyz({0,yaw,0});}
-        halo(lit,top+f*.2,3.4,tint,.46);
+        halo(top+f*.2,3.4,tint,.46);
     }
-    void finish(){for(auto &c:cells){auto n=c.second.flattenedClone;n.castsShadow=NO;[lit addChildNode:n];[c.second removeFromParentNode];}}
+    void finish(){for(auto &c:cells){auto n=c.second.flattenedClone;n.castsShadow=NO;[lit addChildNode:n];[c.second removeFromParentNode];}
+        for(auto &g:glows)g.second.hang(lit);}
 };
 // Head and tail lamps on anything with wheels, from its own outline. nose: which way it drives in its own space.
 static void vehicleLamps(Rig &r,SCNNode *car,V nose,double throwLength=11,bool beam=true){
@@ -111,22 +185,33 @@ static void vehicleLamps(Rig &r,SCNNode *car,V nose,double throwLength=11,bool b
     double front=along?(nose.x>0?hi.x:-lo.x):(nose.z>0?hi.z:-lo.z),back=along?(nose.x>0?-lo.x:hi.x):(nose.z>0?-lo.z:hi.z);
     double high=lo.y+std::min(.70,(hi.y-lo.y)*.42);
     auto n=node(car,nil,{},0);n.hidden=YES;[r.carried addObject:n];
-    auto put=[&](double forward,double side){return along?V{nose.x*forward,high,mid+side}:V{mid+side,high,nose.z*forward};};
+    Glow g;auto put=[&](double forward,double side){return along?V{nose.x*forward,high,mid+side}:V{mid+side,high,nose.z*forward};};
     for(double s:{-1.,1.}){
         double x=s*wide*.34;V size=along?V{.05,.10,.17}:V{.17,.10,.05};
         bulb(n,put(front-.005,x),size,0xfff3d4);bulb(n,put(-back+.005,x),size,0xff2418);
-        halo(n,put(front+.06,x),.95,0xffe9bd,.55);halo(n,put(-back-.06,x),.6,0xff2a1c,.42);
-        if(beam){V p=put(front+throwLength*.47,x);p.y=lo.y+.035;glowPool(n,p,along?throwLength:3.1,along?3.1:throwLength,0xffedc4,.50);}
+        g.halo(put(front+.06,x),.95,0xffe9bd,.55);g.halo(put(-back-.06,x),.6,0xff2a1c,.42);
+        if(beam){V p=put(front+throwLength*.47,x);p.y=lo.y+.035;g.floor(p,along?throwLength:3.1,along?3.1:throwLength,0xffedc4,.50);}
     }
+    g.hang(n);
 }
 
+// A crew lamp trained on one thing from `toward`, worked out in its own paint: no light, no shadow pass. By day it adds nothing.
+static void trained(Rig &r,SCNMaterial *m,V toward,int tint,double strength){
+    for(auto &f:r.floods)if(f.paint==m)return;
+    auto mods=[NSMutableDictionary dictionaryWithDictionary:m.shaderModifiers?:@{}];V d=unit(toward);F3 c=linear(tint);
+    NSString *was=[mods[SCNShaderModifierEntryPointSurface]?:@"" stringByReplacingOccurrencesOfString:@"#pragma body\n" withString:@""];
+    mods[SCNShaderModifierEntryPointSurface]=[NSString stringWithFormat:@"#pragma arguments\nfloat flood;\n#pragma body\n%@"
+        "float facing=dot(_surface.normal,normalize((scn_frame.viewTransform*float4(%.4f,%.4f,%.4f,0.0)).xyz));\n"
+        "_surface.emission.rgb+=_surface.diffuse.rgb*float3(%.4f,%.4f,%.4f)*(flood*smoothstep(-0.15,1.0,facing));\n",was,d.x,d.y,d.z,c.x,c.y,c.z];
+    m.shaderModifiers=mods;[m setValue:@0.f forKey:@"flood"];r.floods.push_back({m,strength});
+}
 // ---- Set by set ----
 static void wireCheckout(Rig &r){
     Wiring w(r.lit,2000);
     for(double s:{-1.,1.})for(int i=0;i<8;i++){double z=6-10*i;
         w.lamp({s*7.655,.48,z},{.045,.09,.205},0xffb765);w.spill({s*6.7,.0125,z},3.0,5.4,0xff9d45,.50);}
     // Hazard lamps along the stop. This is the line that matters.
-    for(int i=-7;i<=7;i+=2){w.lamp({i*1.,.46,-25.8},{.11,.09,.11},0xff3320);if(i%4==1||i%4==-3)halo(r.lit,{i*1.,.50,-25.72},.8,0xff3a22,.5);}
+    for(int i=-7;i<=7;i+=2){w.lamp({i*1.,.46,-25.8},{.11,.09,.11},0xff3320);if(i%4==1||i%4==-3)w.halo({i*1.,.50,-25.72},.8,0xff3a22,.5);}
     w.spill({0,.0128,-25.0},18,3.0,0xff3a20,.42);
     // The crew's light stands are on the neighbour's side. The other side belongs to the camera.
     for(double z:{-12.,-30.,-47.}){w.mast({8.5,0,z},5.4,{0,0,z});w.spill({3.2,.0122,z},13,15,0xdfe8ff,.20);}
@@ -150,15 +235,16 @@ static void wireDescent(Rig &r){
     // Yellow is the way through, red is rock.
     for(int gate=0;gate<3;gate++)for(int side=0;side<2;side++){
         double x=Canyon::lane(gate)+(side?2.1:-2.1),z=-Canyon::splits[gate];V p={x,Canyon::ground(x,z)+3.06,z};
-        w.lamp(p,{.17,.17,.17},0xffd34a);halo(r.lit,p,1.5,0xffc23a,.55);
-        auto flag=pennants[gate][side].geometry.firstMaterial;(void)flag;
-    }
+        w.lamp(p,{.17,.17,.17},0xffd34a);w.halo(p,1.5,0xffc23a,.55);
+            }
     for(int k=0;k<=16;k++){double u=k/16.,x=-6+12*u,sag=.55*4*u*(1-u);V p={x,Canyon::ground(6,-Canyon::finish)+4.95-sag,-Canyon::finish};
-        w.lamp(p,{.10,.12,.10},k%2?0xfff0c8:0xffb84d);if(k%4==0)halo(r.lit,p,1.0,0xffdf9a,.4);}
+        w.lamp(p,{.10,.12,.10},k%2?0xfff0c8:0xffb84d);if(k%4==0)w.halo(p,1.0,0xffdf9a,.4);}
+    // The masts face uphill, so they catch the side of every rock a performer is about to meet.
+    SCNMaterial *caught=[obstacles[0].geometry.firstMaterial copy];trained(r,caught,{0,.55,1},0xfff2dc,.75);
     for(int i=0;i<19;i++){
-        auto rock=obstacles[i];SCNVector3 lo,hi;[rock getBoundingBoxMin:&lo max:&hi];double k=1/rocks[i].r;
+        auto rock=obstacles[i];rock.geometry.firstMaterial=caught;SCNVector3 lo,hi;[rock getBoundingBoxMin:&lo max:&hi];double k=1/rocks[i].r;
         auto n=node(rock,nil,{(lo.x+hi.x)/2,hi.y,(lo.z+hi.z)/2},0);n.scale=xyz({k,k,k});n.hidden=YES;[r.carried addObject:n];
-        pipe3(n,{0,-.35,0},{0,.36,0},.018,0x2c3034);bulb(n,{0,.42,0},{.10,.17,.10},0xff4a26);halo(n,{0,.42,0},1.1,0xff4222,.55);
+        iron(pipe3(n,{0,-.35,0},{0,.36,0},.018,0));bulb(n,{0,.42,0},{.10,.17,.10},0xff4a26);Glow g;g.halo({0,.42,0},1.1,0xff4222,.55);g.hang(n);
     }
     w.finish();
 }
@@ -191,16 +277,24 @@ static void wireDelivery(Rig &r){
     w.spill({0,.05,2},17,17,0xffc27a,.26);w.mast({-13.6,0,-3},4.6,{0,0,-10},0xfff0d8);w.mast({13.6,0,-3},4.6,{0,0,-10},0xfff0d8);
     // The addresses on the docket each carry their own colour of light.
     V m=Yard::mat;double q=Yard::matHalf+.12;
-    for(double a:{-1.,1.})for(double b:{-1.,1.}){V p={m.x+a*q,m.y+.10,m.z+b*q};w.lamp(p,{.12,.08,.12},0x59b8ff);halo(r.lit,p,.8,0x4aa8ff,.5);}
+    for(double a:{-1.,1.})for(double b:{-1.,1.}){V p={m.x+a*q,m.y+.10,m.z+b*q};w.lamp(p,{.12,.08,.12},0x59b8ff);w.halo(p,.8,0x4aa8ff,.5);}
     w.spill({m.x,.05,m.z},9,9,0x3f8fe0,.55);
-    w.mast({-6.6,0,-33.3},5.0,{-.5,0,-27});w.spill({-.5,.06,-28.6},11,10,0xe9f0ff,.30);halo(r.lit,{-.5,3.75,-32.5},1.1,0xfff2d2,.5);w.lamp({-.5,3.74,-32.5},{.5,.07,.1},0xfff6e0);
+    w.mast({-6.6,0,-33.3},5.0,{-.5,0,-27});w.spill({-.5,.06,-28.6},11,10,0xe9f0ff,.30);w.halo({-.5,3.75,-32.5},1.1,0xfff2d2,.5);w.lamp({-.5,3.74,-32.5},{.5,.07,.1},0xfff6e0);
     w.lamp({9.5,3.44,-27.7},{.09,.05,6.2},0xffb0dc);w.spill({9.5,.80,-27.7},6.6,7.4,0xf06ab4,.60);w.spill({9.5,.06,-27.7},11,12,0xe066a8,.50);
-    V c=Yard::pool;w.spill({c.x,-.105,c.z},Yard::poolA*2,Yard::poolB*2,0x35c8e8,.55);w.spill({c.x,.06,c.z},Yard::poolA*2.9,Yard::poolB*3.1,0x2f9fc4,.22);
+    // Lamps under the water: the tiles glow through it and wash over the coping.
+    if(auto lido=[valley.rootNode childNodeWithName:@"lido" recursively:YES])for(int k:{0,2}){
+        auto m=lido.geometry.materials[k];m.emission.contents=m.diffuse.contents;m.emission.contentsTransform=m.diffuse.contentsTransform;
+        m.emission.wrapS=m.diffuse.wrapS;m.emission.wrapT=m.diffuse.wrapT;m.emission.intensity=0;r.dimmers.push_back({m.emission,0,.80});
+    }
+    V c=Yard::pool;w.spill({c.x,.075,c.z},Yard::poolA*2.9,Yard::poolB*3.1,0x2f9fc4,.30);
+    // The yard keeps a lamp on the red one, in case somebody wants to buy it.
+    w.mast({-13.4,0,-48.4},4.4,{-6.6,0,-55.6},0xfff0d8);w.spill({-6.4,.06,-54.6},13,9,0xffe2b8,.30);
+    for(SCNNode *n in redWreck.childNodes)if(n.geometry&&![n.name hasSuffix:@"Glass"]&&![n.name isEqualToString:@"wheel"]&&n.name)trained(r,n.geometry.firstMaterial,{-6.8,5,7.2},0xfff0d8,.50);
     w.lamp({9.755,.95,-40},{.02,1.6,.74},0xffc879);w.spill({8.6,.06,-40},3.4,4.0,0xffa850,.36);
-    w.spill({8,.06,-46.9},12.5,5.2,0xeaf3ff,.40);for(double x:{4.6,8.,11.4}){w.lamp({x,5.16,-47.72},{.5,.07,.16},0xfff2d6);halo(r.lit,{x,5.05,-47.6},1.4,0xffdca0,.4);}
+    w.spill({8,.06,-46.9},12.5,5.2,0xeaf3ff,.40);for(double x:{4.6,8.,11.4}){w.lamp({x,5.16,-47.72},{.5,.07,.16},0xfff2d6);w.halo({x,5.05,-47.6},1.4,0xffdca0,.4);}
     for(double x:{-52.,-34.,-17.,17.,34.,52.}){
-        w.post({x,0,-59.4},5.7);w.lamp({x,5.62,-60.7},{.24,.05,.62},0xffe0a6);pipe3(w.at({x,0,-59.4}),{x,5.7,-59.4},{x,5.72,-60.9},.045,0x2c3034);
-        halo(r.lit,{x,5.55,-60.7},1.7,0xffb866,.45);w.spill({x,.065,-63.4},15,10.5,0xff9d45,.42);
+        w.post({x,0,-59.4},5.7);w.lamp({x,5.62,-60.7},{.24,.05,.62},0xffe0a6);w.bar({x,5.7,-59.4},{x,5.72,-60.9},.045);
+        w.halo({x,5.55,-60.7},1.7,0xffb866,.45);w.spill({x,.065,-63.4},15,10.5,0xff9d45,.42);
     }
     for(double s:{-1.,1.})w.mast({s*13.8,0,-91.4},5.2,{0,0,-80});w.spill({-5,.09,-81.5},17,15,0xe3ebff,.24);
     for(int i=0;i<Yard::vehicleCount;i++)vehicleLamps(r,vehicles[i],{1,0,0},10);
@@ -225,8 +319,8 @@ static void wireAvenue(Rig &r){
     }
     for(int i=0;i<hurdleCount;i++){
         auto n=node(gates[i],nil,{},0);n.hidden=YES;[r.carried addObject:n];
-        for(double s:{-1.,1.}){bulb(n,{s*1.66,.60,0},{.16,.16,.16},0xffb01c);halo(n,{s*1.66,.62,0},1.15,0xffa012,.6);}
-        glowPool(n,{0,.03,1.3},5.2,3.2,0xff8a1c,.44);
+        Glow g;for(double s:{-1.,1.}){bulb(n,{s*1.66,.60,0},{.16,.16,.16},0xffb01c);g.halo({s*1.66,.62,0},1.15,0xffa012,.6);}
+        g.floor({0,.03,1.3},5.2,3.2,0xff8a1c,.44);g.hang(n);
     }
     // Parked cars are dark. The pickup carries the camera crew's lamp, so its beam points up the road.
     for(int i=0;i<trafficCount;i++)if(traffic[i].speed>0)vehicleLamps(r,cars[i],{0,0,-1},10);
@@ -249,35 +343,39 @@ static void wireDerby(Rig &r){
         }
     }
     for(auto car:dodgems){
-        auto n=node(car,nil,{},0);n.hidden=YES;[r.carried addObject:n];
+        auto n=node(car,nil,{},0);n.hidden=YES;[r.carried addObject:n];Glow g;
         for(double s:{-1.,1.}){
             V eye=Dodgem::skin(s*.44,.36),tail=Dodgem::skin(M_PI,.10)+V{s*.20,0,.045};
             auto lens=oval(n,eye,{.129,.075,.064},0);lens.geometry.firstMaterial=shining(0xfff3d4);lens.eulerAngles=xyz({0,-s*.44,0});
-            bulb(n,tail,{.14,.066,.03},0xff2a1c);halo(n,eye+V{s*.05,.02,-.12},.7,0xffe9bd,.5);
-            glowPool(n,{s*.42,.032,-3.7},2.2,5.4,0xffedc4,.46);
+            bulb(n,tail,{.14,.066,.03},0xff2a1c);g.halo(eye+V{s*.05,.02,-.12},.7,0xffe9bd,.5);
+            g.floor({s*.42,.032,-3.7},2.2,5.4,0xffedc4,.46);
         }
+        g.hang(n);
     }
     w.finish();
 }
 static void wireCourse(Rig &r){
     Wiring w(r.lit,7000);
-    auto lie=[](SCNNode *n,V p){V up=Golf::normal(p);n.simdOrientation=simd_mul(simd_quaternion(F3{0,1,0},point(up)),simd_quaternion(float(-M_PI_2),F3{1,0,0}));};
-    auto turf=[&](V p,double size,int tint,double strength){p=Links::surfaceAt(p);lie(glowPool(w.at(p),p+Golf::normal(p)*.06,size,size,tint,strength),p);};
+    auto turf=[&](V p,double size,int tint,double strength){
+        p=Links::surfaceAt(p);V up=Golf::normal(p);auto q=simd_mul(simd_quaternion(F3{0,1,0},point(up)),simd_quaternion(float(-M_PI_2),F3{1,0,0}));
+        auto span=[&](F3 d){F3 v=simd_act(q,d*float(size/2));return V{v.x,v.y,v.z};};
+        w.glow(p).lay(p+up*.06,span(F3{1,0,0}),span(F3{0,1,0}),tint,strength);
+    };
     for(int i=0;i<Golf::pinCount;i++){
         auto n=node(Links::pins[i],nil,{},0);n.hidden=YES;[r.carried addObject:n];
-        bulb(n,{0,3.12,0},{.15,.15,.15},0xffd873);halo(n,{0,3.12,0},1.5,0xffc24a,.55);
+        bulb(n,{0,3.12,0},{.15,.15,.15},0xffd873);Glow g;g.halo({0,3.12,0},1.5,0xffc24a,.55);g.hang(n);
         bulb(n,{0,1.5,0},{.075,2.2,.075},0xffe6ae);
         turf(Golf::holes[i],8.4,0xffc878,.40);
     }
     for(auto board:Links::boards){
         auto n=node(board,nil,{},0);n.hidden=YES;[r.carried addObject:n];
-        for(double s:{-1.,1.}){auto wash=glowPool(n,{0,1.45,s*.085},2.9,1.7,0xffdca8,.42);wash.eulerAngles=xyz({0,s>0?0:M_PI,0});}
+        Glow g;for(double s:{-1.,1.})g.lay({0,1.45,s*.085},{s*1.45,0,0},{0,.85,0},0xffdca8,.42);g.hang(n);
         for(double x:{-.7,.7})bulb(n,{x,2.11,.16},{.22,.06,.14},0xfff0cc);
     }
     // The ground staff work the night shift in head torches, so a target on foot can be picked out from the far side of the green.
     for(int i=0;i<Golf::crowd;i++)if(auto hat=Golf::posts[i].staff?Links::caps[i]:nil){
         auto n=node(hat,nil,{},0);n.hidden=YES;[r.carried addObject:n];
-        bulb(n,{.004,.735,.158},{.075,.05,.04},0xf2fbff);halo(n,{.004,.735,.20},1.15,0xcfeaff,.62);
+        bulb(n,{.004,.735,.158},{.075,.05,.04},0xf2fbff);Glow g;g.halo({.004,.735,.20},1.15,0xcfeaff,.62);g.hang(n);
         for(double x:{-.105,.105})bulb(n,{x,.72,.03},{.018,.022,.12},0xffc23a);
     }
     for(auto at:Golf::statues)turf(at,9,0xffb0a0,.34);
@@ -288,11 +386,11 @@ static void wireCourse(Rig &r){
     for(double z=-62;z<=62;z+=6){double x=16*sin(z*.081)+12;for(double s:{-1.,1.}){V p=Links::surfaceAt({x+s*2.0,0,z});if(std::abs(p.z-Golf::creek(p.x))<6)continue;
         w.lamp(p+V{0,.03,0},{.15,.05,.15},0xffd796);turf(p,1.9,0xffb45c,.36);}}
     for(int i=0;i<8;i++){double a=i*M_PI_4+.39;V p={64*cos(a),0,64*sin(a)};p=Links::surfaceAt(p);w.mast(p,9.5,{0,0,0});}
-    auto n=node(Links::car,nil,{},0);n.hidden=YES;[r.carried addObject:n];
+    auto n=node(Links::car,nil,{},0);n.hidden=YES;[r.carried addObject:n];Glow g;
     for(double s:{-1.,1.}){V eye={s*.42,.77,-1.225};auto lens=oval(n,eye,{.088,.063,.037},0);lens.geometry.firstMaterial=shining(0xfff3d4);lens.eulerAngles=xyz({.25,0,0});
-        halo(n,eye+V{0,0,-.08},.8,0xffe9bd,.5);glowPool(n,{s*.42,.09,-5.6},3.0,8.2,0xffedc4,.46);
+        g.halo(eye+V{0,0,-.08},.8,0xffe9bd,.5);g.floor({s*.42,.09,-5.6},3.0,8.2,0xffedc4,.46);
         bulb(n,{s*.40,.55,1.30},{.13,.07,.04},0xff2a1c);}
-    w.finish();
+    g.hang(n);w.finish();
 }
 static Rig &wired(Set s){
     auto &r=rig(s);auto scene=stageOf(s);if(r.scene==scene)return r;
@@ -316,7 +414,7 @@ static Rig &wired(Set s){
     r.dome=node(day,nil,{},0);r.dome.geometry=ball;r.dome.castsShadow=NO;r.dome.renderingOrder=-99;r.dome.hidden=YES;
     r.lamp=node(stage,nil,{},0);auto l=r.lamp.light=[SCNLight light];l.type=SCNLightTypeSpot;l.intensity=0;
     l.shadowMapSize=r.key.light.shadowMapSize;l.shadowRadius=3;l.shadowSampleCount=r.key.light.shadowSampleCount;l.shadowColor=[NSColor colorWithWhite:0 alpha:.72];
-    l.zNear=1;l.zFar=s==Delivery?100:70;l.attenuationStartDistance=s==Delivery?34:16;l.attenuationEndDistance=s==Delivery?100:58;l.attenuationFalloffExponent=1;r.lamp.hidden=YES;
+    l.zNear=1;l.zFar=s==Delivery?46:70;l.attenuationStartDistance=s==Delivery?34:16;l.attenuationEndDistance=s==Delivery?100:58;l.attenuationFalloffExponent=1;r.lamp.hidden=YES;
     // Painted scenery does not know the sun has gone.
     auto dim=[&](SCNMaterialProperty *p,double night){for(auto &d:r.dimmers)if(d.map==p)return;r.dimmers.push_back({p,p.intensity,night});};
     if(s==Avenue)dim(hills.geometry.firstMaterial.emission,.075);
@@ -348,6 +446,7 @@ static void apply(Rig &r,const Look &k,double n){
     r.lamp.hidden=glow<=0;auto l=r.lamp.light;l.intensity=k.lamp*glow;l.color=rgb(k.lampTint);l.spotInnerAngle=k.inner;l.spotOuterAngle=k.outer;
     if(l.castsShadow!=after)l.castsShadow=after;
     for(auto &d:r.dimmers)d.map.intensity=mix(d.day,d.night);
+    for(auto &f:r.floods)[f.paint setValue:@(float(f.night*glow)) forKey:@"flood"];
     [SCNTransaction commit];
 }
 static void follow(){

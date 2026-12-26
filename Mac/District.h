@@ -8,6 +8,7 @@ static NSArray *benefits=@[@"Clear all injuries",@"Own a sedan   /   drive anywh
 static int colors[]={0xae1733,0xc86b20,0x196663,0x403058};
 #include "Night.h"
 #include "Home.h"
+#include "Passersby.h"
 static void makeTown(){
     neighborhood=[SCNScene scene];auto stage=neighborhood.rootNode;
     localCamera=node(stage,nil,{},0);localCamera.camera=showLens();localCamera.camera.zFar=190;
@@ -101,6 +102,7 @@ static void makeTown(){
     resident=node(stage,nil,{},0);
     footShadow=oval(stage,{}, {.4,.006,.32},blackInk);footShadow.opacity=.28;
     ride=motor(stage,SedanB,0x255289,true);headlamps(ride);
+    makePassers(stage);
 }
 // Scans differ in how much cloth, rucksack or glove sits between bone and surface. Pose each performer once
 // against the pouf and the railing, read the skin back, and keep the correction.
@@ -312,6 +314,7 @@ static void syncTown(){
     panorama.scale=d.indoors?xyz({-.31,.31,.31}):sky.scale;
     panorama.eulerAngles=d.indoors?xyz({0,life.home?1.69:2.35,0}):sky.eulerAngles;
     lightTown(d,p);
+    syncPassers(d,eye,darkness());
     V centre=d.indoors?roomOrigin():p;
     townSun.position=xyz(centre+(d.indoors?V{4.2,7,-15}:V{-12,12,-7}));
     [townSun lookAt:xyz(centre)];panorama.position=xyz(eye);
@@ -453,5 +456,6 @@ static void townAction(int k){
         tell(@[Booth::text(Booth::Care),@"Keys are yours. Try the brakes.",@"Six takes. No drums.",Booth::text(Booth::Villa)][near],p!=Career::Hospital?nil:
              Sheet::missed()?:[NSString stringWithFormat:@"Discharged at %02d:00.",life.plan.hour()]);
         if(p==Career::Villa||p==Career::Hospital)Booth::say(p==Career::Villa?Booth::Villa:Booth::Care);
+        if(p==Career::Hospital)Sheet::phone(.4,false);   // after the ward has had its say
     }else notice=@"Not enough after reserving hospital costs.";
 }

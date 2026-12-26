@@ -44,3 +44,6 @@ clang++ -O2 -std=c++17 Tests/gait.cpp -o .build/gait
 
 clang++ -O2 -std=c++17 Tests/schedule.cpp -o .build/schedule
 .build/schedule
+
+clang++ -O2 -std=c++17 Tests/passers.cpp -o .build/passers
+.build/passers

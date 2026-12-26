@@ -347,7 +347,7 @@ static void makeYard(SCNNode *stage){
     auto tiles=drawn(128,128,^{wash(0,0,128,128,0x7fd3e0);for(int i=0;i<4;i++){wash(i*32,0,2,128,0xe9fbff,.7);wash(0,i*32,128,2,0xe9fbff,.7);}});
     auto shell=node(stage,[SCNCylinder cylinderWithRadius:1 height:Yard::poolDeep],{w.x,-Yard::poolDeep*.5,w.z},white);shell.scale=xyz({a,1,b});shell.castsShadow=NO;((SCNCylinder*)shell.geometry).radialSegmentCount=64;
     auto lining=tiled(tiles,26,5);lining.cullMode=SCNCullModeFront;lining.doubleSided=NO;auto base=tiled(tiles,16,16);base.cullMode=SCNCullModeFront;base.doubleSided=NO;auto none=[SCNMaterial material];none.transparency=0;none.writesToDepthBuffer=NO;
-    shell.geometry.materials=@[lining,none,base];
+    shell.geometry.materials=@[lining,none,base];shell.name=@"lido";
     for(int k=0;k<2;k++){
         V c=k?Yard::pond:Yard::pool;auto n=waters[k]=node(stage,[SCNCylinder cylinderWithRadius:1 height:.004],c,white);((SCNCylinder*)n.geometry).radialSegmentCount=64;
         n.scale=xyz({(k?Yard::pondA:a)*.99,1,(k?Yard::pondB:b)*.99});n.castsShadow=NO;auto sheet=n.geometry.firstMaterial;

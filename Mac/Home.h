@@ -175,7 +175,7 @@ static void homeEvents(const District &was){
         NSString *woke=[NSString stringWithFormat:@"%02d:00, day %d.",life.plan.hour(),life.plan.day()];
         if(NSString *lost=Sheet::missed())tell(lost,[NSString stringWithFormat:@"%@   %@",woke,slept]);
         else tell(slept,[NSString stringWithFormat:@"%@   Next call %@.",woke,Sheet::when(life.plan.slot)]);
-        restFade=motion.enabled?1:0;saveLife();
+        restFade=motion.enabled?1:0;Sheet::phone(motion.enabled?1.9:.4,false);saveLife();
     }
     if(!was.simmering()&&d.simmering())notice=nil;
     if(was.burner==d.burner)return;

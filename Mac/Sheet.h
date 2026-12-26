@@ -47,6 +47,12 @@ static NSString *missed(){
         m.why==Schedule::Care?[NSString stringWithFormat:@"%@ waited. The ward did not. %@",name,next]:
         [NSString stringWithFormat:@"Missed %@. %@",what,next];
 }
+// Pick up when the production office rings. What is said is also written down.
+static bool phone(double delay,bool written=true){
+    int line=Booth::ring(delay);if(line<0)return false;
+    auto &p=life.plan;if(written)tell(Booth::text(line),missed()?:[NSString stringWithFormat:@"%@   /   %@   /   %@",title(p.event),when(p.slot),cash(p.due())]);
+    return true;
+}
 // The clock and the booking, wherever there is room for one card.
 static void callCard(double x,double y,double w,int clock){
     auto &p=life.plan;bool on=p.calling();
