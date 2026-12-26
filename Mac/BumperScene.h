@@ -157,7 +157,9 @@ static void syncArena(){
             held.on=true;held.weight=float(stand);held.up=point(c.turned({0,1,0}));
             held.under=[inside](F3 p){auto q=simd_mul(inside,simd_make_float4(p,1));return Dodgem::under({q.x,q.y,q.z});};
         }
-        extra.ground=[](F3 p){return std::max(std::abs(p.x),std::abs(p.z))<float(Bumper::edge)&&p.y>-.6f?-p.y:-99.f;};
+        // Under the roof but just inside its edge, the way out is sideways: a hand hanging past the edge must not be
+        // thrown up on to the roof the moment it swings back under it.
+        extra.ground=[](F3 p){float in=float(Bumper::edge)-std::max(std::abs(p.x),std::abs(p.z));return in>0?std::min(-p.y,in*1.5f):-99.f;};
         animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr);held={};extra.ground=nullptr;extra.grab(0,0);extra.from=nullptr;extra.keep=0;extra.limp=-1;
     }
     double leave=b.bailed?Game::ease(b.ending/.45):0;

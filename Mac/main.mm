@@ -704,6 +704,7 @@ static bool resultVisible(){
 #include "StreetCheck.h"
 #include "HomeCheck.h"
 #include "FallCheck.h"
+#include "TumbleCheck.h"
 #include "LayoutCheck.h"
 #include "SaveCheck.h"
 #include "NightCheck.h"
@@ -745,6 +746,13 @@ int main(int argc,char**argv){@autoreleasepool{
             assert(n>0&&k>=0&&k<n);return Falls::run(view,stills,take,who,k,n);
         }
         if(argc>2&&!strcmp(argv[2],"jumps"))return Contact::jumps(view,argc>3?argv[3]:nullptr);
+        if(argc>2&&!strcmp(argv[2],"tumble")){
+            // --contact tumble [event] [variant] [piece/pieces] [frames] | --contact tumble shots <event> <variant> <tick>
+            const char *event=nullptr;int variant=-1,k=0,n=1;
+            if(argc>6&&!strcmp(argv[3],"shots"))return Tumbles::run(view,argv[4],atoi(argv[5]),0,1,atoi(argv[6]));
+            for(int i=3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))variant=atoi(argv[i]);else if(!strcmp(argv[i],"frames"))Tumbles::beat=2;else event=argv[i];
+            assert(n>0&&k>=0&&k<n);return Tumbles::run(view,event,variant,k,n);
+        }
         if(argc>2&&!strcmp(argv[2],"crew"))return argc>3&&!strcmp(argv[3],"shots")?Crew::shots(view):Crew::run(view,argc>3?argv[3]:nullptr);
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }
