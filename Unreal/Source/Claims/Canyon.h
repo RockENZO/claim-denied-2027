@@ -12,6 +12,7 @@ struct Canyon {
     enum State{Ready,Charging,Flying,Done} state=Ready;
     bool sling=false;
     static constexpr double finish=124;
+    static constexpr double prompt=30;               // the flag's own clock: down inside it earns the finish bonus
     double time=0, power=0, angle=38, distance=0, last=-9, abrasion=0, peak=0;
     double slideYards=0;
     int zone=-1, streak=0, best=0, base=0, bonus=0, style=0, hits=0;
@@ -23,7 +24,7 @@ struct Canyon {
     int gateMask=0,gates=0,lastExtra=0;
     double extraAt=-10;
     static constexpr int gateFee=300,goalFee=200,comboFee=80,abrasionFee=4,bystanderFee=120;
-    // Sling takes: three launches into the same block on one 90 second clock. Damage stays between launches.
+    // Both events run on one 90 second clock. Sling takes: three launches into the same block. Damage stays between launches.
     static constexpr int launches=3,quota=3;static constexpr double shift=90,draw=1.7;
     Yard yard;
     double mass=79./11;                              // one joint's share of the performer
@@ -40,6 +41,11 @@ struct Canyon {
     double hitSpeed=0;
     // Pinned against the uphill face of a boulder: how long, and which way round it.
     double pinned=0,around=0;V anchor{};
+    // Deepest point so far, how long ago, and the side taken once steering alone has not freed the body.
+    double mark=0,idle=0,way=0;
+    static constexpr double patience=6;
+    bool wedged()const{return !sling&&state==Flying&&idle>1.5;}
+    double force()const{return std::clamp((idle-patience)/1.2,0.,1.);}
     double slip()const{return std::clamp((pinned-.7)/.8,0.,1.);}
     // The player picks the side. Without input, or where the valley wall closes the gap, take the open one.
     double wayRound(double steer)const{
@@ -148,7 +154,9 @@ struct Canyon {
     }
     int claims()const{return sling?yard.bystanders()*bystanderFee:0;}
     int score()const{return std::max(0,base+bonus+style+extra()+int(abrasion*abrasionFee)-claims());}
-    bool win()const{return sling?addresses()>=quota:distance>=finish;}
+    bool late()const{return !sling&&time>prompt;}
+    // Rolling in after the flag's clock still pays for every hit on the way, but the objective is gone.
+    bool win()const{return sling?addresses()>=quota:distance>=finish&&!late();}
     void press(){if(state==Ready){if(sling)state=Charging;else launch();}}
     void launch(){
         if(state!=(sling?Charging:Ready))return;
@@ -255,17 +263,26 @@ struct Canyon {
             if((p[0]-anchor).len()>.45){anchor=p[0];pinned*=.6;}
             else pinned=std::min(2.,pinned+dt);
             if(pinned<=.7||std::abs(steer)>.3)around=wayRound(steer);
+            // Holding a line that runs through a boulder would otherwise keep the body there for the rest of the clock.
+            if(-p[0].z>mark+.8){mark=-p[0].z;idle=way=0;}
+            else idle+=dt;
+            if(idle>patience){
+                if(!way)way=wayRound(0);
+                if(!way)way=p[0].x>0?-1:1;
+                if(idle>patience+4){way=-way;idle=patience;}   // that side is closed as well
+                around=way;if(steer*way<0)steer*=1-force();
+            }
         }
         if(sling){fly(steer);return;}
         const V hipStart=p[0];
         bool onSlope=false;
-        double loose=slip();
+        double loose=std::max(slip(),force());
         for(int i=0;i<11;i++){
             V v=(p[i]-old[i])*.9984;
             old[i]=p[i];
             // Bias the shoulders more than the feet so tilt also rolls the body.
             double lateral=steer*control()*6.*(i==2?1.9:i>=7?.6:1);
-            lateral+=around*loose*7.;
+            lateral+=around*(loose*7.+force()*5.);
             if(std::abs(p[i].x)>5.6)lateral-=std::copysign(14.*(std::abs(p[i].x)-5.6),p[i].x);
             p[i]=p[i]+v+V{lateral,-gravity,0}*(dt*dt);
         }
@@ -318,8 +335,8 @@ struct Canyon {
             !(gateMask&(1<<i))&&std::abs(p[0].x-lane(i))<2.1){
             gateMask|=1<<i;gates++;extraAt=time;lastExtra=gateFee;
         }
-        if(distance>=finish){style=200+int((30-time)*20);state=Done;}
-        if(time>=30.-1e-8)state=Done;
+        if(distance>=finish){if(!late())style=200+int((prompt-time)*20);state=Done;}
+        if(time>=shift-1e-8)state=Done;
     }
     // Free flight, then whatever the block has in the way.
     void fly(double steer){

@@ -6,7 +6,7 @@ static void showMenu(){
     static NSArray *evenings;bool late=lateCovers();
     if(late&&!evenings)evenings=@[surface(@"CheckoutNight"),surface(@"DownhillNight"),surface(@"AirmailNight"),surface(@"RushHourNight"),surface(@"RiotNight"),surface(@"GolfNight")];
     NSArray *names=@[@"rooftop checkout",@"downhill deductible",@"air mail",@"rush hour",@"roof riot",@"parole in one"];
-    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m in 30 seconds. Get paid per hit.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Mind the mail.",@"Four cars. One roof. No guardrails.",@"Break the signs. Take the flags. Bail out."];
+    NSArray *notes=@[@"Bail out and flatten five boxes.",@"Roll 124 m. Paid per hit, more inside 30 s.",@"Pool, garage, traffic. Reach three addresses.",@"Nine streets on a rope. Mind the mail.",@"Four cars. One roof. No guardrails.",@"Break the signs. Take the flags. Bail out."];
     panel(0,0,1280,720,blackInk);
     auto photo=[&](int which,NSRect dst,double opacity=1){
         NSImage *im=covers[which];NSImage *shown=late?evenings[which]:im;
@@ -165,22 +165,26 @@ static void drawHill(){
         [NSGraphicsContext restoreGraphicsState];
         return;
     }
-    clockBug(h.sling?Canyon::shift-h.clock:30-h.time,h.sling?@"air mail":@"downhill deductible");
+    clockBug(Canyon::shift-(h.sling?h.clock:h.time),h.sling?@"air mail":@"downhill deductible");
     if(h.sling){
         for(int i=0;i<Yard::GoalCount;i++)
             goalIcon(i,tileX(i,Yard::GoalCount,90)+(i>4?13:-13),h.goals>>i&1,i==Yard::Smash?[NSString stringWithFormat:@"%d/2",std::min(2,h.yard.smashed)]:i==Yard::Slide?[NSString stringWithFormat:@"%.0f/%.0f yd",std::min(h.farthest,Canyon::slideGoal),Canyon::slideGoal]:@"");
         earnings(h.score(),[NSString stringWithFormat:@"launch %d/%d",std::min(Canyon::launches,h.flown+(h.state<Canyon::Flying)),Canyon::launches]);
         type([NSString stringWithFormat:@"%d/%d addresses",h.addresses(),Canyon::quota],1238,107,19,h.win()?lime:paper,1);
     }else{
-        objective(tileX(0,5),Finish,[NSString stringWithFormat:@"%.0f/124 m",h.distance],h.win(),true);
+        // The flag runs a clock of its own under the main one, as in the original.
+        int left=std::max(0,int((Canyon::prompt-h.time)*100+.0001));
+        objective(tileX(0,5),Finish,h.late()?@"too late":[NSString stringWithFormat:@"%02d:%02d",left/100,left%100],h.win(),true);
         objective(tileX(1,5),Ring,[NSString stringWithFormat:@"%d/3 gates",h.gates],h.gates==3);
         objective(tileX(2,5),Chain,[NSString stringWithFormat:@"best %d×",h.best]);
         objective(tileX(3,5),FirstAid,cash(h.base));
         objective(tileX(4,5),Slide,[NSString stringWithFormat:@"%d yd",int(h.slideYards)]);
-        earnings(h.score());
+        earnings(h.score(),[NSString stringWithFormat:@"%.0f / %.0f m",std::min(h.distance,Canyon::finish),Canyon::finish]);
     }
     if(h.state==Canyon::Flying&&h.time-h.extraAt<1.1)
         banner([NSString stringWithFormat:@"%@   +%@",h.sling?goalName(std::max(0,h.lastGoal)):@"gold gate",cash(h.lastExtra)],nil,blackInk,0xffde72);
+    else if(h.late()&&h.state==Canyon::Flying&&h.time<Canyon::prompt+2.2)banner(@"finish bonus: gone",@"you, unfortunately, are still here");
+    else if(h.wedged())banner(@"the rock is winning",@"hold left or right");
     if(h.sling&&h.state!=Canyon::Flying){
         headshot(-9,496,235,h.power*6,h.power,h.time);
         if(h.state==Canyon::Ready&&!h.flown)banner(@"reach any three addresses");
@@ -189,7 +193,7 @@ static void drawHill(){
         controls({{@"in-flight direction",padUI?@"LS":@"A D"},{@"launch low / high",padUI?@"LS":@"↑ ↓"},
                   {h.state==Canyon::Charging?@"release to launch":@"hold for power",padUI?@"A":@"SPACE",h.state==Canyon::Charging?0xffde72:paper}});
     }else if(h.state==Canyon::Ready){
-        banner(@"reach the bottom in 30 seconds",@"gold gates pay $300 each");
+        banner(@"reach the bottom in 30 seconds",@"after that, the clock runs on and the bonus does not");
         controls({{@"tilt",padUI?@"LS":@"A D"},{@"jump",padUI?@"A":@"SPACE"}});
     }else{
         if(h.sling&&h.touchdown>=0){

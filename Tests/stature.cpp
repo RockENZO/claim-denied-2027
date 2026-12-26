@@ -45,7 +45,7 @@ int main(){
                 Canyon h(false,size);h.balance=balance;
                 for(int k:{8,10})assert(std::abs(h.man.body[k].y-Canyon::ground(h.man.body[k].x,h.man.body[k].z)-.15*size)<1e-8);
                 h.press();
-                for(int f=0;f<3600;f++){h.step(std::sin(i*h.time),0);for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.4);}
+                for(int f=0;f<10800;f++){h.step(std::sin(i*h.time),0);for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.4);}
                 assert(h.state==Canyon::Done&&h.peak<50);finish[b]+=h.win();
             }
             for(int angle:{30,38,47})for(int ticks=40;ticks<=100;ticks+=10){
@@ -81,7 +81,7 @@ int main(){
     for(double size:{1.60/1.78,1.,1.97/1.78})for(int b=0;b<2;b++)for(int k=0;k<60;k++){
         Canyon h(false,size);h.balance=b?.9:.1;h.press();
         double gain=.4+.1*(k%6),want=-4+.8*(k/6);
-        for(int f=0;f<3600&&h.state!=Canyon::Done;f++){
+        for(int f=0;f<10800&&h.state!=Canyon::Done;f++){
             double lane=want;
             for(int g=0;g<3;g++)if(h.distance<Canyon::splits[g]&&h.distance>Canyon::splits[g]-14)lane=Canyon::lane(g);
             h.step(std::clamp((lane-h.man.body[0].x)*gain,-1.,1.),0);

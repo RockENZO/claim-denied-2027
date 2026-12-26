@@ -33,7 +33,7 @@ int main(){
         }
         h.press();
         V before{};
-        for(int f=0;f<3600;f++){
+        for(int f=0;f<10800;f++){
             double prior=h.slideYards;V hip=h.man.body[0];
             h.step(std::sin(i*h.time),0);
             double delta=(h.slideYards-prior)*.9144;
@@ -331,6 +331,27 @@ int main(){
         }
         printf("Pinned: %.1f%% of time, longest %.1f s, %d/61 fixed inputs finish\n",100*stalled/total,longest,done);
         assert(longest<8&&stalled/total<.15&&done>25);
+    }
+    {
+        // The flag's 30 seconds and the 90 second take are separate. Whoever holds a line into a boulder still gets down.
+        int prompt=0,bottom=0,runs=0,freed=0;double slowest=0;
+        for(double size:{160/178.,1.,197/178.})for(int plan=0;plan<3;plan++)for(int r=0;r<61;r++){
+            Canyon h(false,size);h.press();bool stuck=false;
+            while(h.state!=Canyon::Done){
+                double x=h.man.body[0].x,vx=(x-h.man.prev[0].x)/dt,d=-h.man.body[0].z,lane=plan==1?(r-30)*.1:(d>=22&&d<60?3.4:-3.4)+(r-30)*.03;
+                h.step(plan?std::clamp((lane-x)*.8-vx*.35,-1.,1.):(r-30)/30.,0);stuck|=h.idle>Canyon::patience;
+                for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.4);
+            }
+            bool down=h.distance>=Canyon::finish;runs++;prompt+=h.win();bottom+=down;freed+=stuck&&down;slowest=std::max(slowest,h.time);
+            assert(h.win()==(down&&h.time<=Canyon::prompt)&&h.late()==(h.time>Canyon::prompt));
+            assert(h.win()?h.style>=200&&h.style<=800:h.style==0);
+        }
+        printf("Clock: %d of %d inside 30 s, %d at the bottom, slowest %.1f s, %d eased off a boulder\n",prompt,runs,bottom,slowest,freed);
+        assert(bottom==runs&&prompt>runs*.3&&prompt<runs*.75&&slowest<75&&freed>0);
+        // Nobody gets down: the take ends on the main clock, not on the flag's.
+        Canyon h;h.press();
+        for(int f=0;f<10800;f++){assert(h.state==Canyon::Flying);auto hold=h.start(0)-h.man.body[0];for(int k=0;k<11;k++){h.man.body[k]=h.man.body[k]+hold;h.man.prev[k]=h.man.body[k];}h.step(0,0);}
+        assert(h.state==Canyon::Done&&!h.win()&&h.style==0&&std::abs(h.time-Canyon::shift)<1e-6);
     }
     assert(gold>0&&gold<finishes&&delivery>0);
     printf("Sponsor runs: %d gold finishes, %d freight finishes\n",gold,delivery);

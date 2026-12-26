@@ -19,7 +19,7 @@ static int screenCheck(Play *view,bool cuts=false){
         syncScene(game);shot(@"cut-action");
         [view selectEvent:20];press(49);
         int contact=-1;
-        for(int i=0;i<5000&&hill.state!=Canyon::Done;i++){
+        for(int i=0;i<11000&&hill.state!=Canyon::Done;i++){
             hill.step(0,0);hillTape.push_back(hill);
             if(contact<0&&hill.hitPart>=0)contact=i;
             if(contact>=0&&i==contact+7){syncHill();shot(@"cut-hit");}
@@ -126,7 +126,7 @@ static int screenCheck(Play *view,bool cuts=false){
     [view simulate:dt];assert(Sheet::records[Sheet::Parole]==550&&Sheet::fresh[Sheet::Parole]&&!Sheet::fresh[Sheet::AirMail]);shot(@"golf-record");
     [view selectEvent:20];Booth::slate=4;hill.press();
     bool captured=false;
-    for(int i=0;i<3600&&hill.state!=Canyon::Done;i++){
+    for(int i=0;i<11000&&hill.state!=Canyon::Done;i++){
         hill.step(0,0);
         if(!captured&&hill.chainPayment()&&hill.time-hill.last>.08){
             syncHill();shot(@"downhill-chain");captured=true;

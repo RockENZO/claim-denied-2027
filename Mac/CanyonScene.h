@@ -2,7 +2,7 @@
 static Canyon hill;
 static bool outdoors=false,menu=true,padUI=false;
 static int selection=1;
-static std::vector<Canyon> hillTape;
+static std::deque<Canyon> hillTape;   // 90 s of states; a vector would copy them all whenever it grows
 static const Canyon& runNow(){return replay?hillTape[cursor]:hill;}
 static SCNScene *roofScene,*valley;
 static SCNNode *lens,*distant,*hero,*sunlight;

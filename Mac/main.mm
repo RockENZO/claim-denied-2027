@@ -4,6 +4,7 @@
 #include "../Unreal/Source/Claims/Duel.h"
 #include <chrono>
 #include <vector>
+#include <deque>
 #include <map>
 using namespace Roof;
 static NSColor *rgb(int c){return [NSColor colorWithSRGBRed:(c>>16)/255. green:(c>>8&255)/255. blue:(c&255)/255. alpha:1];}
@@ -1527,7 +1528,7 @@ int main(int argc,char**argv){@autoreleasepool{
             life.plan.book(1,1,true);life.plan.event=events.at(mode);const int called=life.plan.due();
             [view selectEvent:mode];tap(profile.buttonA);
             int frames=0,turn=Booth::script.turn;
-            while(!life.takes&&frames<(mode==21?11500:3700))@autoreleasepool {
+            while(!life.takes&&frames<(mode==21||mode==20?11500:3700))@autoreleasepool {
                 if(mode<=19&&frames==500)tap(profile.buttonA);
                 [view simulate:dt*4];frames+=4;
             }
@@ -1908,11 +1909,14 @@ int main(int argc,char**argv){@autoreleasepool{
         return met?0:1;
     }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
+        const bool hold=argc>3&&!strcmp(argv[2],"hold");
         [view selectEvent:20];[view action:49];
-        for(int tick=0;tick<3600;tick++){
-            hill.step(sin(-hill.time),0);
+        for(int tick=0;tick<=10800;tick++){
+            // "hold x" keeps to one line whatever is in the way, one still a second.
+            double q=hill.man.body[0].x,v=(q-hill.man.prev[0].x)/dt;
+            hill.step(hold?std::clamp((atof(argv[3])-q)*.6-v*.45,-1.,1.):sin(-hill.time),0);
             if(hill.state==Canyon::Done)Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());
-            if(tick%4==0||hill.state==Canyon::Done)@autoreleasepool {
+            if(tick%(hold?120:4)==0||hill.state==Canyon::Done)@autoreleasepool {
                 syncHill();[SCNTransaction flush];NSImage *pic=view.snapshot;
                 pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
@@ -1921,6 +1925,7 @@ int main(int argc,char**argv){@autoreleasepool{
             }
             if(hill.state==Canyon::Done)break;
         }
+        printf("Downhill take: %.1f s, %.0f m, $%d, finish bonus $%d, %s\n",hill.time,hill.distance,hill.score(),hill.style,hill.win()?"approved":"denied");
         return 0;
     }
     if(argc>1&&(!strcmp(argv[1],"--events")||!strcmp(argv[1],"--motion"))){
@@ -1953,7 +1958,7 @@ int main(int argc,char**argv){@autoreleasepool{
             grab(k==20?@"hill":@"air");
             [view action:49];
             if(k==21){for(int i=0;i<80;i++)hill.step(0,0);syncHill();grab(@"charge");[view releaseKey:49];}
-            for(int i=0;i<3700&&hill.state!=Canyon::Done;i++){
+            for(int i=0;i<11500&&hill.state!=Canyon::Done;i++){
                 hill.step(k==20?sin(hill.time*-1):0,0);
                 if(i==110||i==245||i==280||i==365||i==460||i==570||i==810||hill.state==Canyon::Done){
                     if(hill.state==Canyon::Done)Sheet::submit(hill.sling?Sheet::AirMail:Sheet::Downhill,hill.score());

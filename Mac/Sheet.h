@@ -9,7 +9,7 @@ static const Page &page(int event){
     static const Page pages[]={
         {"rooftop checkout","Returns are final. So is the barrier.",{"Push the cart up to full speed.","Bail out before it stops for you.","Flatten five boxes, or ride and park."},
             roof,Career::Checkout,"roofBest"},
-        {"downhill deductible","Gravity does the work. You do the invoice.",{"Reach 124 m inside 30 seconds.","Every hit pays. Chains pay more.","$300 per gate. $80 every fifth hit in a chain."},
+        {"downhill deductible","Gravity does the work. You do the invoice.",{"124 m down, 90 seconds. Inside 30 pays a bonus.","Every hit pays. Chains pay more.","$300 per gate. $80 every fifth hit in a chain."},
             {{"start","SPACE","A"},{"tilt","A D","LS"}},Career::Descent,"hillBest"},
         {"air mail","Handled with the usual care.",{"Three launches in 90 seconds.","Reach any three of eight addresses.","Each neighbour you flatten costs $120."},
             {{"hold / release","SPACE","A"},{"launch low / high","↑ ↓","LS"},{"in-flight direction","A D","LS"},{"hurry the footage","E","RB"},{"savour it","Q","LB"}},Career::Delivery,"airBest"},
@@ -87,7 +87,7 @@ static void standing(Event event,double x=1144,double y=156,double anchor=1){
     type([NSString stringWithFormat:@"%@%@    %@",fresh[event]?@"new ":@"",label,cash(records[event])],x+500*shift,y,23,fresh[event]?lime:paper,anchor);
 }
 // What the sponsor board asks for, by Career::Job.
-static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Finish through at least 1 gold gate",
+static NSArray *tasks=@[@"Bail out and hit 5 boxes",@"Beat Ed in one round",@"Down in 30 s, through 1 gold gate",
                         @"Reach 3 addresses, one by trampoline",@"Finish with 10 of 13 jumps"];
 static NSString *sponsor(int job){
     return life.paid>>job&1?@"paid":life.completed>>job&1?@"collect in district":cash(Career::fees[job]);
