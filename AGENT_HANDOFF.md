@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 CART-08。FACE-04 仍为 BLOCKED：2026-12-28 02:04 桌面锁屏，前台帧率没有测。桌面解锁且窗口可见时可改回 READY 重测。
-- 最新实现 `6c37389`（Codex，TOW-10）。[散件撞车](Cargo.jpg) 左旧右新。Tow::propContact 用两层车身与倾倒后的散件范围处理碰撞，Kerb::roll 管翻滚。跑 Tests/tow.cpp、--street cargo、--street mail。女性扫描未下载，解除条件见 TOW-10，另见 TOW-11。
+- 下一条 READY 为 MOTION-04。FACE-04 仍为 BLOCKED：2026-12-28 07:09 桌面锁屏，前台帧率没有测。桌面解锁且窗口可见时可改回 READY 重测。
+- 最新实现 `af78f72`（Claude，CART-08）。看 [Hang.jpg](Hang.jpg)，每两列左旧右新，同一机位、同一拍。刹车姿势只有一个，全在 Stunt.h 的 hang()、hangHips()、hangFoot()：急刹（skid）和滑行拖脚（drag）都混入它，髋的前后位置按臂长反推，改髋高或后仰角不用另调；改脚的位置后跑 --contact cart（分 8 份约 20 秒），鞋尖离篮底和底架都只有一两厘米。从底架下来的脚要先往后绕（ankle.z 的 sin 项），直线过去会穿底架。减速度、停车距离和片酬没有动。场务侧步用 People::balance 的 apart 参数（两踝最小间距，0 为旧行为，街区和高尔夫不传），两脚轮流迈；去掉下蹲的 0.06 米会让膝盖在离地时突跳到 9 厘米。喊叫由 Marshal 的 cries 计数触发，main.mm 只在实拍时播放，回放不出声；台词在 Commentary.h 末尾的 Crew 组，不进字幕。拍夜景静帧要在 match.reset 后调用 Dark::shoot()，只设 CLAIMS_HOUR 不会变。改动后跑 Tests/duel.cpp、Tests/roof.cpp、Tests/ride.cpp、--contact crew、--contact cart。余项见 CART-09。
+- 较早实现 `6c37389`（Codex，TOW-10）。[散件撞车](Cargo.jpg) 左旧右新。Tow::propContact 用两层车身与倾倒后的散件范围处理碰撞，Kerb::roll 管翻滚。跑 Tests/tow.cpp、--street cargo、--street mail。女性扫描未下载，解除条件见 TOW-10，另见 TOW-11。
 - 较早实现 `939c89f`（Claude，GOLF-09）。看 [Fence.jpg](Fence.jpg)，左旧右新，同一机位、同一拍。边界在 Golf.h 的 fence（68.35 米，车按朝向算车头或车侧先碰到），edge 只剩行人用。netting() 处理人和碎片，必须传入这一拍开始时的位置来判断在网的哪一侧：接触求解会改写 old，用它判断会让人穿过去。花坛高度在 kerb()，躺着的东西一律用 bed() 和 slope()，不要再用 height()，绘制贴地也已改用 bed()。车的四个轮子用 tyre() 查花坛，抬升量存在 raised，不能并入 height()，否则会触发滞空奖金。围栏凹陷由 Course.h 的 dent 着色器参数画。茅草亭在 huts[]，场外树在 belt()，画面和物理共用。Runner.h 的 bands() 把贴图按行带并行，新的逐像素循环可以直接用。改动后跑 Tests/golf.cpp、--golf planter、--golf fence、--golf hut、--contact golf。余项见 GOLF-10。
 - 较早实现 `e6148a4`（Codex，TOW-09）。[裙摆同机位对照](Hem.jpg) 左旧右新。Drape.h 按屈膝及抬膝调整短裙，街头和高尔夫共用。--street lady 对 2 号四个阶段分别检查均值和峰值，另跑 --street lady - 4、--contact jumps street、--golf lady。深屈膝余项见 TOW-10。
 - 较早实现 `2e7123d`（Claude，BODY-07）。看 [Slump.jpg](Slump.jpg)，左旧右新，同一拍同一机位。只改绘制，物理没有动。背包避让是 Mac/Runner.h 的 Stance::unload()，按 sleeve() 取的手臂表皮点转动肩、肘、腕，必须放在 carry() 之前，否则突跳会变多；之后只补一次、每次最多 3 厘米。上臂不会越过颈部（near、from 两个角度），放宽后肩部表皮会翻面。弃车类姿势要设 extra.whole，骨头从松手第一拍起就保持原长。路人倒地用 onGround(地面深度, 起身进度)，画完要清空 extra.ground 和 settle；高尔夫草地先采成 15×15 的格子，逐点查地形会让场景同步慢约三分之一。人站在天台上时 main.mm 设 extra.rug，裤脚会堆在地上。改动后跑 --contact fall hikers、--contact folk、--contact tumble（加 kit）、--contact。余项见 BODY-08。
@@ -73,7 +74,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 动作余项见 MOTION-04，服装余项见 BODY-08，下山余项见 HILL-04，推车剩余见 CART-04（待真人）、CART-07，高尔夫余项见 GOLF-07、GOLF-10。牵引滑板余项见 TOW-10、TOW-11。面部与性能余项见 FACE-04、FACE-07，住房见 LIFE-07（待真人），夜景余项见 LIGHT-06。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 动作余项见 MOTION-04，服装余项见 BODY-08，下山余项见 HILL-04，推车剩余见 CART-04（待真人）、CART-09，高尔夫余项见 GOLF-07、GOLF-10。牵引滑板余项见 TOW-10、TOW-11。面部与性能余项见 FACE-04、FACE-07，住房见 LIFE-07（待真人），夜景余项见 LIGHT-06。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
