@@ -225,6 +225,11 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --contact tumble 0/10    # then 1/10 to 9/10, together about a minute; or one of golf bail sling spill dodgem hill street
 "$app" --contact tumble frames 0/10   # the same falls as a 60 Hz screen draws them, every second tick
 "$app" --contact tumble 0/10 kit       # the same for Kit and the rucksack
+# Release.jpg — baseline left, current right. Cart ticks 11/13/15 and golf ticks 13/19.
+"$app" --contact tumble shots bail 4 13
+"$app" --contact tumble shots golf 6 13
+"$app" --contact tumble bail frames
+"$app" --contact tumble golf frames   # includes later impacts, still above the 30 cm gate
 "$app" --contact tumble shots golf 7 222   # event, variant, tick; stills in .build/tumble/
 # Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
 "$app" --contact handover dodgem   # or golf, kick, lid

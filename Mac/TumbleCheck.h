@@ -25,7 +25,9 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
                 static auto space=[SCNNode node];V hip=body[0];
                 auto at=simd_mul(!strcmp(e.name,"spill")?figure.simdWorldTransform:matrix_identity_float4x4,simd_make_float4(point(hip),1));space.position=xyz({at.x,at.y,at.z});
                 SCNScene *scene=street||!strcmp(e.name,"spill")?avenue:!strcmp(e.name,"golf")?Links::scene:!strcmp(e.name,"bail")?roofScene:!strcmp(e.name,"dodgem")?arena:valley;
-                Contact::photograph(scene,space,{"",{1.5,.9,1.7},{0,.1,0},44},[NSString stringWithFormat:@".build/tumble/%s-%d-%03d.jpg",e.name,v,i]);return;
+                // Look across the open side of the golf cart, clear of its canopy.
+                const V eye=!strcmp(e.name,"golf")?V{-2.7,.32,1.1}:V{1.5,.9,1.7};
+                Contact::photograph(scene,space,{"",eye,{0,.1,0},44},[NSString stringWithFormat:@".build/tumble/%s-%d-%03d.jpg",e.name,v,i]);return;
             }
             if(variant<0)return;Frame f;for(int k=0;k<11;k++)f.body[k]=point(body[k]);
             auto &lead=leadOf(figure);for(int k=0;k<24;k++){f.joint[k]=street?Stance::joint(k,1):lead.joints[k];f.turn[k]=street?rig[k].simdOrientation:lead.turns[k];}kept.push_back(f);
