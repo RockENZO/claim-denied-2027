@@ -284,7 +284,7 @@ int main(){
             home+=!t.kerb.astray(j)&&w.state==Kerb::Walker::Stroll;
         }
         printf("drape: %d poses, furthest shin to hem %.3f m, knee to short hem %.3f m\n",draped,gap,kneeGap);
-        assert(draped>0&&gap<.30&&kneeGap<.30);
+        assert(draped>0&&gap<.30&&kneeGap<.19);
         printf("Cane: %d ticks, %d standing, sink %.5f m, max step %.4f m, transition %.4f m, plant gap %.4f m, fist %.3f m\n",tracked,standing,sunk,tipStep,transition,plantGap,freeFist);
         assert(tracked==21600&&standing>0&&freeFist>0);
         assert(sunk<.002&&tipStep<.08&&transition<.03&&plantGap<.01);

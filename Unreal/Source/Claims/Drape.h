@@ -16,12 +16,22 @@ struct Drape {
         V thigh=unit(knee-hip),shin=unit(ankle-knee);
         V split=(body[9]-body[7])*.5,feet=(body[10]-body[8])*.5;
         V axis=unit(side);
+        // Ease the fabric out as the knees bend. Let it gather above
+        // the shins instead of stretching the lower edge over both legs.
+        double flex=std::clamp(1-dot(thigh,shin),0.,1.);
+        double squat=std::clamp(1+dot(thigh,up),0.,1.);
+        double tuck=brief?std::max(flex,squat):0;
+        // With raised knees the opening faces down. With outstretched
+        // legs it follows the thighs, keeping the lower seam off the lap.
+        const double follow=tuck*(1-Game::ease((knee.y-hip.y+.14)/.20));
         const double last=brief?8:4,wide=brief?.095:.11;
         for(int row=0;row<rows;row++){
             double t=std::min(1.,row/last),u=brief?std::max(0,row-8)*.10:std::max(0.,(row-6)*.225);
             V centre=hip+(knee-hip)*t+(ankle-knee)*u;
             if(!row)centre=hip+up*.079;else centre=centre-up*(.09*std::min(1.,row*.5)*(1-t));
             double bend=std::clamp((row-(brief?7:4))*.5,0.,1.);
+            bend*=1-.84*follow;
+            centre=centre+thigh*((.036*tuck+.034*follow)*t*t);
             V normal=t<1?unit(up*(t-1)+thigh*t):unit(thigh*(1-bend)+shin*bend);
             if(normal.len()<.5)normal=up*-1;
             V delta=side*(wide*(1-t))+split*(t-u)+feet*u;
@@ -36,13 +46,14 @@ struct Drape {
                 // Rounded envelope around the two limbs, with softer pleats at the waist.
                 double fold=(.005+(brief?.007:.014)*row/9.)*std::cos(9*a+.24*row);
                 double radius=(row==0?.107:brief?.136-.036*t:row==1?.146:.143+.017*u)+fold;
+                radius+=tuck*(.019+.007*t);
                 V at=centre+out*radius+delta*std::tanh(dot(out,delta)*19);
                 if(!row)at=centre+axis*(x*(brief?.160:.162))+front*(z*(brief?.130:.132));
                 // With knees raised, the side panels hang down past the seat.
                 // Leave the top of the knee clear so the cloth cannot sink through it.
                 double seated=std::clamp((knee.y-hip.y+.12)*2.,0.,1.);
                 double drop=std::clamp(1-out.y*1.8,0.,1.)*seated;
-                at.y-=drop*std::min(1.,row*.37)*(brief?.10:.32-.18*u);
+                at.y-=drop*(1-.08*tuck-.55*follow)*std::min(1.,row*.37)*(brief?.10:.32-.18*u);
                 if(!brief&&row>6)at.y-=u*(.039+.012*std::sin(5*a));
                 // Whatever the pose, the cloth lies outside the seat and both legs.
                 if(row)for(int pass=0;pass<2;pass++){

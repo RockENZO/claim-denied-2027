@@ -63,6 +63,17 @@ static int check(Play *view,bool shots,int who,Bars bar){
     if(!shots)for(int k=0;k<4;k++)if(all[k].frames){auto &t=all[k];
         printf("%-9s %3d frames | seat and thighs outside the skirt %.2f%%, worst frame %.1f%% (at %d) | hand off the grip by %.1f cm at worst, fingers round at least %.0f degrees, %.1f cm in | ferrule %.1f cm under | stick length off by %.1f%%\n",names[k],t.frames,100.*t.bare/std::max(1,t.n),t.worst*100,t.at,std::max(0.,t.gap)*100,t.wrap,t.deep*100,std::max(0.,t.tip)*100,t.off*100);}
     if(!shots)printf("scene sync %.2f ms a frame over %d, %.2f s of CPU time to load (offline, not a frame rate)\n",spent/std::max(1,synced)*1e3,synced,ready);
+    // Fixed short-skirt take only. Check both the average and single-frame
+    // peaks so a few badly folded frames cannot hide behind a long walk.
+    if(!shots&&who==2){
+        constexpr double mean[]={.001,.002,.060,.092},peak[]={.01,.01,.105,.255};
+        for(int k=0;k<4;k++){
+            auto &t=all[k];
+            if(!t.n||t.bare>mean[k]*t.n||t.worst>peak[k]){
+                fprintf(stderr,"Skirt coverage regressed or missing during %s\n",names[k]);return 1;
+            }
+        }
+    }
     (void)last;return 0;
 }
 }

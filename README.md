@@ -261,6 +261,8 @@ ffmpeg -framerate 24 -i .build/screen-timeline-%03d.jpg -frames:v 36 -an -c:v li
 # CaneRecovery.jpg compares the wrist, planted shoes and skirt at 0.5, 5.5, 7 and 8 seconds (before left, after right).
 "$app" --street rise video
 # Lady.jpg: the woman with the cane, old above, new below. Prints how much leg shows through the skirt and how the hand sits on the stick.
+# Hem.jpg compares frames 400, 520, 912 and 1120 before (left) and after (right).
+# Actor 2 checks average and worst-frame skirt coverage in four movement phases.
 "$app" --street lady            # add "- 4" for another passer-by by number
 "$app" --street lady shots 2    # stills in .build/lady/; CLAIMS_TICK=432 adds one that many ticks after the knock
 ffmpeg -framerate 24 -pattern_type glob -i '.build/rise????.jpg' -frames:v 289 -vf scale=1280:-2 -an -c:v libx264 -pix_fmt yuv420p -crf 16 .build/Rise.mp4
