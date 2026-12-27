@@ -11,10 +11,11 @@ static void seatDriver(int i){
     auto &c=derby().cars[i];V f=c.nose(),side={-f.z,0,f.x};
     V toss={dot(c.sway,side),0,-dot(c.sway,f)};
     int who=(look+i)%4;double size=i?1:derby().rider.stature;float girth=i?0:bulk;
-    float hit=i?0:std::clamp(1.-(derby().time-derby().last)*1.7,0.,1.);
+    const double now=derby().time+derby().ending;   // the event's clock stops at the edge, the face must not
+    float hit=i?0:std::max(std::clamp(1.-(now-derby().last)*1.7,0.,1.),std::min(1.,c.drop*3));   // the last one: over the edge, still in the seat
     auto &seat=Dodgem::seats[i];
     auto sit=[&](V toss){
-        Game seated=Dodgem::pose(size,seat.hip,seat.lift,toss);seated.time=derby().time;
+        Game seated=Dodgem::pose(size,seat.hip,seat.lift,toss);seated.time=now;
         V shoe{0,-.085,-.126};   // heel down, sole on the pedal
         held.on=true;held.under=[](F3 p){return Dodgem::under({p.x,p.y,p.z});};
         for(int s=0;s<2;s++)extra.hold[s]=onRim(s,Dodgem::hub,Dodgem::rake,Dodgem::rimRadius,s?1.255:-1.255);
@@ -160,7 +161,7 @@ static void syncArena(){
         // Under the roof but just inside its edge, the way out is sideways: a hand hanging past the edge must not be
         // thrown up on to the roof the moment it swings back under it.
         extra.ground=[](F3 p){float in=float(Bumper::edge)-std::max(std::abs(p.x),std::abs(p.z));return in>0?std::min(-p.y,in*1.5f):-99.f;};
-        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr);held={};extra.ground=nullptr;extra.grab(0,0);extra.from=nullptr;extra.keep=0;extra.limp=-1;
+        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr,std::min(1.,b.ending*3));held={};extra.ground=nullptr;extra.grab(0,0);extra.from=nullptr;extra.keep=0;extra.limp=-1;
     }
     double leave=b.bailed?Game::ease(b.ending/.45):0;
     V p=b.cars[0].p*(1-leave)+b.rider.body[0]*leave;

@@ -42,8 +42,8 @@ static int actingCheck(){
     printf("skin and face: %.2f ms with painted eyes, %.2f ms with a working face (CPU, offline)\n",spent[0]*2000/n,spent[1]*2000/n);
     return 0;
 }
-// --cutaway [event]: plays a short take of each event, replays it, and saves what the replay cuts to.
-static int cutawayCheck(Play *view,const char *only){
+// --cutaway [event [seconds before the performer lets go]]: plays a short take of each event, replays it, and saves what the replay cuts to.
+static int cutawayCheck(Play *view,const char *only,double leave){
     assert(!saveEnabled);Booth::level=0;motion.enabled=true;
     [NSFileManager.defaultManager createDirectoryAtPath:@".build/cutaway" withIntermediateDirectories:YES attributes:nil error:nil];
     const struct{int key;const char *name;double out;}takes[]={{18,"roof",2.6},{20,"canyon",9},{21,"yard",9},{23,"street",4},{22,"arena",3},{26,"golf",5}};
@@ -57,7 +57,7 @@ static int cutawayCheck(Play *view,const char *only){
         if(k.key==21){for(int i=0;i<80;i++)[view simulate:dt];[view releaseKey:49];}
         keys[13]=!outdoors;bool left=false;int n=0;
         for(;n<120*90&&!over()&&!life.unconscious();n+=4)@autoreleasepool{
-            if(!left&&n*dt>k.out&&!outdoors){left=true;[view action:k.key==18?49:14];keys[14]=keys[49]=false;}
+            if(!left&&n*dt>(leave>0?leave:k.out)&&!outdoors){left=true;[view action:k.key==18?49:14];keys[14]=keys[49]=false;}
             [view simulate:4*dt];
         }
         if(!over()||Cutaway::on)printf("%s: over %d after %.1f s, cut %d\n",k.name,over(),n*dt,Cutaway::on);
@@ -69,7 +69,7 @@ static int cutawayCheck(Play *view,const char *only){
         while(replay&&frames<40000)@autoreleasepool{
             double from=CACurrentMediaTime();[view simulate:2*dt];double ms=(CACurrentMediaTime()-from)*1e3;
             frames++;sum+=ms;worst=std::max(worst,ms);
-            if(!Cutaway::on){if(held)lengths+=" "+std::to_string(held*17);held=0;continue;}
+            if(!Cutaway::on){if(held){lengths+=" "+std::to_string(held*17);assert(held*17>=500);}held=0;continue;}   // never a flash
             assert(replay&&lens.camera.zNear<.1);
             if(++held==4||held==24||held==44){
                 [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;

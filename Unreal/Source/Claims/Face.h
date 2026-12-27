@@ -13,6 +13,8 @@ struct Face {
     double yaw=0,pitch=0,roll=0,breath=0,thrown=0;
     // Eyes lead the head. The sideways check comes after the reflex, once the lids reopen.
     double catchBreath=0,smirk=0;
+    // The tongue hangs behind the jaw: 1 is lifted off the floor of the mouth, side is where a shaken head leaves it.
+    double tongue=0,tongueSide=0,tongueV=0,tongueSideV=0;
     double gazeX=0,gazeY=0,lookBack=0,glance=0,fixation=0,nextLook=.65;
     // Internal state.
     double level=0,speed=0,input=0,flinch=0,hurt=0,clock=0,nextBlink=1.7,blinkAge=9;
@@ -33,6 +35,13 @@ struct Face {
         return std::max({std::abs(jaw-last.jaw),std::abs(squint-last.squint),std::abs(shock-last.shock),
                          std::abs(gazeX-last.gazeX),std::abs(gazeY-last.gazeY),std::abs(tense-last.tense)})<.055
             && std::max({std::abs(yaw-last.yaw),std::abs(pitch-last.pitch),std::abs(roll-last.roll)})<.012;
+    }
+    // A blow the stress signal cannot show because it is already high: a falling body meeting the ground.
+    void knock(double force){
+        force=std::clamp(force,0.,1.);jolt=std::max(jolt,force);
+        if(joltAge<.1){ache=std::max(ache,force*.9);return;}   // the same hit, still building
+        side=(random()<.5?-1:1)*(style%2?-1:1);joltAge=0;ache=std::min(1.,ache+force*.9);
+        if(!reduced){shakeVy+=side*force*7.;shakeVp-=force*5.;}
     }
     // Advance by dt seconds toward a new stress sample.
     void step(double stress,double dt){
@@ -104,6 +113,11 @@ struct Face {
         gazeX+=((reduced?0:aim)-gazeX)*(1-std::exp(-dt*30));
         gazeY+=((reduced?0:.20*shock-.33*pain+.07*fixation)-gazeY)*(1-std::exp(-dt*22));
         lookBack+=(glanceSide-lookBack)*(1-std::exp(-dt*6));
+        // It lifts to shout and to gasp, and arrives late because it is soft.
+        double lift=std::clamp(.75*shock+.8*catchBreath+.25*pain-.5*flinch,0.,1.);
+        tongueV+=(260*(lift-tongue)-17*tongueV)*dt;tongue=std::clamp(tongue+tongueV*dt,-.2,1.2);
+        double swing=reduced?0:std::clamp(-shakeVy*.22-.35*thrown*side,-1.,1.);
+        tongueSideV+=(300*(swing-tongueSide)-15*tongueSideV)*dt;tongueSide=std::clamp(tongueSide+tongueSideV*dt,-1.,1.);
         double drift=reduced?0:1;
         yaw=drift*(.07*std::sin(clock*.53)+.03*std::sin(clock*1.31))+shakeYaw-.18*flinch*side*drift+.115*lookBack*drift;
         pitch=drift*.025*std::sin(clock*.71)-.2*shock+.14*flinch+shakePitch-.17*thrown;

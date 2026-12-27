@@ -64,7 +64,7 @@ static F3 perform(F3 p,const Claims::Face &f,float front,const Features &a,const
     p.y+=corner*(.003f*float(f.lookBack)*(p.x>0?-1:1)+.009f*raised);
     p.y+=cheek*.006f*raised+brow*.004f*float(f.catchBreath);
     p.z+=cheek*(.004f*raised+.002f*float(f.catchBreath));
-    p.y+=upper*.0032f*open;p.z+=upper*.0012f*open;
+    p.y+=upper*.0044f*open;p.z+=upper*.0012f*open;
     p.y-=jaw*jawDrop*open;p.z-=jaw*jawBack*open;
     p.x+=p.x*lip*(.30f*tense+.22f*pain-.12f*shock);
     // A dazed jaw hangs and pushes the lips forward.
@@ -72,17 +72,17 @@ static F3 perform(F3 p,const Claims::Face &f,float front,const Features &a,const
     p.y+=corner*.003f*(tense-.8f*pain);p.z-=corner*.004f*(tense+pain);
     return F3{p.x,p.y+dy,p.z+dz};
 }
-// Bruises gather on one cheek and round the other eye as the injuries add up.
+// As in the original: first the eye on the left of the picture goes, a dark red all round it, then the other cheek flushes.
 static F3 tint(F3 p,const FaceMap &map,float hurt){
     float y=p.y-map.eye,z=p.z-map.front;
     float front=std::clamp(z/.038f,0.f,1.f);
     auto patch=[&](float x,float dy,float w,float h){
         float a=(p.x-x)/w,b=(y-dy)/h,k=std::max(0.f,1-a*a-b*b);return k*k;
     };
-    float cheek=patch(-.043f,-.022f,.035f,.018f)+.53f*patch(-.059f,-.038f,.017f,.024f);
-    float brow=patch(.042f,.022f,.041f,.021f)+.45f*patch(.051f,-.023f,.028f,.019f);
-    float amount=std::min(1.f,front*(hurt*cheek+std::max(0.f,hurt-.36f)*brow));
-    return {1-(.35f+.29f*hurt)*amount,1-.81f*amount,1-.40f*amount};
+    float eye=std::min(1.f,patch(-.036f,-.003f,.034f,.026f)*1.25f+.6f*patch(-.031f,-.016f,.024f,.014f));
+    float cheek=patch(.047f,-.030f,.030f,.026f)+.4f*patch(.058f,-.046f,.016f,.022f);
+    eye*=front*std::min(1.f,hurt*1.7f);cheek*=front*smooth(.22f,.72f,hurt);
+    F3 dark={1-.46f*eye,1-.84f*eye,1-.74f*eye},red={1-.16f*cheek,1-.62f*cheek,1-.52f*cheek};return dark*red;
 }
 // The original's nose starts to run after a second bad hit. 0 dry, 1 down to the chin.
 static float bleeding(float hurt){return smooth(.55f,.92f,hurt);}
@@ -153,7 +153,9 @@ struct Anatomy {
     std::vector<simd_float2> uv[3];
     F3 eye[2];                           // eyeball centres, left of the picture first
     float bite=0,nose=0;                 // front of the teeth; where the nostril opens
-    SCNGeometry *eyes=nil,*inner=nil,*jaw=nil,*hollow=nil;
+    SCNGeometry *eyes=nil,*inner=nil,*jaw=nil,*hollow=nil,*tongue=nil;
+    F3 root={};                          // of the tongue, which swings from there
+    struct Rim {F3 on[2];simd_float2 uv;};std::vector<Rim> rim;   // both edges of the cut lips, and the lip to colour them from
     // The scan's own surface over each eye, sampled every millimetre. Eyeball and lids both keep just under it.
     static constexpr int W=37,H=33;float dome[2][W*H];
     struct Lid {std::vector<F3> on;std::vector<simd_float2> uv;} lid[2];   // upper, lower: the skin they are coloured from
@@ -236,6 +238,24 @@ static void teeth(Mesh &m,float x0,float edge,float apex,bool top){
     }
     m.grid(base,U,V,!top);
 }
+// A tongue, root at the origin and tip forward: a flattened tube with a groove down the middle.
+static SCNGeometry *tongue(){
+    constexpr int U=24,V=14;constexpr float length=.030f;Mesh m;
+    auto at=[&](int i,float v){
+        float a=float(i)/U*2*float(M_PI),x=std::cos(a),y=std::sin(a);v=std::clamp(v,0.f,.999f);
+        float round=std::sqrt(1-std::pow(v,5.f)),w=.0142f*round,h=.0058f*(1-.45f*v)*round;
+        float top=y>0?h*y-.0015f*std::exp(-x*x*22)*(1-.5f*v)*y:h*.7f*y;
+        return F3{x*w,top-.0022f*v*v,v*length};
+    };
+    for(int j=0;j<=V;j++)for(int i=0;i<=U;i++){
+        float v=float(j)/V;v=1-(1-v)*(1-v);
+        F3 n=simd_cross(at((i+1)%U,v)-at((i+U-1)%U,v),at(i,v-.03f)-at(i,v+.03f));n=simd_normalize(n+F3{0,1e-9f,0});
+        F3 out=at(i,v)-F3{0,-.0022f*v*v,v*length};if(simd_dot(n,out)<0)n=-n;
+        float x=std::cos(float(i)/U*2*float(M_PI)),shade=(.38f+.62f*smooth(.1f,.75f,v))*(1-.28f*std::exp(-x*x*22));
+        m.add(at(i,v),n,F3{.60f,.185f,.145f}*shade);
+    }
+    m.grid(0,U,V,true);return m.build();
+}
 static Anatomy& anatomy(int style,const std::vector<float> &v,const std::vector<uint32_t> &t,const std::vector<uint32_t> &painted,float front){
     Anatomy &a=anatomies[style];if(a.made)return a;
     a.made=true;const Features &f=features[style];
@@ -288,12 +308,19 @@ static Anatomy& anatomy(int style,const std::vector<float> &v,const std::vector<
     a.bite=std::max(look(a,x0,line+.001f).z,look(a,x0,line-.001f).z)-.0085f;
     // The nostril is where the skin above the lip turns out under the nose.
     a.nose=line+.016f;
-    for(float y=line+.007f;y<line+.034f;y+=.001f){float here=look(a,x0+.0075f,y).z,next=look(a,x0+.0075f,y+.001f).z;if(next-here>.0011f){a.nose=y+.001f;break;}}
+    for(float y=line+.007f;y<line+.034f;y+=.001f){float here=look(a,x0-.0075f,y).z,next=look(a,x0-.0075f,y+.001f).z;if(next-here>.0011f){a.nose=y+.001f;break;}}
     const size_t mouth=hollow.p.size();
-    egg(hollow,F3{x0,line-.006f,a.bite-.017f},F3{.0275f,.029f,.0262f},F3{.20f,.035f,.035f},F3{.030f,.006f,.006f},true);
+    egg(hollow,F3{x0,line-.006f,a.bite-.017f},F3{.0275f,.029f,.0262f},F3{.34f,.055f,.05f},F3{.075f,.012f,.012f},true);
     teeth(inner,x0,line-.0004f,a.bite,true);
     teeth(jaw,x0,line-.0005f,a.bite-.0028f,false);
-    egg(jaw,F3{x0,line-.0060f,a.bite-.0215f},F3{.0165f,.0082f,.0172f},F3{.50f,.155f,.155f},F3{.15f,.04f,.04f},false);
+    a.root=F3{x0,line-.0020f,a.bite-.036f};a.tongue=tongue();
+    for(int i=0;i<=28;i++){
+        float x=x0+.001f*f.width*(i/14.f-1)*.985f,y=lipLine(f,lips[style],x);Anatomy::Rim r;
+        for(int k=0;k<2;k++){auto h=look(a,x+1e-5f,y+(k?-.0005f:.0005f));r.on[k]={x,y+(k?-2e-5f:2e-5f),h.on?h.z:a.bite+.0085f};}
+        auto red=look(a,x0+(x-x0)*.8f,lipLine(f,lips[style],x0+(x-x0)*.8f)-.0032f);r.uv=red.uv;a.rim.push_back(r);
+    }
+    // Out from the middle, so an atlas seam cannot smear a stripe across the lip.
+    for(int way:{1,-1})for(int i=14+way;i>=0&&i<=28;i+=way)if(simd_distance(a.rim[i].uv,a.rim[i-way].uv)>.012f)a.rim[i].uv=a.rim[i-way].uv;
     // Seen from the side the hollow must not bulge out past the lips.
     for(size_t i=mouth;i<hollow.p.size();i++){auto &p=hollow.p[i];float in=p.x-x0;auto h=look(a,x0+std::clamp(in*1.1f,-.0295f,.0295f),line+.0015f);if(h.on)p.z=std::min(p.z,h.z-.0045f);}
     a.hollow=hollow.build();a.eyes=eyes.build();a.inner=inner.build();a.jaw=jaw.build();
@@ -302,20 +329,20 @@ static Anatomy& anatomy(int style,const std::vector<float> &v,const std::vector<
 
 // ---- One face on stage.
 struct Parts {
-    SCNNode *root=nil,*eyes,*lids,*inner,*jaw,*hollow,*blood;
+    SCNNode *root=nil,*eyes,*lids,*inner,*jaw,*hollow,*blood,*tongue,*lips;
     SCNMaterial *wet,*skin=nil,*gore;const FaceMap *marks=nullptr;
     int style=-1;float hurt=-1,shown=-9;
     void raise(SCNNode *parent){
         root=[SCNNode node];root.name=@"features";[parent addChildNode:root];
         auto add=[&]{auto n=[SCNNode node];n.castsShadow=NO;[root addChildNode:n];return n;};
-        eyes=add();lids=add();inner=add();jaw=add();hollow=add();blood=add();
+        eyes=add();lids=add();inner=add();jaw=add();hollow=add();blood=add();tongue=add();lips=add();
         wet=[SCNMaterial material];wet.lightingModelName=SCNLightingModelPhysicallyBased;
         wet.diffuse.contents=[NSImage imageWithSize:NSMakeSize(4,4) flipped:NO drawingHandler:^BOOL(NSRect r){[NSColor.whiteColor setFill];NSRectFill(r);return YES;}];
         wet.roughness.contents=@.34;wet.metalness.contents=@0;
         wet.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[NSString stringWithUTF8String:R"metal(
 #pragma arguments
 float4 gaze;
-float4 lid;
+float4 lashes;   // not `lid`: SceneKit has a variable of that name once a scene has many lamps, and the eyes come out magenta
 #pragma body
 // Millimetres on the front of the eyeball.
 float2 e=(_surface.diffuseTexcoord-.5)*64.;
@@ -328,16 +355,16 @@ ring=mix(float3(.006,.004,.004),ring,smoothstep(1.95,2.45,radius));
 float3 white=float3(.43,.395,.35)*(1.-.5*smoothstep(5.5,13.,abs(e.x)))*mix(float3(1.),float3(1.,.72,.66),smoothstep(8.,14.,abs(e.x)));
 float3 tone=mix(ring,white,smoothstep(5.2,6.1,radius));
 // The upper lid and its lashes shade the ball just under them; both corners are deep.
-tone*=1.-.72*smoothstep(-4.6,-.3,e.y-lid.x);
-tone*=1.-.40*smoothstep(-2.2,.2,lid.y-e.y);
+tone*=1.-.72*smoothstep(-4.6,-.3,e.y-lashes.x);
+tone*=1.-.40*smoothstep(-2.2,.2,lashes.y-e.y);
 _surface.diffuse=float4(tone,1.);
 // One soft lamp near the lens, so the catchlight travels with the view and not with the iris.
 float3 lamp=normalize(normalize(_surface.view)+float3(-.42,.50,.10));
 float glint=smoothstep(.9925,.9975,dot(normalize(_surface.normal),lamp));
-_surface.emission.rgb+=float3(.62*glint*lid.z)*(1.-smoothstep(-1.2,.2,e.y-lid.x));
+_surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-lashes.x));
 )metal"]};
         gore=[SCNMaterial material];gore.lightingModelName=SCNLightingModelPhysicallyBased;
-        gore.diffuse.contents=rgb(0x8a0b0b);gore.roughness.contents=@.22;gore.metalness.contents=@0;gore.doubleSided=YES;
+        gore.diffuse.contents=rgb(0xc2121a);gore.roughness.contents=@.3;gore.metalness.contents=@0;gore.doubleSided=YES;
         blood.geometry=nil;
     }
     void dress(int who,const Anatomy &a,SCNMaterial *cover,float bruise,const FaceMap &map){
@@ -348,7 +375,7 @@ _surface.emission.rgb+=float3(.62*glint*lid.z)*(1.-smoothstep(-1.2,.2,e.y-lid.x)
                 m.diffuse.contents=NSColor.whiteColor;m.roughness.contents=@(rough);m.metalness.contents=@0;m.cullMode=cull;g.materials=@[m];return g;
             };
             eyes.geometry=[a.eyes copy];eyes.geometry.materials=@[wet];
-            inner.geometry=coat(a.inner,.38f,SCNCullModeBack);jaw.geometry=coat(a.jaw,.38f,SCNCullModeBack);
+            inner.geometry=coat(a.inner,.38f,SCNCullModeBack);jaw.geometry=coat(a.jaw,.38f,SCNCullModeBack);tongue.geometry=coat(a.tongue,.3f,SCNCullModeBack);
             hollow.geometry=[a.hollow copy];auto dull=[SCNMaterial material];dull.lightingModelName=SCNLightingModelLambert;dull.diffuse.contents=NSColor.whiteColor;hollow.geometry.materials=@[dull];
         }
         if(style!=who||bruise!=hurt||skin!=cover)shown=-9;
@@ -363,9 +390,31 @@ _surface.emission.rgb+=float3(.62*glint*lid.z)*(1.-smoothstep(-1.2,.2,e.y-lid.x)
         float top=up+wide-c*(up+1.3f),under=-low-wide*.6f+c*(low-1.7f);
         blinkTo(a,e,top,under,shut);
         jaw.simdPosition=F3{0,-jawDrop*float(f.jaw),-jawBack*float(f.jaw)};
+        // The tongue rides the jaw, lifts from its root and swings after the head.
+        const float room=smooth(.12f,.55f,float(f.jaw));
+        tongue.simdPosition=a.root+jaw.simdPosition*.8f;
+        tongue.simdOrientation=simd_mul(simd_quaternion(float(f.tongueSide)*.30f*room,F3{0,1,0}),simd_quaternion(-(.08f+.44f*float(f.tongue))*room,F3{1,0,0}));
+        curl(f,a,front);
         auto put=[&](NSString *key,float x,float y,float z,float w){[wet setValue:[NSValue valueWithSCNVector4:SCNVector4Make(x,y,z,w)] forKey:key];};
-        put(@"gaze",float(f.gazeX),float(f.gazeY),0,e.blue);put(@"lid",top,under,1-.72f*dark,0);
+        put(@"gaze",float(f.gazeX),float(f.gazeY),0,e.blue);put(@"lashes",top,under,1-.72f*dark,0);
         drip(f,a,front,bleeding(hurt));
+    }
+    // Lips turn in over the teeth instead of ending at the cut.
+    void curl(const Claims::Face &f,const Anatomy &a,float front){
+        lips.hidden=f.jaw<.015;if(lips.hidden)return;
+        constexpr int K=7;Mesh m;const Features &e=features[style];const int U=int(a.rim.size())-1;
+        for(int which=0;which<2;which++){
+            uint32_t base=uint32_t(m.p.size());
+            for(int j=0;j<=K;j++)for(int i=0;i<=U;i++){
+                auto &r=a.rim[i];F3 edge[2];for(int k=0;k<2;k++)edge[k]=perform(r.on[k],f,front,e,Head::lips[style],false);
+                float side=2.f*i/U-1,full=std::sqrt(std::max(0.f,1-side*side)),apart=std::max(0.f,edge[0].y-edge[1].y);
+                float tall=std::min(which?.0044f:.0026f,apart*(which?.34f:.2f))*full,deep=.0010f+.0046f*full,b=float(j)/K*2.5f,sign=which?1:-1;
+                F3 n={side*.25f,sign*std::sin(b),std::cos(b)};
+                m.add(edge[which]+F3{0,sign*tall*std::sin(b),-deep*(1-std::cos(b))},simd_normalize(n),F3{1,.90f,.88f}*((which?1.f:.86f)*(1-.6f*smooth(.25f,1.f,float(j)/K))),r.uv);
+            }
+            m.grid(base,U,K,!which);
+        }
+        auto g=m.build();g.materials=@[skin];lips.geometry=g;
     }
     // Slide both lids over the eyeball: the lash edge travels, the other end stays tucked behind the skin.
     void blinkTo(const Anatomy &a,const Features &e,float top,float under,float shut){
@@ -396,27 +445,40 @@ _surface.emission.rgb+=float3(.62*glint*lid.z)*(1.-smoothstep(-1.2,.2,e.y-lid.x)
     }
     void drip(const Claims::Face &f,const Anatomy &a,float front,float amount){
         blood.hidden=amount<=.01f;if(blood.hidden)return;
-        const Features &e=features[style];const float x0=.001f*e.x+.0078f,line=lipLine(e,lips[style],x0+.002f);
-        // One run to the upper lip, the next from the lower lip over the chin: the mouth opens between them.
+        const Features &e=features[style];const auto &l=Head::lips[style];
+        // Out of the nostril on the left of the picture and slantwise to the lip, where it spreads along the seam; the
+        // worst of it gets over the lower lip and down the chin. The mouth opens between the two halves.
+        const float x0=.001f*e.x-.0066f,xl=x0-.0036f,line=lipLine(e,l,xl),top=a.nose+.0004f;
         Mesh m;
-        auto run=[&](float from,float to,float reach,float lean,float phase){
-            if(reach<=0)return;constexpr int N=16;uint32_t base=uint32_t(m.p.size());
+        auto run=[&](float above,float reach,float pointed,auto path,auto width){
+            if(reach<=.02f)return;constexpr int N=18,S=4;uint32_t base=uint32_t(m.p.size());
             static std::map<std::pair<int,int>,float> depth;   // looked up once per scan
             for(int j=0;j<=N;j++){
-                float t=float(j)/N,y=from+(to-from)*t*reach,x=x0+lean*t*reach+.0005f*std::sin(t*reach*4.6f+phase);
-                float w=(.0010f+.0003f*std::sin(t*reach*6+phase*2))*(t>.86f?std::sqrt(std::max(0.f,1-(t-.86f)*(t-.86f)/.0196f)):1)+(t>.7f?.0004f:0);
-                for(float side:{-1.f,0.f,1.f}){
-                    F3 p={x+side*w,y,0};auto key=std::make_pair(style*100000+int(std::lround(p.x*4000))+50000,int(std::lround(p.y*4000)));
-                    auto known=depth.find(key);if(known==depth.end())known=depth.emplace(key,look(a,key.first%100000/4000.f-12.5f,key.second/4000.f).z).first;
+                float t=float(j)/N*reach;simd_float2 c=path(t),d=simd_normalize(path(t+.01f)-path(t-.01f)),across={-d.y,d.x};
+                float left=(1-float(j)/N)*pointed,w=width(t)*std::sqrt(std::max(0.f,1-(1-std::min(1.f,left))*(1-std::min(1.f,left))));
+                for(int s=0;s<=S;s++){
+                    float o=2.f*s/S-1;F3 p={c.x+across.x*o*w,c.y+across.y*o*w,0};
+                    // Each half stays on its own lip, or a film of it would span the open mouth.
+                    p.y=above*std::max(above*p.y,above*lipLine(e,l,p.x)+.0003f);
+                    auto key=std::make_pair(style*100000+int(std::lround(p.x*4000))+50000,int(std::lround(p.y*4000)));
+                    auto known=depth.find(key);if(known==depth.end())known=depth.emplace(key,look(a,(key.first%100000-50000)/4000.f,key.second/4000.f).z).first;
                     p.z=known->second;
-                    F3 q=perform(p,f,front,e,lips[style],false);q.z+=side==0?.0010f:.0002f;
-                    m.add(q,simd_normalize(F3{side*.8f,0,1}),{1,1,1});
+                    F3 q=perform(p,f,front,e,l,false);q.z+=.0002f+.0007f*(1-o*o);
+                    m.add(q,simd_normalize(F3{across.x*o*.8f,across.y*o*.8f,1}),{1,1,1});
                 }
             }
-            m.grid(base,2,N);
+            m.grid(base,S,N);
         };
-        run(a.nose+.0012f,line+.0004f,std::min(1.f,amount*2.4f),.0016f,.4f);
-        run(line-.0006f,line-.030f,std::clamp((amount-.42f)*1.72f,0.f,1.f),.0052f,1.9f);
+        auto late=[&](float from,float to){return std::clamp((amount-from)/(to-from),0.f,1.f);};
+        auto swell=[](float t){return std::pow(std::max(0.f,std::sin(std::clamp(t,0.f,1.f)*float(M_PI))),.55f);};
+        run(1,late(0,.35f),5,[&](float t){return simd_float2{x0+(xl-x0)*t*t+.0004f*std::sin(t*7),top+(line+.0008f-top)*t};},
+            [](float t){float s=std::min(1.f,t*6);return s*(.0010f+.0002f*std::sin(t*9)+.0024f*std::pow(t,4.f));});
+        const float wide=late(.25f,.8f);
+        if(wide>0){
+            run(1,1,99,[&](float t){float x=xl+(.42f-t)*.0125f*wide;return simd_float2{x,lipLine(e,l,x)+.0010f*wide};},[&](float t){return (.0002f+.0010f*wide)*swell(t);});
+            run(-1,1,99,[&](float t){float x=xl+(.30f-t)*.0110f*wide;return simd_float2{x,lipLine(e,l,x)-(.0010f+.0010f*t)*wide-.0004f};},[&](float t){return (.0002f+.0020f*wide)*swell(t);});
+        }
+        run(-1,late(.6f,1),4,[&](float t){return simd_float2{xl-.0036f-.0012f*t+.0005f*std::sin(t*6),line-.0020f-.0190f*t};},[](float t){return .0007f+.0014f*std::exp(-t*7)+.0004f*t*t;});
         auto g=m.build();g.materials=@[gore];blood.geometry=g;
     }
 };

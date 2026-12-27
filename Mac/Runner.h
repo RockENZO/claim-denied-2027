@@ -390,14 +390,17 @@ struct Momentum {
 struct Lead {
     __weak SCNNode *target=nil;Claims::Face face;Head::Parts parts;double clock=-1;int style=-1;float bruise=-1;SCNGeometrySource *marks=nil;NSInteger count=0;bool close=false,guest=false,filmed=false;double wall=0;
     Momentum momentum;
+    double felt=0;                        // hardest blow the body has reported so far
     F3 head={},front={0,0,-1};            // in the figure's own space, middle of the face and the way it looks
     F3 joints[24]={};                    // the rest of the body
     simd_quatf chest=simd_quaternion(0.f,F3{0,1,0});F3 chestAt={};   // rib cage, as rig[11]
     F3 headIn(SCNNode *who)const{return simd_mul(who.simdWorldTransform,simd_make_float4(head,1)).xyz;}
     F3 facing(SCNNode *who)const{return simd_normalize(simd_mul(who.simdWorldTransform,simd_make_float4(front,0)).xyz);}
-    void step(double now,double stress,int who,bool calm){
-        if(style!=who||clock<0||now<clock-1e-6||now-clock>.5){face.reset(0x5eed0000u+who);face.input=face.level=stress;style=who;}
+    void step(double now,double stress,int who,bool calm,double impact=0){
+        if(style!=who||clock<0||now<clock-1e-6||now-clock>.5){felt=impact;face.reset(0x5eed0000u+who);face.input=face.level=stress;style=who;}
         else{face.reduced=calm;for(double dt=now-clock;dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));}
+        // Falling keeps the stress up, so the landing itself has to be told apart.
+        if(impact>felt+1){felt=impact;face.knock(impact*.09);}
         clock=now;wall=CACurrentMediaTime();
     }
 };
@@ -1274,7 +1277,7 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
     Lead *lead=nullptr;
     if(performer&&!stranger&&Head::anatomies[independent(style)?style:0].made){
         lead=&leadOf(target);lead->guest=material!=fabric;
-        lead->step(g.time,std::clamp(strain*(lead->guest?1.f:jitters),0.f,1.f),style,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion);
+        lead->step(g.time,std::clamp(strain*(lead->guest?1.f:jitters),0.f,1.f),style,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,g.impact);
         // Eyeballs are worth drawing only when the face covers more than a few pixels.
         SCNNode *view=filming?filming():nil;float away=0;
         if(view){F3 at=simd_mul(target.simdWorldTransform,simd_make_float4(rig[17].simdPosition+simd_act(rig[17].simdOrientation,restPos[17]*size),1)).xyz;

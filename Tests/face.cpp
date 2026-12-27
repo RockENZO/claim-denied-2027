@@ -93,6 +93,21 @@ int main(){
     for(int i=0;i<480;i++){calm.step(i%120<10?1.:0.,dt);sway=std::max(sway,std::abs(calm.yaw));}
     assert(sway<1e-9&&calm.thrown==0&&calm.squint>=0&&calm.gazeX==0&&calm.gazeY==0);
 
+    // A landing at the end of a fall: the stress was already at its peak, and the eyes still have to shut.
+    Face fall;for(int i=0;i<120;i++)fall.step(std::min(1.,i/40.),dt);
+    assert(fall.flinch<.05&&fall.ache<.01);
+    Face steady=fall;fall.knock(.6);double shutFor=0,tip=0,tipStep=0,sideways=0;
+    for(int i=0;i<240;i++){
+        double was=fall.tongue;fall.step(1,dt);steady.step(1,dt);
+        if(fall.squint>.4)shutFor+=dt;
+        tip=std::max(tip,fall.tongue);tipStep=std::max(tipStep,std::abs(fall.tongue-was));sideways=std::max(sideways,std::abs(fall.tongueSide));
+        assert(fall.tongue>=-.2&&fall.tongue<=1.2&&std::abs(fall.tongueSide)<=1);
+    }
+    assert(shutFor>.1&&steady.squint<.05&&tip>.5&&tipStep<.08&&sideways>.05);
+    // The same hit reported again while it is still building is one hit.
+    Face once=steady,twice=steady;once.knock(.6);twice.knock(.3);twice.knock(.6);assert(std::abs(once.ache-twice.ache)<1e-9);
+    assert(calm.tongueSide==0);
+
     // A 60 Hz display frame still changes each channel gradually.
     Face slow;double step60=0;
     for(int i=0;i<240;i++){double p=slow.squint;slow.step(i==30?1.:i>30&&i<60?1.:0.,1./60);step60=std::max(step60,std::abs(slow.squint-p));}

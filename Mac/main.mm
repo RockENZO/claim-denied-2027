@@ -933,7 +933,7 @@ int main(int argc,char**argv){@autoreleasepool{
         return 0;
     }
     if(argc>1&&!strcmp(argv[1],"--acting"))return actingCheck();
-    if(argc>1&&!strcmp(argv[1],"--cutaway"))return cutawayCheck(view,argc>2?argv[2]:nullptr);
+    if(argc>1&&!strcmp(argv[1],"--cutaway"))return cutawayCheck(view,argc>2?argv[2]:nullptr,argc>3?atof(argv[3]):0);
     if(argc>1&&!strcmp(argv[1],"--reaction")){
         assert(!saveEnabled);
         if(!FaceCam::prepare())return 1;
@@ -954,7 +954,7 @@ int main(int argc,char**argv){@autoreleasepool{
             life.cast=who;wardrobe();FaceCam::lastClock=-1;
             for(int i=0;i<=144;i++)@autoreleasepool{
                 double t=i/60.,stress=i<18?.05:i<48?.05+.44*(i-18)/30.:i<88?1.:.04;
-                auto photo=FaceCam::image(stress,t,false);
+                auto photo=FaceCam::image(stress,t,false,argc>3?atof(argv[3]):0);
                 if(!photo)return 2;
                 if(i==0||i==45||i==54||i==84||i==118||i==144||argc>2&&!strcmp(argv[2],"video")){
                     auto rep=[NSBitmapImageRep imageRepWithData:photo.TIFFRepresentation];
