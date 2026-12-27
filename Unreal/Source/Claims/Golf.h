@@ -62,6 +62,34 @@ struct Golf {
         V x={.1,0,0},z={0,0,.1};
         return unit({height(p-x)-height(p+x),.2,height(p-z)-height(p+z)});
     }
+    // The two stone planters where the paved tee ends. As in the original they are low and solid: a cart jolts over them and
+    // crushes the flowers, a body or a loose piece comes to rest against or on top of them.
+    static constexpr V planters[]={{-2.45,0,36.4},{3.05,0,36.4}};
+    static constexpr double bedX=.57,bedZ=.79,bedTop=.17;
+    // Height of a planter above the turf at p. soft: how far out the edge starts to lift, a tyre being round.
+    static double kerb(V p,double soft=.08){
+        for(auto b:planters){
+            double in=std::min(bedX-std::abs(p.x-b.x),bedZ-std::abs(p.z-b.z));if(in<=-soft)continue;
+            return std::max(0.,height(b)+bedTop-height(p))*smooth(in/soft+1);
+        }
+        return 0;
+    }
+    // What a loose body lies on, planters included.
+    static double bed(V p){return height(p)+kerb(p);}
+    static V slope(V p){
+        if(std::abs(p.z-36.4)>1.2||std::abs(p.x-.3)>3.7)return normal(p);
+        V x={.05,0,0},z={0,0,.05};return unit({bed(p-x)-bed(p+x),.1,bed(p-z)-bed(p+z)});
+    }
+    // A chain-link fence shuts the course in, as in the original. Whoever clears it meets the trees, the windmill
+    // or the cliffs behind it.
+    static constexpr double fence=68.35,fenceTop=1.8,cliff=74.8;
+    static constexpr int beltCount=64;
+    static constexpr V windmill={12,0,-71.4};
+    // The two shingled huts stand inside the fence, as in the original, and do not give way.
+    static constexpr V huts[]={{36,0,-61.5},{61.5,0,-40}};
+    static constexpr double hutRadius=1.95;
+    static V belt(int i){double a=i*2.4;V p={cos(a),0,sin(a)};return p*((71.6+1.3*sin(i))/std::max(std::abs(p.x),std::abs(p.z)));}
+    static bool beltStands(int i){V p=belt(i);return std::hypot(p.x-windmill.x,p.z-windmill.z)>=4;}
     static V facing(double yaw){return {std::sin(yaw),0,-std::cos(yaw)};}
     static V ballCentre(int i){V c=statues[i];c.y=height(c)+teeHeight+ballRadius;return c;}
     V pos={0,0,48},vel{};
@@ -89,6 +117,9 @@ struct Golf {
     std::array<Person,crowd> people{};
     People::Stick stick;
     int ticks=0;
+    // How far a planter holds the cart up, and the last dent in the fence.
+    double raised=0;
+    struct Dent {V at;double time=-9,depth=0;} dent;
     bool ejected=false;
     Game man;
     Golf(){
@@ -227,8 +258,31 @@ struct Golf {
         if(ox<oz){n=V{c,0,s}*(q.x<0?-1:1);p=p+n*ox;}else{n=V{-s,0,c}*(q.z<0?-1:1);p=p+n*oz;}
         return n;
     }
+    // How far a planter lifts one wheel: left and right in front, then behind.
+    double tyre(int i)const{return kerb(pos+right()*(i%2?track:-track)+forward()*(i<2?.84:-.81),.28);}
+    void rattle(V at,double speed){
+        if(speed<1.5||(clock-dent.time<.25&&speed*.055<dent.depth))return;
+        dent={at,clock,std::min(.55,speed*.055)};
+    }
+    // The fence for a body part or a loose piece. Returns how hard it struck. from: where it was when the tick began, which
+    // tells the side; `old` will not do, since every contact in a solver pass rewrites it.
+    double netting(V &p,V &old,double r,V from){
+        double worst=0;
+        for(int k=0;k<2;k++){
+            double &a=k?p.z:p.x;
+            if(std::abs(a)<fence-r||std::abs(a)>fence+r+1)continue;
+            double side=a<0?-1:1,was=k?from.z:from.x;V foot=p;(k?foot.z:foot.x)=side*fence;
+            if(p.y>height(foot)+fenceTop)continue;
+            bool in=std::abs(was)<fence;if(!in&&std::abs(a)>fence+r)continue;
+            V n{};(k?n.z:n.x)=in?-side:side;V v=(p-old)*(1/dt);double hard=std::max(0.,-dot(v,n));
+            a=side*(in?fence-r:fence+r);old=p-groundImpact(v,n,.3,.35)*dt;
+            // Wire gives: it hurts less than a trunk would.
+            worst=std::max(worst,hard*.6);rattle(foot,hard*.5);
+        }
+        return worst;
+    }
     // Trees, the DENIED stamps and standing statues, for any body part of radius r. Returns how hard it struck.
-    double scenery(V &p,V &old,double r){
+    double scenery(V &p,V &old,double r,V from){
         double worst=0;
         auto post=[&](V at,double radius,double top){
             if(p.y>height(at)+top)return;
@@ -247,6 +301,19 @@ struct Golf {
             V n=gap>1e-6?d*(1/gap):V{0,1,0},v=(p-old)*(1/dt);
             worst=std::max(worst,-dot(v,n));
             p=c+n*reach;old=p-groundImpact(v,n,.2,.4)*dt;
+        }
+        for(auto h:huts)post(h,hutRadius,3.2);
+        if(std::max(std::abs(p.x),std::abs(p.z))>fence-1){
+            worst=std::max(worst,netting(p,old,r,from));
+            if(std::max(std::abs(p.x),std::abs(p.z))>fence){
+                post(windmill,1.25,6.4);
+                for(int i=0;i<beltCount;i++)if(beltStands(i))post(belt(i),.2,3);
+                // Cliffs down the left side and half way along the far end.
+                for(int k=0;k<2;k++){
+                    double &a=k?p.z:p.x;if(a>-cliff+r||(k?p.x>-23:p.z>13))continue;
+                    V n{};(k?n.z:n.x)=1;V v=(p-old)*(1/dt);worst=std::max(worst,-dot(v,n));a=r-cliff;old=p-groundImpact(v,n,.15,.5)*dt;
+                }
+            }
         }
         for(int k=0;k<setCount;k++){
             V v=(p-old)*(1/dt),n=setPush(k,p,r);if(n.len()==0)continue;
@@ -287,10 +354,11 @@ struct Golf {
     void fly(Chip &c,double size){
         if(c.rest>.6)return;
         c.v.y-=gravity*dt;c.p=c.p+c.v*dt;c.e=c.e+c.w*dt;
-        double floor=height(c.p);bool wet=floor<0;
+        if(std::max(std::abs(c.p.x),std::abs(c.p.z))>fence-1){V was=c.p-c.v*dt;if(netting(c.p,was,.1,was)>0)c.v=(c.p-was)*(1/dt);}
+        double floor=bed(c.p);bool wet=floor<0;
         double base=(wet?-.03:floor)+size*.08;
         if(c.p.y<base){
-            V n=wet?V{0,1,0}:normal(c.p);
+            V n=wet?V{0,1,0}:slope(c.p);
             double in=-dot(c.v,n);
             if(in>2.5&&wet)ripple({c.p.x,0,c.p.z},in*.6);
             if(in>0)c.v=c.v+n*(in*(wet?.95:1.3));
@@ -330,6 +398,8 @@ struct Golf {
     bool clear(double x,double z)const{
         if(std::abs(x)>edge-1||std::abs(z)>edge-1)return false;
         for(auto t:trees)if(std::hypot(x-t.x,z-t.z)<.75)return false;
+        for(auto h:huts)if(std::hypot(x-h.x,z-h.z)<hutRadius+.4)return false;
+        for(auto b:planters)if(std::abs(x-b.x)<bedX+.3&&std::abs(z-b.z)<bedZ+.3)return false;
         for(auto s:stamps)if(std::hypot(x-s.x,z-s.z)<3.1)return false;
         for(auto s:statues)if(std::hypot(x-s.x,z-s.z)<(smashed?.6:1.5))return false;
         for(int k=0;k<setCount;k++){V p={x,setBase(k).y+.5,z};if(setPush(k,p,.3).len()>0)return false;}
@@ -444,12 +514,12 @@ struct Golf {
             m.jointLimits();if(!pass)m.torsoContacts();
             for(int i=0;i<11;i++){
                 V &p=m.body[i];double r=i==2?.15:i<2?.15:.08;
-                double floor=height(p)+r;
+                double floor=bed(p)+r;
                 if(p.y<floor){
-                    V v=(p-m.prev[i])*(1/dt),n=normal(p);worst=std::max(worst,-dot(v,n));
+                    V v=(p-m.prev[i])*(1/dt),n=slope(p);worst=std::max(worst,-dot(v,n));
                     p.y=floor;m.prev[i]=p-groundImpact(v,n,.18,.46)*dt;
                 }
-                worst=std::max(worst,scenery(p,m.prev[i],r));
+                worst=std::max(worst,scenery(p,m.prev[i],r,w.body[i]));
                 cartBox(p,m.prev[i],r);
             }
         }
@@ -488,7 +558,7 @@ struct Golf {
         stick.step(people[lady],people[lady].up,height);
     }
     void tumble(){
-        age+=dt;man.fall=age;
+        age+=dt;man.fall=age;const auto from=man.body;
         for(int i=0;i<11;i++){
             V p=man.body[i],v=p-man.prev[i];
             bool water=p.y<0&&height(p)<0;
@@ -515,9 +585,9 @@ struct Golf {
             man.jointLimits();man.torsoContacts();
             for(int i=0;i<11;i++){
                 V &p=man.body[i];double r=man.stature*(i==2?.183:i<2?.15:.09);
-                double floor=height(p)+r;
+                double floor=bed(p)+r;
                 if(p.y<floor){
-                    V v=(p-man.prev[i])*(1/dt),n=normal(p);
+                    V v=(p-man.prev[i])*(1/dt),n=slope(p);
                     double speed=-dot(n,v);
                     if(speed>man.impact){man.impact=speed;man.worst=i;}
                     p.y=floor;man.prev[i]=p-groundImpact(v,n,.18,.46)*dt;
@@ -543,7 +613,7 @@ struct Golf {
                 }
                 if(std::abs(roll)>.5)panelled(p,man.prev[i],r*.85,.024);
                 // Trunks and stamps last: a cart sliding into a tree must not press the body through it.
-                double struck=scenery(p,man.prev[i],r);
+                double struck=scenery(p,man.prev[i],r,from[i]);
                 if(struck>man.impact){man.impact=struck;man.worst=i;}
             }
         }
@@ -632,7 +702,7 @@ struct Golf {
         steer+=(steerInput-steer)*(1-exp(-dt*8));
         V f=forward(),s=right(),n=normal(pos);
         double speed=dot(vel,f),lateral=dot(vel,s),sandiness=sand(pos);
-        bool ground=pos.y<=height(pos)+.035&&vel.y<.6+dot(vel-V{0,vel.y,0},n)*(-1/n.y);
+        bool ground=pos.y<=height(pos)+raised+.035&&vel.y<.6+dot(vel-V{0,vel.y,0},n)*(-1/n.y);
         bool water=pos.y<0,wheels=std::abs(roll)<.35,side=std::abs(roll)>1.;
         if(driving&&water)wet+=dt;
         if(!wheels)gas=0;
@@ -664,13 +734,27 @@ struct Golf {
             bank+=(-atan2(dot(n,s),n.y)+.014*turn*speed*(wheels?1:0)-bank)*(1-exp(-dt*8));
             pitch+=(-atan2(dot(n,f),n.y)+.009*pull-pitch)*(1-exp(-dt*9));
         }else{air+=dt;pitch-=.34*dt;}
+        // Which wheels stand on a planter: the cart leans off it, its springs taking most of the edge.
+        if(ground&&raised>0){
+            double under[4];for(int i=0;i<4;i++)under[i]=tyre(i);
+            bank+=((under[1]+under[3]-under[0]-under[2])/(4*track))*dt*14;
+            pitch+=((under[0]+under[1]-under[2]-under[3])/(2*1.65))*dt*14;
+        }
         rollOver(ground,cornering,n);
         bank=std::clamp(bank,-.52,.52);pitch=std::clamp(pitch,-.68,.68);
         yaw+=turn*dt;cam+=(yaw-cam)*(1-exp(-dt*5));
         if(wheels)spin+=speed*dt/.275;
         bool dry=pos.y>=0;
         vel.y-=gravity*dt;pos=pos+vel*dt;
-        double floor=height(pos);
+        double was=raised;raised=0;for(int i=0;i<4;i++)raised+=.25*tyre(i);
+        if(ground&&raised>was){
+            double climb=raised-was,fast=vel.len();
+            if(was==0&&fast>2)hit=clock;
+            // Lifting the cart costs speed, and the driver leaves the cushion.
+            if(fast>1)vel=vel*std::sqrt(std::max(.6,1-4.4*gravity*climb/(fast*fast)));
+            swing.y+=climb*9;
+        }
+        double floor=height(pos)+raised;
         if(pos.y<=floor){
             n=normal(pos);double landing=std::max(0.,-dot(vel,n));
             if(driving&&air>.08){longest=std::max(longest,air);if(landing>peak)peak=landing;if(landing>3)hit=clock;}
@@ -686,9 +770,14 @@ struct Golf {
         if(!ground&&pos.y-floor<.035&&vel.y<=0)air=0;
         if(driving)longest=std::max(air,longest);
         if(driving)travel+=std::hypot(vel.x,vel.z)*dt;
-        for(double *axis:{&pos.x,&pos.z})if(std::abs(*axis)>edge){
-            auto &v=axis==&pos.x?vel.x:vel.z;
-            *axis=std::copysign(edge,*axis);v*=-.34;hit=clock;
+        for(double *axis:{&pos.x,&pos.z}){
+            const bool across=axis==&pos.z;
+            // The bumper, or the flank if it slides in sideways, meets the wire.
+            double reach=std::abs(roll)>.5?1.3:std::abs(across?forward().z:forward().x)*1.29+std::abs(across?right().z:right().x)*.79;
+            if(std::abs(*axis)<=fence-reach)continue;
+            auto &v=across?vel.z:vel.x;double side=std::copysign(1.,*axis),into=v*side;
+            *axis=side*(fence-reach);
+            if(into>0){V at=pos;(across?at.z:at.x)=side*fence;rattle(at,into);v*=-.34;hit=clock;}
         }
         auto obstacle=[&](V tree,double radius){
             V d=pos-tree;d.y=0;double gap=d.len();
@@ -706,6 +795,7 @@ struct Golf {
         };
         for(auto tree:trees)obstacle(tree,1.23);
         for(auto stamp:stamps)obstacle(stamp,3.46);
+        for(auto h:huts){V d=pos-h;d.y=0;d=unit(d+V{1e-6,0,0});obstacle(h,hutRadius+std::abs(dot(d,forward()))*1.29+std::abs(dot(d,right()))*.79);}
         for(int i=0;i<3;i++){
             if(smashed&(1u<<i)){obstacle(statues[i],.62);continue;}
             V d=pos-statues[i];d.y=0;

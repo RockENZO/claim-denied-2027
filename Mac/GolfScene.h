@@ -14,7 +14,7 @@ static WalkerShade keeperShade[Golf::crowd];
 // Whatever comes between the lens and the driver, or right up to the glass, breaks up pixel by pixel.
 // A screen-door pattern keeps depth and draws no inner layers, unlike fading the whole object.
 static SCNVector3 sight;
-static NSMutableArray<SCNMaterial*> *veiled=[NSMutableArray array];
+static NSMutableOrderedSet<SCNMaterial*> *veiled=[NSMutableOrderedSet orderedSet];
 static void veil(SCNNode *n){
     static NSString *body=@"#pragma arguments\nfloat3 sight;\n#pragma body\n"
         "if(sight.z<0.0){float3 q=_surface.position;float along=clamp(dot(q,sight)/dot(sight,sight),0.0,1.0);"
@@ -104,9 +104,9 @@ static void landscape(SCNNode *root){
     auto leaves=skin(@"tree_small_02_leaves_diff_1k",nil,@"tree_small_02_opacity");
     leaves.multiply.contents=rgb(0xe3f6ca);leaves.selfIllumination.contents=rgb(0x485e34);
     prop(tree,@"Tree1",leaves);prop(tree,@"Tree2",skin(@"tree_small_02_diff_1k"));
-    for(int i=0;i<64;i++){
+    for(int i=0;i<Golf::beltCount;i++){
         auto t=[tree clone];[root addChildNode:t];double a=i*2.4,h=1.2+.55*sin(i*4.1);
-        V p={cos(a),0,sin(a)};p=p*((70+2*sin(i))/std::max(std::abs(p.x),std::abs(p.z)));
+        V p=Golf::belt(i);t.hidden=!Golf::beltStands(i);
         t.position=xyz(surfaceAt(p));t.scale=xyz({h,h,h});t.eulerAngles=xyz({0,a,0});
     }
     int number=0;
@@ -244,7 +244,7 @@ static void make(){
     for(int k=0;k<Golf::crowd;k++){
         auto m=keeperCloth[k]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;
         m.diffuse.contents=dyed(shirts[k],pants[k],k%2,k==5||k==Golf::gent?grey:k==2?fair:dark);
-        if(k==Golf::lady){m.diffuse.contents=Lady::figure().paint;m.normal.intensity=.35;}   // the scan's tight shirt folds look like bare skin under the night lamp
+        if(k==Golf::lady){m.diffuse.contents=Lady::figure().paint;m.normal.intensity=.14;}   // the scan's tight shirt folds would show under the night lamp
         if(k==Golf::gent)m.diffuse.contents=sleeved(m.diffuse.contents,shirts[k]);
         if(Golf::posts[k].staff)m.diffuse.contents=stencilled(m.diffuse.contents,@"STAFF");
         keeperShade[k].build(root);keepers[k]=node(root,nil,{},0);caps[k]=nil;
@@ -280,7 +280,7 @@ static void sync(){
     lake.geometry.firstMaterial.diffuse.contentsTransform=SCNMatrix4Translate(SCNMatrix4MakeScale(16,3,1),.003*g.clock,0,0);
     for(int i=0;i<4;i++){
         double x=i%2?.66:-.66,z=i<2?-.84:.81;
-        V centre=g.world({x,.278,z}),foot=surfaceAt(centre);
+        V centre=g.world({x,.278,z}),foot=surfaceAt(centre);foot.y+=Golf::kerb(foot,.28);   // a tyre climbs a planter before its middle is over it
         double gap=centre.y-foot.y-.278;
         Buggy::wheels[i].position=xyz({x,.278-std::clamp(gap,-.135,.095),z});
         Buggy::wheels[i].eulerAngles=xyz({-g.spin,i<2?-g.steer*.41:0,0});
@@ -364,7 +364,7 @@ static void sync(){
             // The course is dear to ask about for every vertex: take the turf round them once and read between the points.
             constexpr int side=15;constexpr float step=.2f,half=step*(side-1)/2;struct Turf {float y[side][side];F3 middle;};
             Turf t;t.middle=point(w.body[0]-w.p);
-            for(int i=0;i<side;i++)for(int j=0;j<side;j++)t.y[i][j]=float(Golf::height({w.p.x+t.middle.x+i*step-half,0,w.p.z+t.middle.z+j*step-half})-w.p.y);
+            for(int i=0;i<side;i++)for(int j=0;j<side;j++)t.y[i][j]=float(Golf::bed({w.p.x+t.middle.x+i*step-half,0,w.p.z+t.middle.z+j*step-half})-w.p.y);
             onGround([t=std::make_shared<Turf>(t)](F3 q){
                 float a=std::clamp((q.x-t->middle.x+half)/step,0.f,side-1.001f),b=std::clamp((q.z-t->middle.z+half)/step,0.f,side-1.001f);int i=int(a),j=int(b);a-=i;b-=j;
                 return simd_mix(simd_mix(t->y[i][j],t->y[i+1][j],a),simd_mix(t->y[i][j+1],t->y[i+1][j+1],a),b)-q.y;
@@ -398,7 +398,7 @@ static void sync(){
             sat=Stance::between(float(g.man.stature),[&]{Buggy::dress(driver,seat,strain,g.steer,Buggy::brow(g));},[&]{extra.limp=0;extra.seated=1;extra.whole=true;animateRunner(seat,driver,fabric);});
             extra.from=&sat;extra.keep=float(keep);extra.limp=limp;extra.seated=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
-        extra.ground=[](F3 p){return float(Golf::height({p.x,0,p.z}))-p.y;};
+        extra.ground=[](F3 p){return float(Golf::bed({p.x,0,p.z}))-p.y;};
         extra.whole=true;
         driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.ground=nullptr;extra.whole=false;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
     }

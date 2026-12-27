@@ -305,6 +305,60 @@ int main(){
         printf("Full tape: %zu beats, %zu checkpoints, %zu KiB allocated, %.1f m\n",tape.size(),tape.marks.size(),bytes/1024,live.travel);
         assert(bytes<4*1024*1024&&live.travel>250&&live.wet>1&&live.longest>.3);
     }
+    {
+        // Planters: a cart jolts over them at any pace, is slowed, never wedged and never paid for the hop.
+        auto clearPath=[](Golf &g){for(auto &w:g.people){w.p=w.home={60,Golf::height({60,0,60}),60};}};
+        for(double x:{-3.4,-2.45,-1.6,3.05,3.9})for(double v:{0.,3.,6.,9.,12.}){
+            auto g=start({x,0,39.5});clearPath(g);g.vel={0,0,-v};double top=0,tilt=0,last=g.pos.y,jump=0;int i=0;
+            for(;i<600&&g.pos.z>33.5;i++){g.step(0,1);top=std::max(top,g.raised);tilt=std::max(tilt,std::abs(g.roll));jump=std::max(jump,std::abs(g.pos.y-last));last=g.pos.y;}
+            assert(g.pos.z<=33.5&&top>.04&&top<=Golf::bedTop+.12&&tilt<.3&&g.longest<.24&&g.phase==Golf::Drive&&jump<.12);
+        }
+        auto rides=start({3.05,0,39.5});clearPath(rides);rides.vel={0,0,-6};for(int i=0;i<400&&rides.pos.z>34.5;i++)rides.step(0,1);
+        assert(rides.hit>0);
+        // A body thrown at one lies on it or beside it, never in it.
+        double sunk=0;
+        for(double x:{-2.45,3.05})for(double off:{-1.,-.4,0.,.5,1.2}){
+            auto g=start({x+off+2.6,0,39.2});clearPath(g);g.vel={0,0,-4};g.bail();
+            while(g.phase!=Golf::Done){g.step(0,0);if(g.age>1)for(int k=0;k<11;k++){V p=g.man.body[k];double r=g.man.stature*(k==2?.183:k<2?.15:.09);sunk=std::max(sunk,Golf::bed(p)+r-p.y);}}
+        }
+        assert(sunk<.02);
+        // The gentleman and the staff walk round.
+        assert(!start().clear(-2.45,36.4)&&!start().clear(3.4,36.9)&&start({20,0,48}).clear(.3,36.4));
+        // The fence holds a cart at every angle, whichever part of it arrives first.
+        double over=0;
+        for(int side=0;side<4;side++)for(double a:{-1.2,-.6,0.,.5,1.1})for(double v:{4.,8.,13.}){
+            double yaw=side*M_PI_2+a;V out=Golf::facing(side*M_PI_2),along{-out.z,0,out.x};
+            auto g=start(out*62+along*(side==1||side==3?4:-20));clearPath(g);g.smashed=~0u;g.yaw=g.cam=yaw;g.vel=out*v;g.seat();
+            for(int i=0;i<500;i++){g.step(0,.4);if(std::abs(g.roll)<.3&&g.phase==Golf::Drive)for(double x:{-.79,.79})for(double z:{-1.29,1.29}){V c=g.pos+g.right()*x+g.forward()*z;over=std::max(over,std::max(std::abs(c.x),std::abs(c.z))-Golf::fence);}}
+            assert(g.dent.depth<=.55&&(v<9||std::abs(a)>.7||g.dent.depth>.05));
+        }
+        assert(over<.02);
+        // A body thrown at it: low ones stay in, one that flies over lands outside and stops short of the cliffs.
+        int in=0,away=0;
+        for(int side=0;side<4;side++)for(double v:{5.,9.,13.})for(double up:{0.,3.,7.}){
+            V out=Golf::facing(side*M_PI_2);auto g=start(out*64.5);clearPath(g);g.vel=out*v+V{0,up,0};g.bail();
+            std::array<V,11> was=g.man.body;
+            while(g.phase!=Golf::Done){
+                g.step(0,0);
+                for(int k=0;k<11;k++){
+                    double a=dot(was[k],out),b=dot(g.man.body[k],out);V p=g.man.body[k],foot=p-out*(b-Golf::fence);
+                    if(a<Golf::fence&&b>Golf::fence)assert(p.y>Golf::height(foot)+Golf::fenceTop-.35);   // only ever over the top
+                    was[k]=p;
+                }
+            }
+            double end=dot(g.man.body[0],out);(end<Golf::fence?in:away)++;assert(end<80);
+            if(side==3)assert(g.man.body[0].x>-Golf::cliff);
+        }
+        assert(in>0&&away>0);
+        // Huts and the windmill are solid; no trunk stands inside either.
+        for(V h:Golf::huts){auto g=start(h+V{0,0,9});clearPath(g);g.vel={0,0,-9};double close=99;for(int i=0;i<400;i++){g.step(0,1);V d=g.pos-h;d.y=0;close=std::min(close,d.len());}assert(close>Golf::hutRadius+1.2&&g.peak>3);
+            for(V t:Golf::trees)assert(std::hypot(t.x-h.x,t.z-h.z)>4);for(V t:Golf::holes)assert(std::hypot(t.x-h.x,t.z-h.z)>4);}
+        for(int i=0;i<Golf::beltCount;i++)assert(std::max(std::abs(Golf::belt(i).x),std::abs(Golf::belt(i).z))>Golf::fence+1);
+        // Loose boards rebound from the wire.
+        auto g=start({20,0,30});g.broken=1;for(auto &c:g.chips[0])c.p={60,20,0};auto &c=g.chips[0][0];c.p={66.5,Golf::height({66.5,0,0})+.8,0};c.v={11,0,0};
+        for(int i=0;i<240;i++)g.step(0,0);assert(std::abs(c.p.x)<Golf::fence);
+        printf("Edges: planters 25 crossings, body sunk %.3f; fence 60 hits, cart past it %.3f; 36 throws, %d stayed in, %d went over\n",sunk,over,in,away);
+    }
     printf("Golf: 36 exits, max limb error %.3f, penetration %.3f, air %.2f s, coast sand/grass/water %.2f %.2f %.2f m/s, frame %zu bytes\n",worst,deep,straight.longest,slow.vel.len(),grass.vel.len(),water.vel.len(),sizeof(Golf));
     assert(deep<.02&&worst<.35);
 }

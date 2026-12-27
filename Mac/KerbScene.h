@@ -72,7 +72,7 @@ static void camper(SCNNode *parent,V at,double yaw,bool towed){
 static SCNMaterial *chainLink(double wide){
     static NSImage *mesh=drawn(128,128,^{
         for(int pass=0;pass<2;pass++){[rgb(pass?0xc3c8c8:0x4d5353) setStroke];
-            for(int k=-2;k<6;k++)for(int s:{-1,1}){auto p=[NSBezierPath bezierPath];double x=k*32+(pass?0:1.6);
+            for(int k=-5;k<6;k++)for(int s:{-1,1}){auto p=[NSBezierPath bezierPath];double x=k*32+(pass?0:1.6);
                 [p moveToPoint:NSMakePoint(s>0?x:x+128,-1)];[p lineToPoint:NSMakePoint(s>0?x+130:x-2,129)];p.lineWidth=pass?2.6:4;[p stroke];}}});
     auto m=[SCNMaterial material];m.lightingModelName=SCNLightingModelBlinn;repeatMap(m.diffuse,mesh,wide/.36,3.4);m.diffuse.mipFilter=SCNFilterModeLinear;
     m.doubleSided=YES;m.blendMode=SCNBlendModeAlpha;m.writesToDepthBuffer=NO;return m;

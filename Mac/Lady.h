@@ -128,6 +128,24 @@ static const Figure& figure(){
             z[Hose]=y<1.0f&&limb<.3f&&(y>.17f||denim>.5f);z[Shoe]=y<.17f&&denim<=.5f;
             z[Skin]=skull>.2f;zone[i]=z;
         }
+        // The scan's tight shirt creases at the armpits and across the ribs. Wool does not: smooth them out, a step in and
+        // nearly the same step back out each time, so she keeps her shape. The hem, the cuffs and the neck stay put.
+        {
+            v=(float*)data.mutableBytes;std::vector<F3> spot(n);std::vector<float> loose(n,1);
+            for(size_t i=0;i<count;i++){
+                const F3 p={src[13*i],src[13*i+1],src[13*i+2]};auto ids=(const unsigned char*)(src+13*i+8);float limb=0,skull=0;for(int j=0;j<4;j++){int b=ids[j];float w=src[13*i+9+j];if(b==13||b==14||b==21||b==22)limb+=w;if(b==15||b==23)skull+=w;if(b>=17&&b<=19)skull+=w;}
+                float u=0;(void)off(p,restPos[p.x>0?14:22],restPos[p.x>0?15:23],u);
+                spot[of[i]]={v[13*i],v[13*i+1],v[13*i+2]};
+                loose[of[i]]=std::min(loose[of[i]],std::clamp(1-2*skull,0.f,1.f)*(limb>.5f?1-ramp(.45f,.7f,u):ramp(1.06f,1.10f,p.y)*(1-ramp(1.41f,1.45f,p.y))));
+            }
+            std::vector<F3> sum(n);std::vector<float> w(n);
+            for(int pass=0;pass<24;pass++){
+                std::fill(sum.begin(),sum.end(),F3{});std::fill(w.begin(),w.end(),0);
+                for(size_t t=0;t<tris;t++)for(int k=0;k<3;k++){uint32_t a=of[idx[3*t+k]],b=of[idx[3*t+(k+1)%3]];if(loose[a]>0||loose[b]>0){sum[a]+=spot[b];w[a]++;sum[b]+=spot[a];w[b]++;}}
+                for(size_t i=0;i<n;i++)if(loose[i]>0&&w[i]>0)spot[i]+=(sum[i]/w[i]-spot[i])*((pass%2?-.52f:.5f)*loose[i]);
+            }
+            for(size_t i=0;i<count;i++)if(loose[of[i]]>0)for(int k=0;k<3;k++)v[13*i+k]=spot[of[i]][k];
+        }
         // Fresh normals for the new shape, shared across the seams.
         v=(float*)data.mutableBytes;std::vector<F3> sum(n,F3{});auto at=[&](uint32_t i){return F3{v[13*i],v[13*i+1],v[13*i+2]};};
         for(size_t t=0;t<tris;t++){F3 a=at(idx[3*t]),c=simd_cross(at(idx[3*t+1])-a,at(idx[3*t+2])-a);for(int k=0;k<3;k++)sum[of[idx[3*t+k]]]+=c;}
@@ -154,18 +172,18 @@ static const Figure& figure(){
         }
         float rib=.985f+.03f*std::sin(p.y*1250+p.x*300);
         lay(in(z[Hose]),F3{.335f,.205f,.155f}*(1.f+.07f*lum));lay(in(z[Shoe]),F3{.060f,.054f,.052f}*(.7f+1.1f*lum));
-        float fold=std::clamp((lum-.36f)*.9f,-.10f,.08f);
+        float fold=std::clamp((lum-.36f)*.3f,-.035f,.03f);   // the sleeve below the scan's own hem has none, so the rest may not stand out
         lay(in(z[Knit]),F3{.95f,.835f,.565f}*((.95f+(z[Skin]>.5f?0:z[Cuff]>.5f?0:fold))*rib*(1-.09f*in(z[Cuff]))));
         float strand=.5f+.5f*std::sin(520*p.x+5*std::sin(150*p.y)+3*std::sin(210*p.z));
         lay(in(z[Hair]),F3{.86f,.855f,.835f}*(lum<.32f?.60f+1.3f*lum:.80f+.09f*strand));
         for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(c[k]*255+.5f,0.f,255.f));
     };
-    for(size_t t=0;t<tris;t++){
+    bands(H,[&](int top,int end){for(size_t t=0;t<tris;t++){
         const uint32_t *f=idx+3*t;const float *a=src+13*f[0],*b=src+13*f[1],*c=src+13*f[2];
         float ax=a[6]*W,ay=a[7]*H,bx=b[6]*W,by=b[7]*H,cx=c[6]*W,cy=c[7]*H,area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);if(std::abs(area)<1e-9f)continue;
         // Two texels over the edge, so filtering at a seam finds the new colour.
         float grow=std::min(1.5f,2.2f*(std::hypot(bx-ax,by-ay)+std::hypot(cx-bx,cy-by)+std::hypot(ax-cx,ay-cy))/3/std::abs(area));
-        int x0=std::max(0,int(std::min({ax,bx,cx}))-2),x1=std::min(W-1,int(std::max({ax,bx,cx}))+3),y0=std::max(0,int(std::min({ay,by,cy}))-2),y1=std::min(H-1,int(std::max({ay,by,cy}))+3);
+        int x0=std::max(0,int(std::min({ax,bx,cx}))-2),x1=std::min(W-1,int(std::max({ax,bx,cx}))+3),y0=std::max(top,int(std::min({ay,by,cy}))-2),y1=std::min(end-1,int(std::max({ay,by,cy}))+3);
         for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
             float sx=x+.5f,sy=y+.5f,w0=((bx-sx)*(cy-sy)-(by-sy)*(cx-sx))/area,w1=((cx-sx)*(ay-sy)-(cy-sy)*(ax-sx))/area,w2=1-w0-w1;
             float low=std::min({w0,w1,w2});auto &mark=done[size_t(y)*W+x];
@@ -174,7 +192,7 @@ static const Figure& figure(){
             const size_t at=4*(size_t(y)*W+x);std::copy_n(&scan[at],3,px+at);
             paint(px+at,z,w0*F3{a[0],a[1],a[2]}+w1*F3{b[0],b[1],b[2]}+w2*F3{c[0],c[1],c[2]});mark=low>=-.001f?2:1;
         }
-    }
+    }});
     // Carry the colours a little further into the gutters for the smaller mip levels.
     for(int pass=0;pass<4;pass++){
         std::vector<size_t> edge;for(int y=1;y<H-1;y++)for(int x=1;x<W-1;x++){size_t i=size_t(y)*W+x;if(!done[i]&&(done[i-1]|done[i+1]|done[i-W]|done[i+W]))edge.push_back(i);}

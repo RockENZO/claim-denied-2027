@@ -82,6 +82,10 @@ static NSData *runnerDiffuse,*runnerFaces;
 // UV-space region map of one scan: each texel gets the code of the bind-space
 // triangle covering it, grown 4 texels into the gutter so filtering never
 // samples an undyed border. Head-weighted triangles are skipped.
+// Work through a texture in bands of rows, one per core. Bands share nothing, so the result does not depend on timing.
+template<class F> static void bands(int H,F work){
+    constexpr int parts=12;dispatch_apply(parts,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^(size_t k){work(int(H*k/parts),int(H*(k+1)/parts));});
+}
 static std::vector<uint8_t> regions(NSData *mesh,NSData *faces,int W,int H,uint8_t (*kind)(float y),bool skull=false){
     std::vector<uint8_t> region(size_t(W)*H,0);
     auto v=(const float*)mesh.bytes;auto idx=(const uint32_t*)faces.bytes;
@@ -137,7 +141,7 @@ static NSImage *dyed(const float tee[3],int pants,bool shaven=false,const float 
     const float *jean=denim[pants%5];
     NSBitmapImageRep *out=[base copy];
     uint8_t *p=out.bitmapData;
-    for(size_t i=0;i<size_t(W)*H;i++){
+    bands(H,[&](int from,int to){for(size_t i=size_t(W)*from;i<size_t(W)*to;i++){
         uint8_t kind=region[i];if(!kind)continue;
         uint8_t *q=p+4*i;
         float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*g+.11f*b;
@@ -154,7 +158,7 @@ static NSImage *dyed(const float tee[3],int pants,bool shaven=false,const float 
             for(int k=0;k<3;k++)rgb[k]=(1-blue)*q[k]/255.f+blue*std::min(1.f,lum*jean[k]/.19f);
         }
         for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(rgb[k]*255.f+.5f,0.f,255.f));
-    }
+    }});
     if(hair){
         // Recolour hair and beard, leaving the eyes and the skin alone.
         static auto scalp=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.44f&&(y<1.617f||y>1.645f)?1:0;},true);
@@ -165,7 +169,7 @@ static NSImage *dyed(const float tee[3],int pants,bool shaven=false,const float 
         }
     }
     if(shaven){
-        auto jaw=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.44f&&y<1.602f?1:0;},true);
+        static auto jaw=regions(sourceData,runnerFaces,W,H,[](float y)->uint8_t{return y>1.44f&&y<1.602f?1:0;},true);
         for(size_t i=0;i<size_t(W)*H;i++)if(jaw[i]){
             uint8_t *q=p+4*i;float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*g+.11f*b;
             // Stubble and beard are darker and greyer than the cheeks around them.

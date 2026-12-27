@@ -109,7 +109,7 @@
 | Roof riot | 楼顶碰碰车，90 秒内将三辆对手车撞出场地并留在楼顶 | 6 |
 | Parole in One | 高尔夫车自由驾驶，撞安全牌、收旗、飞跃和涉水，主动跳车结束 | 7 |
 
-### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg) · [侧翻对照](GolfImpact.jpg) · [九号旗](GolfPins.jpg) · [开场与新布景，左旧右新](Tee.jpg)
+### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg) · [侧翻对照](GolfImpact.jpg) · [九号旗](GolfPins.jpg) · [开场与新布景，左旧右新](Tee.jpg) · [花坛、围栏和茅草亭，左旧右新](Fence.jpg)
 
 第六张卡或键盘 **7** 进入。空格 / Xbox A 开拍，倒数结束后有 90 秒。W / A 加速，S / LT 制动和倒车，A、D / 左摇杆转向。E / RB 从驾驶侧跳车，镜头跟随演员，空车继续滑行。等落地镜头播完后按 I / RT 看收据、P / Y 看半速回放。倒计时结束也会结算。
 
@@ -189,6 +189,7 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --golf fort     # the toy fort bursts into blocks in a cloud of dust
 "$app" --golf lady     # past the notice and into the woman with the cane by the bench; also pyramid, volcano, elephant
 "$app" --golf look 4.6 1.4 41.4 5.3 1 39.3   # still from a lens at x y z aimed at x y z, heights above the turf; repeat the six numbers for more
+"$app" --golf planter  # over the stone planter by the first tee, flowers go down; also fence (into the chain link) and hut
 "$app" --golf shark    # the fibreglass shark in the creek bursts, blocks float
 "$app" --saves         # seven records across 10 real launches and older saves, in a scratch preferences domain
 "$app" --layout        # 94 pages with the longest name and largest amounts at 800 x 450, exit 1 if text collides, leaves its sheet or drops under 10 pt; add a width such as 1152

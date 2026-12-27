@@ -856,13 +856,17 @@ int main(int argc,char**argv){@autoreleasepool{
             return 0;
         }
         // Close-ups for the change log: a fixed lens on one event, frames every three ticks.
-        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"lady")||setMode(argv[2])>=0)){
-            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue"),lady=!strcmp(mode,"lady");const int set=setMode(mode);
+        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"lady")||!strcmp(argv[2],"planter")||!strcmp(argv[2],"fence")||!strcmp(argv[2],"hut")||setMode(argv[2])>=0)){
+            const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue"),lady=!strcmp(mode,"lady"),bed=!strcmp(mode,"planter"),wire=!strcmp(mode,"fence"),hut=!strcmp(mode,"hut");const int set=setMode(mode);
             auto place=[&](V p,V v){roundGolf.pos=p;roundGolf.pos.y=Golf::height(p);roundGolf.vel=v;roundGolf.yaw=roundGolf.cam=0;roundGolf.seat();};
             V look;
             if(roll){V t=Golf::trees[2];place({t.x-1.7,0,t.z},{6,0,0});look=t+V{-1.2,1,0};Links::fixedEye=look+V{-1.5,2.2,8.5};}
             else if(statue){V t=Golf::statues[0];place({t.x,0,t.z+12},{0,0,-9});look=t+V{0,1.6,0};Links::fixedEye=t+V{8.5,3.2,3.5};}
             else if(lady){V t={Golf::posts[Golf::lady].x,0,Golf::posts[Golf::lady].z};place(t+V{-3,0,7.5},unit(V{3,0,-7.5})*7);roundGolf.yaw=roundGolf.cam=std::atan2(3,7.5);roundGolf.seat();look=t+V{0,1,-1.2};Links::fixedEye=t+V{-5.4,1.5,-3.6};}
+            // Over the right-hand planter, into the wire by the windmill, into the far hut.
+            else if(bed){V t=Golf::planters[1];place(t+V{-.35,0,5},{0,0,-6});look=t+V{0,.3,0};Links::fixedEye=t+V{4.6,1.1,-2.6};}
+            else if(wire){V t={16,0,-Golf::fence};place(t+V{0,0,9},{0,0,-9});look=t+V{0,1,0};Links::fixedEye=t+V{5.6,1.5,3.4};}
+            else if(hut){V t=Golf::huts[0];place(t+V{-.4,0,11},{0,0,-8});look=t+V{0,1.2,0};Links::fixedEye=t+V{-7.5,2.0,6};}
             else if(set>=0){
                 const int k=set;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+9)}),t=Golf::setBase(k),to=t-far;to.y=0;
                 place(far,unit(to)*9);roundGolf.yaw=roundGolf.cam=std::atan2(to.x,-to.z);roundGolf.seat();

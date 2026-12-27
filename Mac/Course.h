@@ -2,9 +2,9 @@
 // a shingled pyramid, a volcano with a gorilla, a pink elephant, and cliffs, a windmill and huts behind the trees.
 // Physics for whatever breaks is in Golf::sets. Pieces that come to rest lie with their z axis up.
 namespace Links {
-struct Clump {V at;double yaw,size;SCNNode *n;bool bent=false;};
+struct Clump {V at;double yaw,size;SCNNode *n;double flat=1.25;bool bent=false;};
 static std::vector<Clump> clumps;
-static SCNNode *sails,*lava;static SCNMaterial *molten;
+static SCNNode *sails,*lava;static NSArray<SCNMaterial*> *wire;static SCNMaterial *molten;
 static std::vector<SCNNode*> smoke;
 static SCNMaterial *plain(int colour,double rough=.8){
     auto m=[SCNMaterial material];m.lightingModelName=SCNLightingModelPhysicallyBased;m.diffuse.contents=rgb(colour);m.roughness.contents=@(rough);m.metalness.contents=@0;return m;
@@ -147,10 +147,11 @@ static void firstTee(SCNNode *root){
     // Stone planters with white flowers where the pad ends.
     auto bloom=tuft(9,true);
     for(double s:{-1.,1.}){
-        auto n=node(root,nil,surfaceAt({.3+s*2.75,0,36.4}),0);
+        auto n=node(root,nil,surfaceAt(Golf::planters[s>0]),0);
         for(double e:{-1.,1.}){box(n,{e*.50,.06,0},{.14,.22,1.5},0xc3bbae,.02);box(n,{0,.06,e*.72},{1.0,.22,.14},0xc3bbae,.02);}
         box(n,{0,.02,0},{.9,.16,1.35},0x4b3a2a);
-        for(int i=0;i<6;i++){auto c=node(n,nil,{(i%2?.22:-.22),.09,-.45+.45*(i/2)},0);c.geometry=bloom;c.eulerAngles=xyz({0,i*1.3,0});c.scale=xyz({.8,.95,.8});}
+        // The flowers go down under the wheels like the hedges, and further.
+        for(int i=0;i<6;i++){V q{(i%2?.22:-.22),.09,-.45+.45*(i/2)};auto c=node(n,nil,q,0);c.geometry=bloom;c.eulerAngles=xyz({0,i*1.3,0});c.scale=xyz({.8,.95,.8});clumps.push_back({surfaceAt(Golf::planters[s>0])+q,i*1.3,1,c,1.42});}
     }
     // The bench: three weathered slats on two trestles.
     {
@@ -218,28 +219,84 @@ static void landmarks(SCNNode *root){
         }
     }
 }
-// Behind the trees, out of reach: the tan cliffs, the windmill with its bulbs and two thatched huts.
+// Chain link all the way round, as in the original: posts, a top and a bottom rail, and wire that gives where it is hit.
+static void enclosure(SCNNode *root){
+    constexpr double lim=Golf::fence,tall=Golf::fenceTop,step=lim/50;constexpr int cols=100;
+    std::vector<SCNVector3> p,q;std::vector<CGPoint> uv;std::vector<unsigned> tri;Painted frame;
+    for(int side=0;side<4;side++){
+        auto at=[&](int i){double u=-lim+i*step;V v=side==0?V{lim,0,u}:side==1?V{-lim,0,u}:side==2?V{u,0,lim}:V{u,0,-lim};v.y=std::max(Golf::height(v),-.1);return v;};
+        V in=side==0?V{-1,0,0}:side==1?V{1,0,0}:side==2?V{0,0,-1}:V{0,0,1};constexpr int rows=5;const unsigned first=unsigned(p.size());
+        for(int i=0;i<=cols;i++){
+            V foot=at(i);
+            for(int j=0;j<rows;j++){double h=.05+(tall-.08)*j/(rows-1);p.push_back(xyz(foot+V{0,h,0}));q.push_back(xyz(in));uv.push_back(CGPointMake(i*step/.42,-h/.42));
+                if(i&&j){unsigned a=first+i*rows+j,b=a-rows;tri.insert(tri.end(),{b-1,b,a,b-1,a,a-1});}}
+            if(i%2==0)frame.tube(foot-V{0,.25,0},foot+V{0,tall+.05,0},.034,.034,0x9aa2a2,7);
+            if(!i)continue;V last=at(i-1);
+            frame.tube(last+V{0,tall-.02,0},foot+V{0,tall-.02,0},.022,.022,0xb4bbbb,6);frame.tube(last+V{0,.07,0},foot+V{0,.07,0},.012,.012,0x8d9595,5);
+        }
+    }
+    auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+    auto net=[SCNNode nodeWithGeometry:[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p.data() count:p.size()],[SCNGeometrySource geometrySourceWithNormals:q.data() count:q.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()]] elements:@[el]]];
+    auto m=chainLink(.36);m.diffuse.contentsTransform=SCNMatrix4Identity;m.diffuse.wrapS=m.diffuse.wrapT=SCNWrapModeRepeat;m.diffuse.maxAnisotropy=16;net.geometry.firstMaterial=m;
+    auto posts=[SCNNode nodeWithGeometry:frame.made()];net.castsShadow=posts.castsShadow=NO;net.renderingOrder=5;
+    for(auto n:{posts,net})[root addChildNode:n];
+    // dent: where it was struck, x and z, and how far out it stands now.
+    NSString *give=@"#pragma arguments\nfloat4 dent;\n#pragma body\n"
+        "float3 q=_geometry.position.xyz;float2 d=q.xz-dent.xy;float w=dent.z*exp(-dot(d,d)*0.55)*smoothstep(-0.1,1.0,q.y-dent.w)*(1.0-0.45*smoothstep(1.1,1.9,q.y-dent.w));"
+        "if(abs(dent.x)>abs(dent.y))_geometry.position.x+=sign(dent.x)*w;else _geometry.position.z+=sign(dent.y)*w;\n";
+    wire=@[net.geometry.firstMaterial,posts.geometry.firstMaterial];
+    for(SCNMaterial *k in wire){NSMutableDictionary *all=[NSMutableDictionary dictionaryWithDictionary:k.shaderModifiers];all[SCNShaderModifierEntryPointGeometry]=give;k.shaderModifiers=all;[k setValue:[NSValue valueWithSCNVector4:SCNVector4Make(0,0,0,0)] forKey:@"dent"];}
+    veil(net);veil(posts);
+}
+// A hut as in the original: eight sides, boards up to the sill, a shelf, open above, and a shingled roof with a deep skirt.
+static void hut(SCNNode *root,V at){
+    double low=1e6,high=-1e6;for(int k=0;k<8;k++){double h=Golf::height(at+V{1.9*std::cos(k*M_PI_4),0,1.9*std::sin(k*M_PI_4)});low=std::min(low,h);high=std::max(high,h);}
+    at.y=high+.06;auto n=node(root,nil,at,0);auto wood=timber();const double sunk=high-low+.4;
+    auto eight=[&](double r0,double y0,double r1,double y1,SCNMaterial *m,double u,double v){
+        std::vector<SCNVector3> p,q;std::vector<CGPoint> uv;std::vector<unsigned> tri;
+        for(int k=0;k<8;k++){
+            double a=(k-.5)*M_PI_4,b=a+M_PI_4,mid=k*M_PI_4,l=std::hypot(r0-r1,y1-y0);V out{std::cos(mid)*(y1-y0)/l,(r0-r1)/l,std::sin(mid)*(y1-y0)/l};unsigned f=unsigned(p.size());
+            for(int j=0;j<2;j++)for(double c:{a,b}){double r=j?r1:r0;p.push_back(xyz({r*std::cos(c),j?y1:y0,r*std::sin(c)}));q.push_back(xyz(out));uv.push_back(CGPointMake(u*(.5+(c==a?-.5:.5)*r/std::max(r0,r1)),v*(1-j)));}
+            tri.insert(tri.end(),{f,f+2,f+3,f,f+3,f+1});
+        }
+        auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+        auto g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p.data() count:p.size()],[SCNGeometrySource geometrySourceWithNormals:q.data() count:q.size()],[SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()]] elements:@[el]];
+        m.doubleSided=YES;g.firstMaterial=m;[n addChildNode:[SCNNode nodeWithGeometry:g]];
+    };
+    auto tiles=shingles(.8,1);
+    eight(2.0,-sunk,2.0,.10,plain(0xa79f93),1,1);eight(2.0,.10,.01,.10,plain(0xb9ad9b),1,1);
+    eight(2.55,2.42,1.30,3.10,tiles,1,1);eight(1.30,3.10,.02,3.95,tiles,1,1);eight(2.62,2.26,2.55,2.42,plain(0x5d5a56),1,1);eight(2.60,2.28,.02,2.62,plain(0x57493d),1,1);
+    for(int k=0;k<8;k++){
+        double a=(k-.5)*M_PI_4;pipe3(n,{1.8*std::cos(a),.05,1.8*std::sin(a)},{1.8*std::cos(a),2.5,1.8*std::sin(a)},.075,0x8a7461);
+        if(k==2)continue;   // the way in, on the uphill side
+        auto wall=node(n,nil,{1.66*std::cos(k*M_PI_4),0,1.66*std::sin(k*M_PI_4)},0);wall.eulerAngles=xyz({0,M_PI_2-k*M_PI_4,0});
+        auto board=[&](V p,V s){auto b=box(wall,p,s,0,.008);b.geometry.firstMaterial=wood;};
+        for(int j=0;j<4;j++)board({0,.24+j*.225,0},{1.34,.205,.05});
+        board({0,1.13,.03},{1.40,.06,.26});board({0,1.80,0},{1.34,.06,.05});for(double s:{-.33,.33})board({s,1.80,0},{.055,1.3,.05});
+    }
+}
+// Behind the fence: the tan cliffs and the windmill with its bulbs. Just inside it, the two huts. Golf::scenery has what a body meets there.
 static void backdrop(SCNNode *root){
     auto face=skin(@"rock_face_01_diff_1k",@"rock_face_01_nor_gl_1k");face.doubleSided=YES;face.multiply.contents=rgb(0xf0d9b4);
     auto wall=[&](double x,double z,double yaw,int i){auto w=prop(root,@"Cliff",face,V{x,Golf::height({x,0,z})+1.5,z});w.scale=xyz({7.2,6.2+1.8*std::sin(i*2.3),4.2});w.eulerAngles=xyz({0,yaw+.18*std::sin(i*1.7),0});w.castsShadow=NO;};
     for(int i=0;i<9;i++)wall(-76.5+std::sin(i*2.)*1.2,-68+i*9.4,M_PI_2,i);
     for(int i=0;i<5;i++)wall(-68+i*9.6,-76.5+std::cos(i*2.),0,i+3);
     {
-        V at=surfaceAt({12,0,-71});auto n=node(root,nil,at,0);
+        V at=surfaceAt(Golf::windmill);box(root,at-V{0,.6,0},{2.5,1.5,2.5},0x9c9488,.05);auto n=node(root,nil,at,0);
         for(int k=0;k<12;k++){double a=k*M_PI/6;auto s=node(n,[SCNBox boxWithWidth:.62 height:6 length:.12 chamferRadius:0],{1.12*std::sin(a),3,1.12*std::cos(a)},k%2?0xf0e8da:0xb8323a);s.eulerAngles=xyz({0,a,0});}
         node(n,[SCNCylinder cylinderWithRadius:1.28 height:.25],{0,6.05,0},0xf0e8da);node(n,[SCNSphere sphereWithRadius:1.12],{0,6.15,0},0xb8323a);box(n,{0,.95,1.2},{.7,1.9,.12},0x3a2a26,.05);
         pipe3(n,{0,5.9,.8},{0,5.9,1.75},.13,0x3a2a26);sails=node(n,nil,{0,5.9,1.7},0);
         for(int k=0;k<4;k++){auto arm=node(sails,nil,{},0);arm.eulerAngles=xyz({0,0,k*M_PI_2});box(arm,{0,1.95,0},{.72,3.3,.07},0x4a5a96,.02);
             for(int j=0;j<6;j++){auto bulb=oval(arm,{0,.55+j*.55,.06},{.13,.13,.06},0xfff6da);bulb.geometry.firstMaterial.emission.contents=rgb(0xb8a878);}}
     }
-    for(V at:{V{30,0,-70},V{70,0,-46}}){
-        auto n=node(root,nil,surfaceAt(at),0);node(n,[SCNCone coneWithTopRadius:.08 bottomRadius:2.5 height:1.6],{0,3.2,0},0x8f8878);
-        for(int k=0;k<8;k++){double a=k*M_PI_4;pipe3(n,{1.8*std::cos(a),0,1.8*std::sin(a)},{1.8*std::cos(a),2.5,1.8*std::sin(a)},.09,0xa98a72);}
-        node(n,[SCNTube tubeWithInnerRadius:1.72 outerRadius:1.84 height:.95],{0,.47,0},0xb39a84);
-    }
+    for(V at:Golf::huts)hut(root,at);
+    enclosure(root);
 }
 static void courseMoves(const Golf &g){
     sails.eulerAngles=xyz({0,0,g.clock*.55});
+    // Struck wire bellies out, swings back past straight and settles.
+    static double shown=0;double t=g.clock-g.dent.time,out=t>=0&&t<1.6?g.dent.depth*std::exp(-t*3.2)*std::cos(t*17)*Game::ease(std::min(1.,t/.03+.2)):0;
+    if(out!=shown){shown=out;auto v=[NSValue valueWithSCNVector4:SCNVector4Make(g.dent.at.x,g.dent.at.z,out,std::max(Golf::height(g.dent.at),-.1))];for(SCNMaterial *m in wire)[m setValue:v forKey:@"dent"];}
     if(!(g.smashed>>(3+Golf::Volcano)&1)){
         molten.diffuse.contentsTransform=SCNMatrix4MakeTranslation(0,-std::fmod(g.clock*.035,1.),0);
         for(size_t k=0;k<smoke.size();k++){double t=std::fmod(g.clock*.16+k/double(smoke.size()),1.),s=.7+1.5*t;smoke[k].position=xyz({.7*t+.25*std::sin(k*2.+g.clock*.4),2*Golf::sets[Golf::Volcano].hy+.4+3.4*t,0});smoke[k].scale=xyz({s,s,s});smoke[k].opacity=.75*std::min(1.,t*6)*(1-t);}
@@ -252,7 +309,7 @@ static void courseMoves(const Golf &g){
         if(press<=0){if(c.bent)c.n.simdOrientation=stand;c.bent=false;continue;}
         c.bent=true;
         V away=unit(r*(x<0?-1.:1.)*.8+f*(z>0?.9:-.5)),axis{away.z,0,-away.x};
-        c.n.simdOrientation=simd_mul(simd_quaternion(float(1.25*press),point(axis)),stand);
+        c.n.simdOrientation=simd_mul(simd_quaternion(float(c.flat*press),point(axis)),stand);
     }
 }
 }
