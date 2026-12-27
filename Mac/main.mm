@@ -679,10 +679,11 @@ static bool resultVisible(){
             if(acc>=dt){acc-=dt;if(++cursor>=tape.size())replay=false;}
             else {acc+=dt;break;}
         }else if(game.phase!=Game::Ready&&!match.settled){
-            int old=game.hits;
+            int old=game.hits,cries=match.marshal.cries;
             match.step(game,horizontal(),pad.brake||keys[1]||keys[125]);
             tape.push_back(game);crewTape.push_back(match.marshal);if(match.enabled)rivalTape.push_back(match.rival);
             if(game.hits>old)[[NSSound soundNamed:@"Pop"] play];
+            if(match.marshal.cries>cries)Booth::shout(match.marshal.cry,shotPan(match.marshal.w.p));
             if(match.settled){
                 bool booked=game.won()&&(!match.enabled||Duel::points(game)>Duel::points(match.rival));
                 payout(match.enabled?Duel::points(game):game.score(),game.impact,game.hits,

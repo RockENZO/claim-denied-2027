@@ -6,10 +6,12 @@ namespace Roof {
 // original; if one swings across at him he gets out of its way. Fixed step and self-contained, so a take can record him.
 struct Marshal {
     static constexpr double plane=-24.6,home=.22,limit=1.2;   // stands between the two lanes, with room to go towards Ed's
-    static constexpr double reaction=.15,legs=2.3,flank=.34,cartHalf=.36,clear=1.05;
+    static constexpr double reaction=.15,legs=1.8,flank=.34,cartHalf=.36,clear=1.05;
     People::Walker w;
     std::array<V,11> body{};V side{1,0,0};   // what is drawn: his balance plus where he looks and what his hands do
     double shock=0,look=0,crash=0,clock=0,moved=0;
+    // What he shouts, once per fright: 0 a cart going past, 1 a cart at him, 2 somebody in the air. Counted, so a take can cue it.
+    int cries=0,cry=0;double hoarse=9;
     bool roaming=false;V front{0,0,1};
     explicit Marshal(bool duel=false){
         roaming=duel;
@@ -53,8 +55,11 @@ struct Marshal {
         // After a scare he stays on his toes: knees bent, feet where they landed.
         const double wary=moved>0?.36:0,goal=startled||w.state==People::Walker::Dodge?1:wary;
         w.alarm+=(goal-w.alarm)*std::min(1.,dt*(goal>w.alarm?11:2.2));
-        People::balance(w,People::Cap,front,false);
+        People::balance(w,People::Cap,front,false,.18);
         crash=wreck?crash+dt:0;
+        hoarse+=dt;
+        const int word=startled?1:wreck&&crash<=dt*1.5&&roaming?2:passing?0:-1;
+        if(word>=0&&hoarse>1.5&&(shock<.2||word)&&!(cries&&word==cry)){cry=word;cries++;hoarse=0;}
         const bool fright=passing||startled||w.state==People::Walker::Dodge;
         const double want=fright||(wreck&&crash<2.2)?1:wreck?.45:0;
         shock+=std::clamp(want-shock,-dt/1.1,dt/.2);

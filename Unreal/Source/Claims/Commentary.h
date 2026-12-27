@@ -10,7 +10,7 @@
 // A line may exist before its recording does: the game then shows it as a caption only.
 namespace Claims {
 struct Commentary {
-    enum Host {Ryan,Aiden,Monitor};
+    enum Host {Ryan,Aiden,Monitor,Crew};
     struct Line {const char *clip;Host host;const char *text;};
     // Order matters: Mac/Booth.h names the first eleven. Add new lines at the end of their group.
     static const std::vector<Line>& lines(){
@@ -82,6 +82,10 @@ struct Commentary {
             {"call-moved",Aiden,"You missed the call. So did your fee."},
             {"call-last",Aiden,"Last chance. They are measuring your understudy."},
             {"call-dropped",Aiden,"Your job went to somebody punctual."},
+            // The man by the stop bar, shouted across the roof. Never a caption: it is his own voice, not the show's.
+            {"crew-whoa",Crew,"Whoa, whoa, whoa!"},
+            {"crew-watch",Crew,"Hey! Watch it!"},
+            {"crew-look",Crew,"Look out!"},
         };
         return all;
     }
@@ -90,6 +94,8 @@ struct Commentary {
     // Phone calls about the booking. The first ones follow the events on the call sheet.
     enum Call {OnCall,Moved=7,LastChance,Dropped,CallCount};
     static int call(int what){static const int first=find("call-checkout");return first+what;}
+    static constexpr int shouts=3;
+    static int shout(int which){static const int first=find("crew-whoa");return first+which;}
     static int find(const std::string &clip){
         auto &all=lines();
         for(int i=0;i<int(all.size());i++)if(clip==all[i].clip)return i;

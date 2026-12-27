@@ -22,13 +22,15 @@ ASR = "mlx-community/whisper-large-v3-turbo"
 STYLE = {
     "Ryan": "Energetic game show host, gleeful about other people's bad decisions. Brisk pace, crisp punchline.",
     "Aiden": "Deadpan late-night commentary. Dry, unimpressed, natural pace, tiny pause before the punchline.",
+    "Crew": "A stagehand on a windy rooftop shouting a warning at the top of his voice, alarmed, fast, projecting far.",
 }
+SPEAKER = {"Crew": "Eric"}   # a third built-in voice, so the crew never sounds like the hosts
 TARGET, CEILING = -17.0, -1.5   # LUFS, dBTP
 
 
 def script():
     text = (ROOT / "Unreal/Source/Claims/Commentary.h").read_text(encoding="utf-8")
-    return re.findall(r'\{"([\w-]+)",(Ryan|Aiden),"([^"]+)"\}', text)
+    return re.findall(r'\{"([\w-]+)",(Ryan|Aiden|Crew),"([^"]+)"\}', text)
 
 
 def loudness(path):
@@ -87,7 +89,7 @@ def render(names):
         for seed in range(2027, 2033):
             mx.random.seed(seed)
             audio = np.concatenate([np.array(r.audio) for r in model.generate_custom_voice(
-                text=text.replace("’", "'"), speaker=host, language="English", instruct=STYLE[host], max_tokens=160)])
+                text=text.replace("’", "'"), speaker=SPEAKER.get(host, host), language="English", instruct=STYLE[host], max_tokens=160)])
             with tempfile.TemporaryDirectory() as folder:
                 raw = Path(folder) / "raw.wav"
                 with wave.open(str(raw), "wb") as f:

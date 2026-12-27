@@ -76,7 +76,24 @@ struct Game {
     // Drawn sole pitch: peels toe-down behind the hips, levels out before landing.
     double peel()const{double t=feet[1].swing;return feet[1].planted?0:-1.15*footing*ease(t/.2)*(1-ease((t-.45)/.45));}
     // Sole of the braced shoe: toes tipped up against the upright while skidding.
-    double brace()const{return 1.05*ease(skid)*(1-ease(ride));}
+    double brace()const{return 1.05*ease(hang());}
+    // Sole of the dragged shoe: up on its heel, toes clear of the roof.
+    double heel()const{return .24*ease(hang());}
+    // Braking is one pose however it starts, as in the original: sat right down behind the cart with the back straight,
+    // arms level and stretched, left sole up on the rear post, right heel out in front along the roof.
+    double hang()const{return std::max(skid,ease(drag)*ease(ride));}
+    static constexpr double hangLean=-.12;
+    V hangHips()const{
+        const double size=stature,high=.56*size;
+        const V spine=rotate(pose[1]-pose[0],.59-hangLean)*size;
+        // As far back as the arms allow, with a trace of bend left in the elbows.
+        const double arm=.885*size*((pose[3]-pose[1]).len()+(pose[4]-pose[3]).len()),rise=high+spine.y-pose[4].y;
+        return cart+V{0,high,pose[4].z+std::sqrt(std::max(.01,arm*arm-pose[4].x*pose[4].x-rise*rise))-spine.z};
+    }
+    V hangFoot(int i)const{
+        const double size=stature;
+        return cart+(i?V{.13*size,.13*size,.40+.19*size}:V{-.265,.33+.11*size-.6*std::max(0.,size-1),.486+.18*size});
+    }
     // How far a point of a shoe is below the roof, or below the rack when it is over it. Drawing only.
     double below(V p)const{
         V q=p-cart;
@@ -169,9 +186,10 @@ struct Game {
         pullback+=std::clamp(wide-pullback,-dt/.8,dt/1.1);
         double on=ease(ride);
         double back=ease((kickFoot().z-cart.z-(pushHip()-kickAhead*stature))/((kickAhead+kickBehind)*stature));
-        lean=.59+.21*crouchAmount+(.05+.05*back)*drive*(1-crouchAmount)-.42*skid;
+        lean=.59+.21*crouchAmount+(.05+.05*back)*drive*(1-crouchAmount);
         if(mounted&&rest>0)lean-=.05*(1-on);
-        if(mounted)lean+=(.5-.16*drag-lean)*on;
+        if(mounted)lean+=(.5-lean)*on;
+        lean+=(hangLean-lean)*hang();
     }
     void seat(){
         for(int i=0;i<11;i++)body[i]=cart+stance(i);
@@ -180,24 +198,24 @@ struct Game {
         double back=ease((kickFoot().z-cart.z-(pushHip()-kickAhead*size))/((kickAhead+kickBehind)*size));
         body[0].z+=(pushHip()-stance(0).z)*push;
         body[0].y-=size*push*(.03+.035*back);
-        // Hips drop for the start. In a skid the body hangs low off the handle on straight arms.
-        body[0].y-=size*(.1*crouchAmount+.34*skid);
-        body[0].z+=size*(.06*crouchAmount+(.02-.4*std::max(0.,1-size))*skid);   // short arms hang closer
+        // Hips drop for the start.
+        body[0].y-=size*.1*crouchAmount;
+        body[0].z+=size*.06*crouchAmount;
         double on=ease(ride);
         // Ride stance: weight back over the rear edge so the knees clear the basket.
-        // Dragging a foot sits the hips down and further back.
         double settle=mounted?.045*std::exp(-5*std::max(0.,time-mountTime-.4))*on*(1-drag):0;
         if(mounted){
-            V stand=cart+V{0,shelf+(.145+.664-.12*drag-settle)*size,.40+(.55+.05*drag)*size};
+            V stand=cart+V{0,shelf+(.145+.664-settle)*size,.40+.55*size};
             body[0]=body[0]*(1-on)+stand*on;
         }
-        body[1].y+=(body[0].y-.96*size)*.65;
+        const double hung=hang(),stoop=(body[0].y-cart.y-.96*size)*.65*(1-on)*(1-hung);
+        body[0]=body[0]*(1-hung)+hangHips()*hung;
         // Pitch the neck and head about the hips; hands stay on the handle.
         double tilt=lean-.59;   // lean already carries the kick
         for(int i:{1,2}){
             V o=(pose[i]-pose[0])*size;
-            // The skid lowers the whole trunk with the hips; it must not shorten the spine as well.
-            o.y+=i==1?(body[0].y-cart.y-(.96-.34*skid)*size)*.65*(1-on):0;
+            // Crouching shortens the back a little; hanging lowers the whole trunk at full length.
+            o.y+=i==1?stoop:0;
             body[i]=body[0]+rotate(o,-tilt);
         }
         for(int i=0;i<2;i++){
@@ -208,20 +226,16 @@ struct Game {
                 if(!i)ankle.y+=.07*size*std::sin(3.14159265*footing);
                 ankle=ankle*(1-push)+on*push;
             }
-            if(skid>0){
-                // As in the original: the left sole braces on the cart's rear upright, the right heel scrapes along.
-                V plant=cart+(i?V{.13*size,.13*size,standoff(.72)}:V{-.265,.29+.12*size-.25*std::max(0.,size-1),.47+.185*size});
-                ankle=ankle*(1-skid)+plant*skid;
-            }
             if(mounted){
                 // Left foot steps up first. The right one follows, and comes down again to brake.
                 double step=ease(ride*1.7-(i?.7:0));
                 V rack=cart+V{sign*.125,shelf+.145*size,.40+.1*size};
                 ankle=ankle*(1-step)+rack*step+V{0,(i||rest>0?.11:0)*size*std::sin(3.14159265*step),0};
-                if(i){
-                    V scrape=cart+V{.19*size,.145*size,.40+.72*size};
-                    ankle=ankle*(1-drag)+scrape*drag;
-                }
+            }
+            if(hung>0){
+                ankle=ankle*(1-hung)+hangFoot(i)*hung;
+                // Off the rack a shoe comes back out from under the basket before it goes anywhere else.
+                ankle.z+=(i?.22:.10)*size*on*std::sin(3.14159265*hung);
             }
             V thigh=body[0]+V{sign*.1*size,-.09*size,0};
             if(mounted){
@@ -239,7 +253,7 @@ struct Game {
             V root=body[1],grip=body[4+2*i];
             double upper=size*(pose[3+2*i]-pose[1]).len(),lower=size*(pose[4+2*i]-pose[3+2*i]).len();
             double span=std::clamp((grip-root).len(),.05,upper+lower-1e-4);
-            V axis=unit(grip-root),pole=pose[3+2*i]-pose[1];
+            V axis=unit(grip-root),pole=pose[3+2*i]-pose[1]+V{sign*hung,0,0};   // stretched arms swing out and down, never through the shoulder
             double along=(upper*upper-lower*lower+span*span)/(2*span);
             double bendOut=std::sqrt(std::max(0.,upper*upper-along*along));
             body[3+2*i]=root+axis*along+unit(pole-axis*dot(pole,axis))*bendOut;

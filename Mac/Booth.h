@@ -9,7 +9,7 @@ enum Cue { Action, DuelWin, Airbags, Parking, Villa, Care, Recast, Pause, Saved,
 static NSString *text(int line){return @(Script::lines()[line].text);}
 static Script script;
 static std::array<AVAudioPlayer*,64> bank;
-static AVAudioPlayer *host,*monitor;
+static AVAudioPlayer *host,*monitor,*crew;
 static bool paused=false;
 static int level=2;
 static double next[Count],slate=4;
@@ -23,7 +23,7 @@ static AVAudioPlayer *clip(int line){
     return bank[line];
 }
 static void clear(){
-    [host stop];[monitor stop];host=nil;monitor=nil;paused=false;slate=4;waiting=-1;
+    [host stop];[monitor stop];[crew stop];host=nil;monitor=nil;crew=nil;paused=false;slate=4;waiting=-1;
 }
 static void say(Cue cue){
     if(!saveEnabled||!level)return;
@@ -31,6 +31,11 @@ static void say(Cue cue){
     if(now<next[cue])return;
     [host stop];host=clip(cue);host.currentTime=0;host.volume=level*.42f;
     if([host play])next[cue]=now+(cue==Pause?45:cue==Action?8:20);
+}
+// The marshal's own voice from where he stands. It never interrupts a host, and goes quiet with them.
+static void shout(int which,float pan){
+    if(!saveEnabled||!level)return;
+    [crew stop];crew=clip(Script::shout(which));crew.currentTime=0;crew.volume=level*.26f;crew.pan=pan;[crew play];
 }
 // Name the ending once, when the live take settles. The caption and the voice come from the same line.
 static void verdict(Script::Moment m){
@@ -59,7 +64,7 @@ static void answer(){
 static NSString *caption(Script::Moment m){return @(script.caption(m));}
 static void volume(){
     level=(level+1)%3;
-    if(!level)[host stop];else host.volume=level*.42f;
+    if(!level){[host stop];[crew stop];}else host.volume=level*.42f;
     if(saveEnabled)[prefs setInteger:level forKey:@"commentary.level"];
 }
 static void roll(double elapsed){

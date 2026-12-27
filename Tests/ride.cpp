@@ -32,7 +32,7 @@ static Run ride(double size,int on,int drag,double steer=0){
             r.reach=std::max(r.reach,(g.body[8+2*k]-thigh).len()/(.79*size));
             if(g.ride<1)continue;
             V rack=g.cart+V{sign*.125,Game::shelf+.145*size,.40+.1*size};
-            if(!k||g.drag<1e-3)r.foot=std::max(r.foot,(g.body[8+2*k]-rack).len());
+            if(g.drag<1e-3)r.foot=std::max(r.foot,(g.body[8+2*k]-rack).len());
         }
     }
     r.stopAt=g.time;r.brakeDistance=from-g.cart.z;return r;

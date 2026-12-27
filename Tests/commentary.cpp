@@ -53,6 +53,11 @@ int main(){
         assert(seconds(std::string("Assets/Booth/")+all[i].clip+".wav")>0);
         assert(used.insert(i).second);
     }
+    // The marshal: recorded, his own voice, never offered as an ending.
+    for(int k=0;k<C::shouts;k++){
+        int i=C::shout(k);assert(i>10&&i<int(all.size())&&all[i].host==C::Crew&&used.insert(i).second);
+        double s=seconds(std::string("Assets/Booth/")+all[i].clip+".wav");assert(s>.4&&s<1.5);
+    }
     for(int i=11;i<int(all.size());i++)assert(used.count(i));   // no orphan clips
     // An evening of random endings, one every 20 s.
     C c;std::vector<double> said(all.size(),-1e9);uint32_t s=7;int aloud=0,echo=0,last=-1;

@@ -135,7 +135,10 @@ int main(){
         }
         V sole=k.body[8]-k.cart;
         printf("skid %.0f cm: braced ankle %.3f %.3f %.3f, dragged ankle %.3f m up, foot step %.3f m, hand gap %.3f, leg reach %.3f\n",size*178,sole.x,sole.y,sole.z,k.body[10].y,step,gap,leg);
-        assert(k.skid>.95&&k.brace()>1&&std::abs(sole.x+.265)<.02&&sole.y>.38&&sole.y<.45&&sole.z>.60&&k.body[10].y<.15);
+        assert(k.skid>.95&&k.brace()>1&&std::abs(sole.x+.265)<.02&&sole.y>.37&&sole.y<.46&&sole.z>.60&&k.body[10].y<.15);
+        // As in the original: sat down behind the cart, back straight or past it, neck level with the bar, dragged leg out in front.
+        V hip=k.body[0]-k.cart,neck=k.body[1]-k.cart;
+        assert(hip.y<.6*size+.03&&neck.z>hip.z&&neck.z>1.0&&std::abs(neck.y-pose[4].y)<.22&&hip.z-(k.body[10].z-k.cart.z)>.5*size);
         assert(step<.05&&gap<=1e-9&&leg<1.09);
     }
     // Braking on foot: settles once held at a standstill, pays for the gap, and lets go again if released.

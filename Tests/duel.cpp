@@ -77,7 +77,7 @@ int main(){
     printf("parking duel: %d closer wins, %d short stops lost, %d hit the bar\n",won,lost,barred);
     // The marshal by the bar. Every late swing at him, five ways, all three rounds of Ed's play.
     {
-        double cartGap=9,riderGap=9,slip=0,far=0,limb=0,jump=0;int runs=0,dodged=0,unsettled=0;
+        double cartGap=9,riderGap=9,slip=0,far=0,limb=0,jump=0,feet=9;int crossed=0,cries[4]{},words[3]{},runs=0,dodged=0,unsettled=0;
         auto reach=[&](const Marshal &m,const Game &g){
             for(auto &n:People::limbs){
                 for(auto &b:People::limbs)riderGap=std::min(riderGap,People::nearest(g.body[b.a],g.body[b.b],m.body[n.a],m.body[n.b]).gap-b.r*g.stature-n.r);
@@ -94,6 +94,7 @@ int main(){
                 d.step(g,i<from?0:way==4&&i>=from+36?-1:1,way==2?g.barGap()<3.4:way==3&&g.barGap()<5.5);
                 auto &m=d.marshal;
                 for(auto p:m.body)assert(std::isfinite(p.len()));
+                {V f=m.body[10]-m.body[8];const double part=f.x*m.w.side.x+f.z*m.w.side.z;feet=std::min(feet,part);crossed+=part<0;}
                 // A shoe that is not swinging stays where it is.
                 for(int k=0;k<2;k++)if(m.w.alarm>.34&&was.w.alarm>.34&&(m.w.progress>=1||m.w.foot!=k)){V s=m.body[8+2*k]-was.body[8+2*k];slip=std::max(slip,std::hypot(s.x,s.z));}
                 for(int k=0;k<11;k++)jump=std::max(jump,(m.body[k]-was.body[k]).len());
@@ -102,8 +103,9 @@ int main(){
                 if((g.body[0]-m.w.p).len()<4||(g.cart-m.w.p).len()<4)reach(m,g);
                 if((d.rival.body[0]-m.w.p).len()<4)reach(m,d.rival);
             }
-            assert(d.settled);dodged+=d.marshal.moved>0;unsettled+=!d.marshal.settled();
+            assert(d.settled&&d.marshal.cries<=3);cries[std::min(3,d.marshal.cries)]++;words[d.marshal.cry]++;dodged+=d.marshal.moved>0;unsettled+=!d.marshal.settled();
         }
+        printf("marshal: ankles %.3f m apart at worst, crossed on %d ticks | shouts per take 0/1/2/3: %d/%d/%d/%d, last one passing/at him/in the air %d/%d/%d\n",feet,crossed,cries[0],cries[1],cries[2],cries[3],words[0],words[1],words[2]);assert(words[0]&&words[1]&&words[2]);assert(!crossed&&feet>.17&&!cries[3]);
         printf("marshal: %d late swings, stepped aside in %d | cart no closer than %.2f m, riders %.2f m | goes to %.2f m | planted slip %.4f m, joint step %.3f m, arm error %.1e | still moving at the end %d\n",
             runs,dodged,cartGap,riderGap,far,slip,jump,limb,unsettled);
         assert(cartGap>.5&&riderGap>.15&&dodged>runs/3&&far<=1.25&&slip<.012&&jump<.12&&limb<1e-6&&!unsettled);

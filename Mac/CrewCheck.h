@@ -62,7 +62,7 @@ static int shots(Play *view){
     [NSFileManager.defaultManager createDirectoryAtPath:@".build/crew" withIntermediateDirectories:YES attributes:nil error:nil];
     view.scene=nil;motion.enabled=true;
     auto take=[&](const char *tag,int way,int from,std::initializer_list<int> ticks,V eye,V at,double fov){
-        match.reset(game,true);game.phase=Game::Drive;
+        match.reset(game,true);Dark::shoot();game.phase=Game::Drive;
         for(int i=0;i<=*std::max_element(ticks.begin(),ticks.end());i++)@autoreleasepool{
             tick(way,from,i);if(std::find(ticks.begin(),ticks.end(),i)==ticks.end())continue;
             syncScene(game);char name[40];snprintf(name,40,"%s-%d",tag,i);still(name,eye,at,fov);
@@ -74,15 +74,27 @@ static int shots(Play *view){
     take("front",0,420,{400,480,500,516,530,560},{1.9,1.35,-20.6},{.1,.95,-24.6},34);
     take("watch",0,900,{60,440,516,560,640},{-1.6,1.45,-29},{-.1,1.0,-24.6},30);
     // Braking on foot, beside the cart.
-    match.reset(game,false);game.phase=Game::Drive;
+    match.reset(game,false);Dark::shoot();game.phase=Game::Drive;
     for(int i=0;i<=440;i++)@autoreleasepool{
         match.step(game,0,i>=300);
-        if(i!=299&&i!=310&&i!=325&&i!=350&&i!=440)continue;
+        if(i!=299&&(i<304||i>334||(i-304)%6)&&i!=325&&i!=350&&i!=440)continue;
         syncScene(game);char name[40];snprintf(name,40,"skid-%d",i);still(name,game.cart+V{-3,1.0,.9},game.cart+V{0,.7,.75},36);
         snprintf(name,40,"skidlow-%d",i);still(name,game.cart+V{2.2,.22,1.0},game.cart+V{0,.3,.8},30);
         snprintf(name,40,"skidfoot-%d",i);still(name,game.cart+V{-1.3,.75,1.5},game.cart+V{-.1,.42,.6},36);
     }
-    match.reset(game,false);syncScene(game);still("solo",{4.5,1.5,-20.5},{8.75,.8,-24.6},28);
+    // The same from the lower rack, then Ed doing it in round one while the marshal watches.
+    match.reset(game,false);Dark::shoot();game.phase=Game::Drive;
+    for(int i=0;i<=420;i++)@autoreleasepool{
+        if(i==220)game.mount();match.step(game,0,i>=330);
+        if(i!=328&&i!=342&&i!=354&&i!=390)continue;
+        syncScene(game);char name[40];snprintf(name,40,"drag-%d",i);still(name,game.cart+V{-3,1.0,.9},game.cart+V{0,.7,.75},36);
+    }
+    match.reset(game,true);Dark::shoot();game.phase=Game::Drive;
+    for(int i=0;i<=600;i++)@autoreleasepool{
+        match.step(game,0,game.barGap()<3.1);if(i!=560&&i!=600)continue;
+        syncScene(game);char name[40];snprintf(name,40,"both-%d",i);still(name,{-7.6,1.5,-21.2},{.6,.75,-23.6},40);
+    }
+    match.reset(game,false);Dark::shoot();syncScene(game);still("solo",{4.5,1.5,-20.5},{8.75,.8,-24.6},28);
     return 0;
 }
 }

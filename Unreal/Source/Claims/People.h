@@ -63,7 +63,8 @@ struct People {
         w.drift=w.drift+delta*std::min(1.,(speed>0?19.:15.)*dt/std::max(1e-8,delta.len()));
         return w.drift*dt;
     }
-    static void balance(Walker &w,Role role,V face,bool walking){
+    // apart: at least this much between the ankles, so a quick sidestep shuffles instead of crossing the legs. 0 leaves it to luck.
+    static void balance(Walker &w,Role role,V face,bool walking,double apart=0){
         V right={-face.z,0,face.x},up={0,1,0};
         if(w.posed){
             double angle=std::atan2(w.side.x*right.z-w.side.z*right.x,dot(w.side,right));
@@ -84,16 +85,24 @@ struct People {
         if(w.state!=Walker::Dodge&&w.alarm<.001)return;
         V feet[2]={w.prev[8],w.prev[10]};
         if(w.progress>=1&&w.state==Walker::Dodge&&w.alarm>.08){
-            double worst=.105;
-            for(int k=0;k<2;k++){
-                V goal=w.p+right*(k?.17:-.17)+w.drift*.135+up*.15;
+            double worst=.105;const int last=w.foot;
+            for(int n=0;n<2;n++){
+                const int k=apart>0&&last?1-n:n;
+                V goal=w.p+right*(k?.17:-.17)+w.drift*.135+up*.15,landing=goal+w.drift*.043;
+                if(apart>0){
+                    const double sign=k?1:-1;
+                    auto clear=[&](V p){return p+right*(sign*std::max(0.,apart-sign*dot(p-feet[1-k],right)));};
+                    goal=clear(goal);landing=clear(landing);
+                }
                 double gap=(goal-feet[k]).len();
-                if(gap>worst){worst=gap;w.foot=k;w.launch=feet[k];w.landing=goal+w.drift*.043;w.progress=0;}
+                // A shuffle takes turns: the same foot twice in a row would end in the splits.
+                if(gap>worst||(apart>0&&k!=last&&gap>.105)){worst=gap;w.foot=k;w.launch=feet[k];w.landing=landing;w.progress=0;}
             }
         }
         if(w.progress<1){
-            double t=w.progress=std::min(1.,w.progress+dt/(role==Cane?.235:.148));
-            feet[w.foot]=w.launch+(w.landing-w.launch)*(t*t*(3-2*t))+up*(.105*std::sin(M_PI*t));
+            double t=w.progress=std::min(1.,w.progress+dt/(role==Cane?.235:apart>0?.12:.148));
+            const double rise=std::sin(M_PI*t);
+            feet[w.foot]=w.launch+(w.landing-w.launch)*(t*t*(3-2*t))+up*(apart>0?.08*rise*rise:.105*rise);
         }
         // The support shoe may still be above the ground when startled mid-stride.
         int planted=1-w.foot;
@@ -102,6 +111,8 @@ struct People {
         w.body[0]=w.body[0]-up*(.067*w.alarm+.035*std::sin(M_PI*w.progress)*brace);
         w.body[1]=w.body[1]+w.lean-up*(.09*w.alarm);
         w.body[2]=w.body[2]+w.lean*1.4-up*(.12*w.alarm);
+        // Low enough that the trailing leg still has some bend left when it pushes off.
+        if(apart>0)for(int k:{0,1,2})w.body[k]=w.body[k]-up*(.06*w.alarm);
         for(int k=0;k<2;k++){
             int ankle=8+k*2;
             V foot=w.body[ankle]*(1-brace)+feet[k]*brace;

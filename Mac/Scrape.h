@@ -42,11 +42,12 @@ static void scrape(float level,int voice=0,float pan=0){
 }
 static void hush(){scrape(0);scrape(0,1);}
 // Left or right of the current shot, never fully in one ear.
-static float scrapePan(const Game &g){
-    F3 to=point(g.cart)-cam.simdWorldPosition;
+static float shotPan(V p){
+    F3 to=point(p)-cam.simdWorldPosition;
     float away=simd_length(to);
     return away<.01f?0:std::clamp(1.6f*simd_dot(to/away,cam.simdWorldRight),-.7f,.7f);
 }
+static float scrapePan(const Game &g){return shotPan(g.cart);}
 static SCNNode *rubber[2][Game::markCount][2];
 static void syncMarks(const Game &g,int who){
     for(int i=0;i<Game::markCount;i++)for(int s=0;s<2;s++){

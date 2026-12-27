@@ -826,7 +826,7 @@ static F3 slung(F3 root,F3 joint,F3 &end,float upper,float lower,F3 pole){
 struct Trunk {bool on=false;simd_quatf q[4],yaw;F3 p[4];};
 // How far the kicking foot is behind the hips while pushing, -1 to 1, fading out with the push itself and on the rack.
 static float effort(const Game &g){
-    return float(g.footing)*(1-float(g.skid))*(1-float(g.ride))*std::clamp(float(g.body[10].z-g.body[0].z)/(.45f*float(g.stature)),-1.f,1.f);
+    return float(g.footing)*(1-float(g.hang()))*(1-float(g.ride))*std::clamp(float(g.body[10].z-g.body[0].z)/(.45f*float(g.stature)),-1.f,1.f);
 }
 // posed: 1 behind the cart, 0 once the body is its own. limp: 1 for a tumbling body, 0 for someone in control.
 static Trunk flex(const Game &g,F3 hip,simd_quatf lean,const F3 *rest,float posed,float limp){
@@ -855,7 +855,7 @@ static Trunk flex(const Game &g,F3 hip,simd_quatf lean,const F3 *rest,float pose
     if(posed>0){
         // Pushing works the whole back: it drives down and forward as the kicking leg goes behind, comes up as the
         // foot swings through, and sways over whichever foot has the weight.
-        float work=posed*float(g.footing)*(1-float(g.skid))*(1-float(g.ride));
+        float work=posed*float(g.footing)*(1-float(g.hang()))*(1-float(g.ride));
         float weight=g.feet[1].planted?1.f:std::cos(float(2*M_PI*g.feet[1].swing));
         line=simd_act(simd_mul(simd_quaternion(-.10f*posed*effort(g),F3{1,0,0}),simd_quaternion(-.065f*work*weight,F3{0,0,1})),line);
     }
@@ -1132,7 +1132,7 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
             }
         }
         if(shoe)toe=simd_mix(toe,ankle+size*point(*shoe),held.on?held.weight:1);
-        float sole=(s?peel:held.on||extra.dress?0.f:float(g.brace()))*(loose?1-go:1);
+        float sole=(held.on||extra.dress?(s?peel:0.f):s?peel+float(g.heel()):float(g.brace()))*(loose?1-go:1);
         if(sole!=0)toe=ankle+simd_act(simd_quaternion(sole,F3{1,0,0}),toe-ankle);
         if(extra.flat[s]>0){
             F3 front=simd_cross(up,point(g.side));front.y=0;
