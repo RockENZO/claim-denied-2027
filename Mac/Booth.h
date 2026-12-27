@@ -74,7 +74,23 @@ static void drawSlate(){
     double size=(i<3?144:105)*(1.1-.1*beat);
     broadcastLayer(motion.envelope(fmod(slate,.7),.7,.055,.12),0,[&]{
         rotatePrint(640,330,i<3?0:-5);
-        type(@[@"3",@"2",@"1",@"action!"][i],0,-size*.65,size,0xfff9ed,.5,@"Impact");
+        NSString *word=@[@"3",@"2",@"1",@"action!"][i];
+        const double burst=motion.enabled?std::clamp((fmod(slate,.7)-.36)/.34,0.,1.):0;
+        if(burst<=0)type(word,0,-size*.65,size,0xfff9ed,.5,@"Impact");
+        else{
+            // Then it breaks, as in the original: the same letters through a grid of crooked shards that drift apart.
+            const double wide=i<3?100:260,tall=size*.75;const int across=i<3?4:9,down=4;
+            auto corner=[&](int x,int y){double a=x*12.9+y*78.2+i*3.1,b=x*39.3+y*11.1+i*7.7;bool inner=x&&y&&x<across&&y<down;
+                return NSMakePoint((2.*x/across-1)*wide+(inner?wide/across*.8*std::sin(a):0),(2.*y/down-1)*tall+(inner?tall/down*.8*std::sin(b):0));};
+            for(int y=0;y<down;y++)for(int x=0;x<across;x++)for(int half=0;half<2;half++){
+                NSPoint a=corner(x,y),b=corner(x+1,y),c=corner(x+1,y+1),d=corner(x,y+1),t[3]={a,half?c:b,half?d:c};
+                double mx=(t[0].x+t[1].x+t[2].x)/3,my=(t[0].y+t[1].y+t[2].y)/3,r=std::sin(x*5.3+y*9.1+half*2.7);
+                [NSGraphicsContext saveGraphicsState];auto move=[NSAffineTransform transform];
+                [move translateXBy:mx*(1+.10*burst)+7*r*burst yBy:my*(1+.10*burst)+34*burst*burst*(.6+.4*r)];[move rotateByDegrees:16*r*burst];[move scaleBy:1-.12*burst];[move translateXBy:-mx yBy:-my];[move concat];
+                auto cut=[NSBezierPath bezierPath];[cut moveToPoint:t[0]];[cut lineToPoint:t[1]];[cut lineToPoint:t[2]];[cut closePath];[cut addClip];
+                type(word,0,-size*.65,size,0xfff9ed,.5,@"Impact");[NSGraphicsContext restoreGraphicsState];
+            }
+        }
         [NSGraphicsContext restoreGraphicsState];
     });
 }

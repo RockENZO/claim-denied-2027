@@ -9,6 +9,7 @@ static SCNNode *lens,*distant,*hero,*sunlight;
 static SCNNode *pennants[3][2];
 static SCNNode *obstacles[19],*dust[18],*contactShade;
 #include "YardScene.h"
+#include "Ledge.h"
 static SCNGeometry *landscape(){
     std::vector<SCNVector3> pts,normals;
     std::vector<float> rgba;
@@ -26,7 +27,8 @@ static SCNGeometry *landscape(){
             double r=std::hypot(x-b.x,z+b.d)/b.r;
             shade=std::min(shade,.39+.61*easeIn((r-.74)/.81));
         }
-        float v=float(shade);rgba.insert(rgba.end(),{v,v,v,1.f});
+        if(double far=-Canyon::inside(x,z);z>-2.6&&far<1.3)shade=std::min(shade,.45+.55*easeIn((far-.35)/.9));   // under the slab
+        float v=float(shade),r=float(Ledge::rust(x,z));rgba.insert(rgba.end(),{v*(1+.10f*r),v*(1-.22f*r),v*(1-.38f*r),1.f});
         uv.push_back(CGPointMake(x/5,z/5));
         if(i&&j){unsigned k=j*145+i;tri.insert(tri.end(),{k-146,k-145,k,k-146,k,k-1});}
     }
@@ -53,7 +55,7 @@ static void makeValley(bool flat){
     sun.orthographicScale=13;sun.shadowMapSize=CGSizeMake(2048,2048);
     auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;
     fill.light.intensity=610;fill.light.color=rgb(0xc6dafa);
-    if(!flat)[stage addChildNode:[SCNNode nodeWithGeometry:landscape()]];
+    if(!flat){[stage addChildNode:[SCNNode nodeWithGeometry:landscape()]];Ledge::make(stage);}
     SCNMaterial *granite=nil;
     if(flat){makeYard(stage);fill.light.intensity=740;sun.intensity=1420;sunlight.position=xyz({-19,30,21});[sunlight lookAt:xyz({0,0,0})];sun.orthographicScale=24;sun.shadowMapSize=CGSizeMake(4096,4096);}
     else{
@@ -100,16 +102,12 @@ static void makeValley(bool flat){
             }
         }
     }
-    auto falloff=[NSImage imageWithSize:NSMakeSize(96,96) flipped:NO drawingHandler:^BOOL(NSRect rect){
-        auto gradient=[[NSGradient alloc] initWithStartingColor:[NSColor colorWithWhite:0 alpha:0] endingColor:[NSColor blackColor]];
-        [gradient drawInBezierPath:[NSBezierPath bezierPathWithOvalInRect:rect] relativeCenterPosition:NSZeroPoint];
-        return YES;
-    }];
     contactShade=node(stage,nil,{},0);
     auto patch=node(contactShade,[SCNPlane planeWithWidth:2 height:2],{},white);
     patch.eulerAngles=xyz({-M_PI_2,0,0});patch.castsShadow=NO;
     auto ink=patch.geometry.firstMaterial;
-    ink.lightingModelName=SCNLightingModelConstant;ink.diffuse.contents=falloff;ink.writesToDepthBuffer=NO;
+    ink.lightingModelName=SCNLightingModelConstant;ink.diffuse.contents=Ledge::softSpot();   // was drawn inside out: clear in the middle, black at the rim
+    if(flat)ink.writesToDepthBuffer=NO;else Ledge::shadeOnly(ink);
     for(auto &n:dust){n=oval(stage,{}, {.1,.1,.1},0xd7b389);n.castsShadow=NO;n.geometry.firstMaterial.writesToDepthBuffer=NO;}
     if(!flat){
         int i=0;
@@ -159,7 +157,8 @@ static void drapeShade(V p,bool flat,double opacity){
     SCNVector3 points[(n+1)*(n+1)];
     for(int j=0;j<=n;j++)for(int i=0;i<=n;i++){
         double x=p.x+(2.*i/n-1)*.62,z=p.z+(2.*j/n-1)*.8;
-        points[j*(n+1)+i]=xyz({x,Canyon::ground(x,z)+.03,z});
+        if(p.z>-.45)z=std::max(z,-.30-.12*std::max(0.,x+1.25));   // stays on the slab, does not hang down its face
+        points[j*(n+1)+i]=xyz({x,Canyon::floor(x,z)+.03,z});
     }
     auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:points count:(n+1)*(n+1)],coords] elements:@[faces]];
     geo.firstMaterial=contactShade.childNodes.firstObject.geometry.firstMaterial;geo.firstMaterial.doubleSided=YES;
@@ -171,12 +170,23 @@ static void syncHill(){
     Game pose=c.man;pose.time=c.time;
     float strain=c.state==Canyon::Charging?c.power:c.state==Canyon::Flying?
         std::max(.18,std::clamp(c.hitSpeed*.2*(1-(c.time-c.last)/.7),0.,1.)):0.;
-    extra.ground=[sling=c.sling](F3 p){return float(Canyon::ground(p.x,p.z,sling))-p.y;};
-    animateRunner(pose,hero,fabric,nullptr,strain);extra.ground=nullptr;
+    extra.ground=[sling=c.sling](F3 p){return float(sling?Canyon::ground(p.x,p.z,true):Canyon::floor(p.x,p.z))-p.y;};
+    const double leaving=c.sling||c.perched()||c.state!=Canyon::Flying?0:1-Game::ease((c.time-Canyon::freed)/.3);
+    static Stance crouched;
+    if(c.perched())Ledge::squat(c);
+    else if(leaving>0){
+        // Out of the crouch he was drawn in: the joints ease into the fall instead of being swapped for it.
+        Canyon last(false,c.man.stature);last.state=Canyon::Flying;last.wait=c.wait;last.time=Canyon::freed-1e-6;last.man.body=last.squat();last.man.side={-1,0,0};last.man.time=c.time;
+        auto toGround=extra.ground;
+        crouched=Stance::between(float(c.man.stature),[&]{Ledge::squat(last);animateRunner(last.man,hero,fabric);},[&]{extra.limp=-1;for(int k=0;k<2;k++)extra.flat[k]=extra.toe[k]=0;held={};animateRunner(last.man,hero,fabric);});
+        extra.ground=toGround;extra.from=&crouched;extra.keep=float(leaving);
+    }
+    animateRunner(pose,hero,fabric,nullptr,c.perched()?Ledge::dread(c):strain);extra=Extra{};held={};
+    if(!c.sling)Ledge::sync(c);
     V hip=c.man.body[0],p=hip;
     if(c.sling)syncYard(c);
-    double h=c.sling?Yard::surfaceAt(p.x,p.z):Canyon::ground(p.x,p.z);
-    auto ground=[&](double x,double z){return Canyon::ground(x,z,c.sling);};
+    double h=c.sling?Yard::surfaceAt(p.x,p.z):Canyon::floor(p.x,p.z);
+    auto ground=[&](double x,double z){return c.sling?Canyon::ground(x,z,true):Canyon::floor(x,z);};
     drapeShade(p,c.sling,std::clamp(.39-(p.y-h)*.24,0.,.36));
     double sx=(ground(p.x+.05,p.z)-h)*20,sz=(ground(p.x,p.z+.05)-h)*20;
     contactShade.position=xyz({p.x,h+.032,p.z});
@@ -194,11 +204,15 @@ static void syncHill(){
     }
     double side=replay?3.2:.85;
     V eye={p.x+side,std::max(h+4.6,p.y+2.15),p.z+5.6};
+    const double turn=c.swing,coming=c.sling?1:Game::ease((c.boot()-Canyon::punt)/.9);
     if(!c.sling){
+        // Over the slab at first, close enough to see both of them; then behind whichever way he is rolling.
+        side*=coming;eye.x+=side-(replay?3.2:.85);eye.y=std::max(Canyon::ground(p.x,p.z)+4.6,p.y+2.15);
+        eye.z=p.z+5.6*std::cos(turn)-.9*(1-coming);eye.y+=1.1*(1-coming);
         for(int i=0;i<3;i++)for(auto &flag:pennants[i])
             flag.geometry.firstMaterial.diffuse.contents=rgb(c.gateMask&(1<<i)?lime:0xfeb719);
         eye.y+=1.2;
-        eye.x=std::clamp(p.x*.75+side,-6.8,6.8);
+        eye.x=std::clamp(p.x*.75+side-5.6*std::sin(turn),-6.8,6.8);
         eye.y=std::max(eye.y,Canyon::ground(eye.x,eye.z)+2.45);
         for(int i=1;i<9;i++){
             double t=i*.1;
@@ -209,8 +223,8 @@ static void syncHill(){
     }
     if(c.sling)filmYard(c);
     else{
-        lens.position=xyz(eye);lens.camera.fieldOfView=44;
-        [lens lookAt:xyz({p.x,p.y-.55,p.z-1.65}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        lens.position=xyz(eye);lens.camera.fieldOfView=32+12*coming;
+        [lens lookAt:xyz({p.x+1.65*std::sin(turn),p.y-.55*coming-.25*(1-coming),p.z+.25*(1-coming)-1.65*coming*std::cos(turn)}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     Cutaway::film(lens,valley.rootNode,hero);
     distant.position=lens.position;sunlight.position=xyz((c.sling?V{p.x*.5,0,p.z-5}:p)+(c.sling?V{-19,30,21}:V{-9,12,4}));

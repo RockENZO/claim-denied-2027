@@ -72,6 +72,23 @@ struct Canyon {
         return ridge-.57*d+.5*std::sin(d*.45+x*.18)+.19*std::sin(d*1.15-x*.34)
             +.28*std::cos(x*.85+d*.18)+.12*edge*edge;
     }
+    // The start: a slab of rock sticking out of the slope. Flat on top, steep sides, `floor` is whatever is there to stand on.
+    static constexpr double slab=1.43;
+    struct Edge{double x,z;};
+    static constexpr Edge rim[]={{-1.25,-.26},{1.75,-.60},{3.1,.55},{3.3,4.2},{-2.4,4.2},{-2.05,.9}};
+    // Metres inside the edge of the top; negative beyond it.
+    static double inside(double x,double z){
+        double least=9;constexpr int n=6;
+        for(int i=0;i<n;i++){
+            Edge a=rim[i],b=rim[(i+1)%n];double dx=b.x-a.x,dz=b.z-a.z;
+            least=std::min(least,(dx*(z-a.z)-dz*(x-a.x))/std::sqrt(dx*dx+dz*dz));
+        }
+        return least;
+    }
+    static double floor(double x,double z){
+        double h=ground(x,z);if(z<-1.4||z>4.6||x<-3||x>4)return h;
+        return std::max(h,slab+4*std::min(0.,inside(x,z)));
+    }
     static V center(Boulder b){return {b.x,ground(b.x,-b.d)+.08,-b.d};}
     // Standing start: feet under the hips, everything scaled to the performer's height.
     V start(int i)const{return (pose[i]-V{0,0,1.26})*man.stature+V{0,.32,0};}
@@ -124,11 +141,59 @@ struct Canyon {
         }
         return q;
     }
+    // Downhill nobody jumps. The performer squats on the lip with his back to the drop, facing the man who is going to
+    // put a boot in his stomach. The clock is already running while the boot is on its way, as in the original.
+    static constexpr double punt=.68,shove=.10,freed=punt+shove,heels=-.10;
+    static constexpr double shoved=4.6,lifted=2.1;   // m/s down the slope and up when the boot leaves him
+    double wait=0,swing=0;                           // seconds on the lip; which way the camera has come round
+    bool perched()const{return !sling&&(state==Ready||(state==Flying&&time<freed));}
+    double boot()const{return state==Flying?time:0;}
+    // Head down at first, then one look over the shoulder at what is behind him, then eyes on the boot.
+    double glance()const{
+        if(state==Flying&&boot()>.3)return 0;
+        double w=std::fmod(wait,6.2);return .95*(Game::ease((w-1.25)/.32)-Game::ease((w-2.05)/.34));
+    }
+    static V spun(V v,double a){double c=std::cos(a),n=std::sin(a);return {v.x*c-v.z*n,v.y,v.x*n+v.z*c};}
+    std::array<V,11> squat()const{
+        double size=man.stature,t=boot(),u=std::clamp((t-punt)/shove,0.,1.),yaw=glance();std::array<V,11> q;
+        double w=state==Flying?9:std::fmod(wait,6.2),shy=1-Game::ease((w-.95)/.4)*(1-Game::ease((w-5.4)/.6));
+        double brace=Game::ease((t-.38)/.25),breath=.012*std::sin(wait*4.4);
+        V at={0,slab+(.415-.02*brace)*size,heels-.13*size};
+        // Constant push for as long as the boot is in contact; the trunk folds round it.
+        q[0]=at+V{0,lifted,-shoved}*(.5*shove*u*u);
+        double pitch=.40+.12*shy+breath+.10*brace+.42*u*u,nod=pitch+.10+.55*shy+.25*brace+.2*u*u;
+        q[1]=q[0]+spun({0,std::cos(pitch),std::sin(pitch)},yaw)*(limb(0,1)*size);
+        q[2]=q[1]+spun({0,std::cos(nod),std::sin(nod)},yaw)*(limb(1,2)*size);
+        for(int k=0;k<2;k++){
+            double sign=k?-1:1;   // he faces up the slope, so his left is on +x
+            V foot={sign*.15*size,slab+.15*size,heels},knee=hinge(q[0],foot,limb(0,7+2*k),limb(7+2*k,8+2*k),{sign*.42,.35,1});
+            q[7+2*k]=knee;q[8+2*k]=foot;
+            // Hands on the knees. Looking round takes one off; the kick leaves both behind.
+            V rest=hinge(at,foot,limb(0,7+2*k),limb(7+2*k,8+2*k),{sign*.42,.35,1})+V{sign*.0,.045,-.085}*size;
+            V hand=rest+spun(V{0,.10,.05},yaw)*(yaw*(k?1.1:.5))+V{sign*.05,.14,.14}*u;
+            q[3+2*k]=hinge(q[1],hand,limb(1,3),limb(3,4),spun({sign*1.,-.15,-.35},yaw));q[4+2*k]=hand;
+        }
+        return q;
+    }
+    // Where the sole meets him: just above the belt, on the front of whatever way he is folded.
+    static V belly(const std::array<V,11> &b,double size){V up=unit(b[1]-b[0]);return b[0]+up*(.10*size)+V{0,-up.z,up.y}*(.115*size);}
+    // Arms wide, legs spread: the shape he opens into on the way down.
+    std::array<V,11> sprawl()const{
+        double size=man.stature;std::array<V,11> q;
+        q[0]={};q[1]=V{0,limb(0,1),0}*size;q[2]=q[1]+unit(V{0,1,-.25})*(limb(1,2)*size);
+        for(int k=0;k<2;k++){
+            double sign=k?-1:1;V hand=q[1]+V{sign*.47,k?-.05:-.14,.14}*size,foot=V{sign*.36,k?-.52:-.44,k?.46:.56}*size;
+            q[3+2*k]=hinge(q[1],hand,limb(1,3),limb(3,4),{sign*1.,-.4,-.3});q[4+2*k]=hand;
+            q[7+2*k]=hinge(q[0],foot,limb(0,7+2*k),limb(7+2*k,8+2*k),{sign*.3,.3,1});q[8+2*k]=foot;
+        }
+        return q;
+    }
     struct Hold{int a,b;double length;};
-    std::array<Hold,16> tone{};
+    std::array<Hold,16> tone{},tucked{};
     void brace(){
         static constexpr int pairs[16][2]={{0,2},{3,5},{7,9},{1,7},{1,9},{1,8},{1,10},{0,8},{0,10},{8,10},{1,4},{1,6},{0,4},{0,6},{2,8},{2,10}};
-        auto shape=thrown({},.55);
+        auto shape=sling?thrown({},.55):sprawl();
+        if(!sling)for(int i=0;i<16;i++)tucked[i]={pairs[i][0],pairs[i][1],(man.body[pairs[i][0]]-man.body[pairs[i][1]]).len()};
         for(int i=0;i<16;i++)tone[i]={pairs[i][0],pairs[i][1],(shape[pairs[i][0]]-shape[pairs[i][1]]).len()};
     }
     void settle(){
@@ -144,12 +209,7 @@ struct Canyon {
         man.stature=stature;
         for(int i=0;i<11;i++)man.body[i]=start(i);
         if(sling){man.body=seat(0);man.side={1,0,0};}
-        if(!sling)for(int i:{8,10}){
-            V &ankle=man.body[i];
-            double dy=ground(ankle.x,ankle.z)+.15*stature-ankle.y;
-            ankle.y+=dy;
-            man.body[i-1].y+=dy*.5;
-        }
+        else{man.body=squat();man.side={-1,0,0};}
         man.phase=Game::Fall;
     }
     int claims()const{return sling?yard.bystanders()*bystanderFee:0;}
@@ -176,13 +236,30 @@ struct Canyon {
             man.prev=man.body;time=0;brace();
             return;
         }
-        for(int i=0;i<11;i++){
-            V velocity={0,1.65,-4.8};
-            velocity.z-=(pose[i].y-.9)*3.7;
-            man.prev[i]=man.body[i]-velocity*dt;
-        }
-        time=0;
+        man.prev=man.body;time=0;
     }
+    // He keeps his arms in front of him on the way down and through the first blow. Thrown over his head they would fold
+    // up behind his back and stay there for the rest of the slope.
+    static constexpr double guard=.5,ahead=.08;
+    void shoulders(){
+        if(touchdown>=0&&time>touchdown+guard)return;
+        auto &p=man.body;V axis=unit(p[1]-p[0]),side=unit(man.side-axis*dot(man.side,axis));
+        V front={side.z*axis.y-side.y*axis.z,side.x*axis.z-side.z*axis.x,side.y*axis.x-side.x*axis.y};
+        for(int i:{3,5,4,6}){
+            V v=p[i]-p[1];double wide=std::max(0.,std::abs(dot(v,side))/man.stature-.17);
+            double past=(ahead-.6*wide)*man.stature-dot(v,front);if(past<=0)continue;
+            V fix=front*(past*.10);p[i]=p[i]+fix;p[1]=p[1]-fix;
+        }
+    }
+    // Hips, then everything else, leave at the boot's speed and go over backwards.
+    void sendOff(){
+        V centre;for(auto q:man.body)centre=centre+q*(1/11.);
+        const double fall=1.35*man.stature+1.,air=(lifted+std::sqrt(lifted*lifted+2*gravity*fall))/gravity,over=(tumble+3.5*(man.stature-1))/air;
+        for(int i=0;i<11;i++){V arm=man.body[i]-centre;man.prev[i]=man.body[i]-(V{0,lifted+over*arm.z,-shoved-over*arm.y})*dt;}
+        brace();
+    }
+    static constexpr double tumble=6.25;              // as if he stayed curled up; opening out slows it to half a turn, head first
+    static constexpr double rash=18;int grazed=0;    // every so much skin left on the slope gets a line of its own
     // Last few events for the caption under the performer: an injury, a struck object, a goal, or a bystander.
     struct Note {int kind=-1,id=0;double power=0,at=-9;};
     std::array<Note,4> notes{};int noted=0;
@@ -226,7 +303,7 @@ struct Canyon {
                 yard.step(nullptr,false);
                 if(flown||state==Charging)clock+=dt;
                 if(clock>=shift&&flown){state=Done;return;}
-            }
+            }else{wait+=dt;man.body=man.prev=squat();man.side=spun({-1,0,0},glance());}
             if(state==Charging){
                 time+=dt;power=.5-.5*std::cos(time*3.);
                 man.body=seat(power);
@@ -256,6 +333,11 @@ struct Canyon {
                 }
             }
             man.trackRoll();
+            return;
+        }
+        if(perched()||(!sling&&time-dt<freed)){
+            old=p;wait+=dt;p=squat();man.side=spun({-1,0,0},glance());
+            if(time>=freed)sendOff();
             return;
         }
         if(!sling){
@@ -290,8 +372,16 @@ struct Canyon {
         int part=0;
         for(int pass=0;pass<6;pass++){
             for(auto j:bones)man.constrain(j,1);
-            for(auto j:braces)man.constrain(j,.21);
+            if(touchdown<0){
+                // Winded, not limp yet: he opens out in the air and the first thing he hits undoes it.
+                double open=Game::ease((time-freed)/.42);
+                for(int k=0;k<16;k++){
+                    auto &t=tone[k];V d=p[t.b]-p[t.a];double want=tucked[k].length+(t.length-tucked[k].length)*open;
+                    V fix=d*((1-want/std::max(.0001,d.len()))*.5*.12);p[t.a]=p[t.a]+fix;p[t.b]=p[t.b]-fix;
+                }
+            }else for(auto j:braces)man.constrain(j,.21*Game::ease((time-touchdown)/.3));   // the blow does not straighten him in one tick
             man.jointLimits();
+            shoulders();
             if(pass==0)man.torsoContacts();
             man.limbContacts();
             for(int i=0;i<11;i++){
@@ -309,9 +399,9 @@ struct Canyon {
                 };
                 double edge=7.35-r;
                 if(std::abs(q.x)>edge)contact({q.x>0?-1.:1.,0,0},std::abs(q.x)-edge,.5);
-                double h=ground(q.x,q.z);
+                double h=floor(q.x,q.z);
                 if(q.y<h+r*1.8){
-                    V n=unit({(h-ground(q.x+.02,q.z))*50,1,(h-ground(q.x,q.z+.02))*50});
+                    V n=unit({(h-floor(q.x+.02,q.z))*50,1,(h-floor(q.x,q.z+.02))*50});
                     double depth=r-(q.y-h)*n.y;
                     if(depth>0)onSlope=true;
                     contact(n,depth,.34);
@@ -328,7 +418,15 @@ struct Canyon {
         double travel=std::hypot(p[0].x-hipStart.x,p[0].z-hipStart.z);
         if(onSlope&&travel>dt*.25)slideYards+=travel/0.9144;
         abrasion+=slide;
+        if(onSlope&&touchdown<0)touchdown=time;
         award(part,speed);
+        if(int(abrasion/rash)>grazed){grazed=int(abrasion/rash);note(4,grazed);}
+        {
+            // The camera comes round behind whichever way he is rolling, as in the original.
+            V v=(p[0]-hipStart)*(1/dt);double pace=std::hypot(v.x,v.z);
+            double want=touchdown>=0&&pace>.7&&v.z<0?std::clamp(std::atan2(v.x,-v.z),-.95,.95):swing;
+            swing+=std::clamp((want-swing)*1.5,-.75,.75)*dt;
+        }
         distance=std::max(distance,-p[0].z);
         if(time-last>1.7)streak=0;
         for(int i=0;i<3;i++)if(distance>=splits[i]&&before<splits[i]&&-p[0].z>=splits[i]&&

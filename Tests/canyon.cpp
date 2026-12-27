@@ -29,7 +29,7 @@ int main(){
         Canyon h;
         for(int i:{8,10}){
             V ankle=h.man.body[i];
-            assert(std::abs(ankle.y-Canyon::ground(ankle.x,ankle.z)-.15)<1e-8);
+            assert(std::abs(ankle.y-Canyon::floor(ankle.x,ankle.z)-.15)<1e-8);
         }
         h.press();
         V before{};
@@ -350,7 +350,7 @@ int main(){
         assert(bottom==runs&&prompt>runs*.3&&prompt<runs*.75&&slowest<75&&freed>0);
         // Nobody gets down: the take ends on the main clock, not on the flag's.
         Canyon h;h.press();
-        for(int f=0;f<10800;f++){assert(h.state==Canyon::Flying);auto hold=h.start(0)-h.man.body[0];for(int k=0;k<11;k++){h.man.body[k]=h.man.body[k]+hold;h.man.prev[k]=h.man.body[k];}h.step(0,0);}
+        for(int f=0;f<10800;f++){assert(h.state==Canyon::Flying);auto hold=V{0,2.4,-2}-h.man.body[0];for(int k=0;k<11;k++){h.man.body[k]=h.man.body[k]+hold;h.man.prev[k]=h.man.body[k];}h.step(0,0);}
         assert(h.state==Canyon::Done&&!h.win()&&h.style==0&&std::abs(h.time-Canyon::shift)<1e-6);
     }
     assert(gold>0&&gold<finishes&&delivery>0);

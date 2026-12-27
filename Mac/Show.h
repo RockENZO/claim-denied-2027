@@ -121,9 +121,19 @@ static NSString *goalName(int goal){
     static NSArray *names=@[@"through the greenhouse",@"dented the project car",@"smashed 2 objects",@"lawn mowed by face",@"wet signature",@"walk-in service",@"right of way",@"forwarded mail"];
     return names[goal];
 }
-static NSString *injuryName(int part,double speed){
-    static NSArray *bones=@[@"pelvis",@"ribs",@"skull",@"left elbow",@"left wrist",@"right elbow",@"right wrist",@"left knee",@"left ankle",@"right knee",@"right ankle"];
-    return [NSString stringWithFormat:@"%@ %@",speed>13?@"shattered":speed>8?@"fractured":speed>4?@"sprained":@"scuffed",bones[part]];
+static NSString *injuryName(int part,double speed,int turn){
+    // The original reads like a chart: one named injury per blow. Four grades by speed, two readings each; `turn` picks one.
+    static NSArray *chart=@[
+        @[@"bruised tailbone",@"bruised left testicle",@"strained groin",@"displaced hip",@"fractured pelvis",@"cracked sacrum",@"shattered pelvis",@"pelvis, several pieces"],
+        @[@"bruised ribs",@"winded",@"cracked rib",@"sprained sternum",@"fractured clavicle",@"fractured ribs",@"collapsed lung",@"shattered ribcage"],
+        @[@"bitten tongue",@"split lip",@"dislocated jaw",@"broken nose",@"fractured cheekbone",@"concussion",@"fractured skull",@"brain, rearranged"],
+        @[@"scraped %@ elbow",@"bruised %@ elbow",@"hyperextended %@ elbow",@"dislocated %@ shoulder",@"fractured %@ humerus",@"fractured %@ radius",@"shattered %@ elbow",@"shattered %@ ulna"],
+        @[@"jammed %@ finger",@"bent %@ thumb",@"dislocated %@ finger",@"sprained %@ wrist",@"fractured %@ wrist",@"fractured %@ hand",@"shattered %@ wrist",@"%@ hand, retired"],
+        @[@"skinned %@ knee",@"bruised %@ shin",@"twisted %@ knee",@"torn %@ hamstring",@"fractured %@ femur",@"fractured %@ kneecap",@"shattered %@ knee",@"shattered %@ femur"],
+        @[@"stubbed %@ toe",@"scraped %@ ankle",@"sprained %@ ankle",@"dislocated %@ toe",@"fractured %@ fibula",@"fractured %@ ankle",@"shattered %@ ankle",@"shattered %@ tibia"]];
+    const int row=part<3?part:part<7?3+(part-3)%2:5+(part-7)%2,grade=speed>13?3:speed>8?2:speed>4?1:0;
+    NSString *line=chart[row][2*grade+turn%2];
+    return part<3?line:[line stringByReplacingOccurrencesOfString:@"%@" withString:part==3||part==4||part==7||part==8?@"left":@"right"];
 }
 static NSString *metName(int who){
     static NSArray *names=@[@"met the neighbour",@"no lifeguard on duty",@"mechanic needs a mechanic",@"signed for by the courier",@"site visitor, unannounced"];
@@ -131,12 +141,14 @@ static NSString *metName(int who){
 }
 static void drawNotes(const Canyon &h){
     int shown=0;
+    // A new line goes in at the top and pushes the older ones down.
+    const double fresh=h.noted?h.time-h.notes[(h.noted-1)%4].at:9,push=motion.enabled?1-MenuMotion::ease(fresh/.14):0;
     for(int k=h.noted-1;k>=std::max(0,h.noted-4);k--){
         auto &n=h.notes[k%4];double age=h.time-n.at;if(n.kind<0||age>3.2)continue;
-        double fade=std::clamp((3.2-age)*1.6,0.,1.)*(1-.2*shown);
-        NSString *line=n.kind==0?injuryName(n.id,n.power):n.kind==1?[NSString stringWithFormat:@"smashed %@",@(Yard::spec(std::max(0,n.id)).name)]:n.kind==3?metName(n.id):goalName(n.id);
+        double fade=std::clamp((3.2-age)*1.6,0.,1.)*(1-.2*shown)*(shown?1:1-push);
+        NSString *line=n.kind==0?injuryName(n.id,n.power,k):n.kind==4?@"road rash":n.kind==1?[NSString stringWithFormat:@"smashed %@",@(Yard::spec(std::max(0,n.id)).name)]:n.kind==3?metName(n.id):goalName(n.id);
         auto look=[NSGraphicsContext currentContext];[look saveGraphicsState];CGContextSetAlpha(look.CGContext,fade);
-        type(line,640,548+29*shown,25,n.kind==0?white:n.kind==1?0xffd75e:n.kind==3?0xff9268:lime,.5,@"HelveticaNeue-Bold");[look restoreGraphicsState];
+        type(line,640,548+29*(shown-push),25,n.kind==0||n.kind==4?white:n.kind==1?0xffd75e:n.kind==3?0xff9268:lime,.5,@"HelveticaNeue-Bold");[look restoreGraphicsState];
         shown++;
     }
 }
@@ -193,14 +205,15 @@ static void drawHill(){
         controls({{@"in-flight direction",padUI?@"LS":@"A D"},{@"launch low / high",padUI?@"LS":@"↑ ↓"},
                   {h.state==Canyon::Charging?@"release to launch":@"hold for power",padUI?@"A":@"SPACE",h.state==Canyon::Charging?0xffde72:paper}});
     }else if(h.state==Canyon::Ready){
-        banner(@"reach the bottom in 30 seconds",@"after that, the clock runs on and the bonus does not");
-        controls({{@"tilt",padUI?@"LS":@"A D"},{@"jump",padUI?@"A":@"SPACE"}});
+        banner(@"reach the bottom in 30 seconds",@"transport is provided");
+        controls({{@"tilt",padUI?@"LS":@"A D"},{@"get it over with",padUI?@"A":@"SPACE"}});
     }else{
         if(h.sling&&h.touchdown>=0){
             // Same corner as the original, key first.
             double w=keycap(padUI?@"RB":@"E",47,531,0);type(@"fast",57+w,533,21);
             w=keycap(padUI?@"LB":@"Q",47,567,0);type(@"slow",57+w,569,21);drawNotes(h);
         }
+        if(!h.sling)drawNotes(h);
         type(@"abrasion bonus",47,607,24);
         meter(47,647,269,h.abrasion/75.);
         double age=h.time-h.last;
@@ -218,8 +231,9 @@ static void drawHill(){
             }
             broadcastLayer(show,8*(1-show),[&]{
                 type([NSString stringWithFormat:@"%d×",h.streak],1019,596,52+pop*14,white,1);
-                type(partName(h.hitPart),1006,548,28,white,1);
-                if(h.previousPart>=0)
+                // Downhill the injury is already named in the middle of the picture.
+                if(h.sling)type(partName(h.hitPart),1006,548,28,white,1);
+                if(h.sling&&h.previousPart>=0)
                     type([NSString stringWithFormat:@"also hit   /   %@",partName(h.previousPart)],1006,516,21,white,1);
                 int bonus=h.chainPayment();
                 if(bonus>0)type([NSString stringWithFormat:@"+%@ combo",cash(bonus)],1019,480,24,0xffdd94,1);

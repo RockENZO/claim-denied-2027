@@ -17,7 +17,7 @@ static void play(Play *view,const Take &t,const std::function<void(int,SCNScene*
         loop(516,[&](int i){if(i==516)game.eject(true);match.step(game,0,false);},[&]{syncScene(game);},roofScene,actor,[](V){return 0.;});
     }else if(t.event==20||t.event==21){
         bool sling=t.event==21;hill.press();if(sling){for(int i=0;i<100;i++)hill.step(0,0);hill.launch();}
-        loop(0,[&](int){hill.step(sling?0:sin(-hill.time),0);},[&]{syncHill();},valley,hero,[sling](V p){return Canyon::ground(p.x,p.z,sling);});
+        loop(0,[&](int){hill.step(sling?0:sin(-hill.time),0);},[&]{syncHill();},valley,hero,[sling](V p){return sling?Canyon::ground(p.x,p.z,true):Canyon::floor(p.x,p.z);});
     }else if(t.event==23)
         loop(400,[&](int i){if(i==1)tow.jump();if(i==400)tow.spill(true);tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));},[&]{syncTow();},avenue,skater,[](V p){return Route::height(p);});
     else if(t.event==26){

@@ -449,7 +449,7 @@ static bool resultVisible(){
     }
     if(outdoors){
         if(k==15||(k==49&&hill.state==Canyon::Done&&!replay)){
-            Booth::slate=4;replay=false;hill=freshHill(hill.sling);hillTape.clear();syncHill();Dark::shoot();return;
+            Booth::slate=hill.sling?4:2.1;replay=false;hill=freshHill(hill.sling);hillTape.clear();syncHill();Dark::shoot();return;
         }
         if(k==35&&hill.state==Canyon::Done&&!hillTape.empty()){
             toggleReplay();syncHill();
@@ -522,6 +522,8 @@ static bool resultVisible(){
     if(Booth::paused){acc=0;hush();kitchenSound(false);Links::sound(false);return;}
     if(!menu&&!town&&outdoors&&!replay&&hill.state==Canyon::Ready&&Booth::slate<2.8){
         Booth::roll(frameTime);
+        // Nobody asks the performer. Once it has been called, the boot is on its way.
+        if(!hill.sling&&Booth::slate>=2.8)hill.press();
         self.hud.needsDisplay=YES;
     }
     // After the landing the original lets you hurry the footage along or savour it.
@@ -641,7 +643,7 @@ static bool resultVisible(){
         return acc;
     }
     if(outdoors){
-        bool changed=replay||hill.sling&&hill.state!=Canyon::Done||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&vertical()!=0);
+        bool changed=replay||hill.sling&&hill.state!=Canyon::Done||hill.state==Canyon::Flying||hill.state==Canyon::Charging||(hill.state==Canyon::Ready&&(!hill.sling||vertical()!=0));
         while(acc>=dt){
             if(replay){
                 if(acc<2*dt)break;
@@ -656,7 +658,7 @@ static bool resultVisible(){
                     hill.step(horizontal(),vertical());
                     if(hill.sling)hearYard(hill.yard,panes,splashes,horn,struck,bark,rattle,rustle);
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
-                    if(prior!=hill.hits)[[NSSound soundNamed:@"Pop"] play];
+                    if(prior!=hill.hits||(!hill.sling&&hill.time>=Canyon::punt&&hill.time-dt<Canyon::punt))[[NSSound soundNamed:@"Pop"] play];
                     if(hill.state==Canyon::Done){
                         bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
                         payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1,hill.sling?Sheet::AirMail:Sheet::Downhill);
@@ -1984,6 +1986,23 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
         const bool hold=argc>3&&!strcmp(argv[2],"hold");
+        if(argc>2&&!strcmp(argv[2],"opening")){
+            // --hill-take opening [side|front|rear]: the countdown, the boot and the way down, as the player sees it or from a camera nailed to the rock.
+            const char *from=argc>3?argv[3]:"";const bool nailed=*from;auto spot=[SCNNode node];spot.position=xyz({0,2.0,-.1});
+            [view selectEvent:20];int shot=0;motion.enabled=true;motion.reveal=0;if(nailed)view.scene=nil;
+            for(int tick=0;tick<=336+250;tick++){
+                if(tick==336)[view action:49];
+                hill.step(0,0);if(tick<336)Booth::slate=tick/120.;
+                if(tick<336?tick%28:(tick-336)%(tick<336+120?6:12))continue;
+                @autoreleasepool{
+                    syncHill();NSString *file=[NSString stringWithFormat:@".build/descent/%s%03d.jpg",nailed?from:"open",shot++];
+                    if(nailed){Contact::photograph(valley,spot,*from=='r'?Contact::Shot{"",{0,4.4,5.6},{0,-1.1,-1.2},44}:Contact::Shot{"",*from=='s'?V{4.2,.7,.5}:V{-2.2,1.5,-3.4},{0,-.1,.5},40},file);continue;}
+                    [SCNTransaction flush];NSImage *pic=view.snapshot;pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
+                    auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];[[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.91}] writeToFile:file atomically:YES];
+                }
+            }
+            return 0;
+        }
         [view selectEvent:20];[view action:49];
         for(int tick=0;tick<=10800;tick++){
             // "hold x" keeps to one line whatever is in the way, one still a second.

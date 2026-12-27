@@ -43,7 +43,7 @@ int main(){
             double balance=b*.4+.1;
             for(int i=-8;i<=8;i++){
                 Canyon h(false,size);h.balance=balance;
-                for(int k:{8,10})assert(std::abs(h.man.body[k].y-Canyon::ground(h.man.body[k].x,h.man.body[k].z)-.15*size)<1e-8);
+                for(int k:{8,10})assert(std::abs(h.man.body[k].y-Canyon::floor(h.man.body[k].x,h.man.body[k].z)-.15*size)<1e-8);
                 h.press();
                 for(int f=0;f<10800;f++){h.step(std::sin(i*h.time),0);for(auto p:h.man.body)assert(std::isfinite(p.len())&&std::abs(p.x)<=7.4);}
                 assert(h.state==Canyon::Done&&h.peak<50);finish[b]+=h.win();

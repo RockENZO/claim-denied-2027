@@ -47,3 +47,6 @@ clang++ -O2 -std=c++17 Tests/schedule.cpp -o .build/schedule
 
 clang++ -O2 -std=c++17 Tests/passers.cpp -o .build/passers
 .build/passers
+
+clang++ -O2 -std=c++17 Tests/kickoff.cpp -o .build/kickoff
+.build/kickoff
