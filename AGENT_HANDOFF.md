@@ -7,7 +7,7 @@
 
 ## 接手位置
 
-- 下一条 READY 为 CART-08。FACE-04 仍为 BLOCKED：2026-12-28 02:04 桌面锁屏，前台帧率没有测。桌面解锁且窗口可见时可改回 READY 重测。
+- 下一条 READY 为 TOW-10，其后是 CART-08（顺序由项目协调会话决定，不是 Rock 定的）。FACE-04 仍为 BLOCKED：2026-12-28 02:04 桌面锁屏，前台帧率没有测。桌面解锁且窗口可见时可改回 READY 重测。
 - 最新实现 `939c89f`（Claude，GOLF-09）。看 [Fence.jpg](Fence.jpg)，左旧右新，同一机位、同一拍。边界在 Golf.h 的 fence（68.35 米，车按朝向算车头或车侧先碰到），edge 只剩行人用。netting() 处理人和碎片，必须传入这一拍开始时的位置来判断在网的哪一侧：接触求解会改写 old，用它判断会让人穿过去。花坛高度在 kerb()，躺着的东西一律用 bed() 和 slope()，不要再用 height()，绘制贴地也已改用 bed()。车的四个轮子用 tyre() 查花坛，抬升量存在 raised，不能并入 height()，否则会触发滞空奖金。围栏凹陷由 Course.h 的 dent 着色器参数画。茅草亭在 huts[]，场外树在 belt()，画面和物理共用。Runner.h 的 bands() 把贴图按行带并行，新的逐像素循环可以直接用。改动后跑 Tests/golf.cpp、--golf planter、--golf fence、--golf hut、--contact golf。余项见 GOLF-10。
 - 较早实现 `e6148a4`（Codex，TOW-09）。[裙摆同机位对照](Hem.jpg) 左旧右新。Drape.h 按屈膝及抬膝调整短裙，街头和高尔夫共用。--street lady 对 2 号四个阶段分别检查均值和峰值，另跑 --street lady - 4、--contact jumps street、--golf lady。深屈膝余项见 TOW-10。
 - 较早实现 `2e7123d`（Claude，BODY-07）。看 [Slump.jpg](Slump.jpg)，左旧右新，同一拍同一机位。只改绘制，物理没有动。背包避让是 Mac/Runner.h 的 Stance::unload()，按 sleeve() 取的手臂表皮点转动肩、肘、腕，必须放在 carry() 之前，否则突跳会变多；之后只补一次、每次最多 3 厘米。上臂不会越过颈部（near、from 两个角度），放宽后肩部表皮会翻面。弃车类姿势要设 extra.whole，骨头从松手第一拍起就保持原长。路人倒地用 onGround(地面深度, 起身进度)，画完要清空 extra.ground 和 settle；高尔夫草地先采成 15×15 的格子，逐点查地形会让场景同步慢约三分之一。人站在天台上时 main.mm 设 extra.rug，裤脚会堆在地上。改动后跑 --contact fall hikers、--contact folk、--contact tumble（加 kit）、--contact。余项见 BODY-08。
