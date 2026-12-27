@@ -286,6 +286,7 @@ ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix
 "$app" --block rise 1 video   # .build/block-v*.jpg, 24 fps
 # 260 launches: counts frames where the lens is inside a building or looks through one.
 "$app" --block lens
+"$app" --street cargo    # Cargo.jpg, fixed camera, falling mailbox versus a parked sedan
 "$app" --street mail
 "$app" --street mail video
 ffmpeg -framerate 24 -i .build/mail-frame-%03d.jpg -frames:v 48 -an -c:v libx264 -pix_fmt yuv420p -crf 15 -movflags +faststart .build/MailRun.mp4

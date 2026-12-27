@@ -41,7 +41,7 @@ struct Kerb:People {
         V p,v;double tip=0,tipRate=0,toward=0,spin=0,omega=0,still=0,grace=0;
         // Fixed to the ground, independent of the detached box's subsequent spin.
         float postYaw=0,postLean=0,postRate=0,postRest=0;
-        bool loose=false,hit=false;
+        bool loose=false,hit=false,tumbling=false;
     };
     std::array<Prop,count> props{};
 
@@ -126,7 +126,23 @@ struct Kerb:People {
         auto &w=people[i];if(w.state==Walker::Down)return;
         People::release(w,performer);
     }
+    // Project the three half-axes after the same tilt and yaw as the rendered prop.
+    static double extent(const Prop &o,int kind,V normal){
+        V h=half(kind);
+        double a=o.spin+o.toward,x=cos(a)*normal.x-sin(a)*normal.z,z=sin(a)*normal.x+cos(a)*normal.z;
+        double y=cos(o.tip)*normal.y+sin(o.tip)*z;
+        z=cos(o.tip)*z-sin(o.tip)*normal.y;
+        return h.x*std::abs(x*cos(o.toward)+z*sin(o.toward))+h.y*std::abs(y)+h.z*std::abs(z*cos(o.toward)-x*sin(o.toward));
+    }
+    // Friction at a supporting surface damps the tumble onto the nearest flat face.
+    static void settleProp(Prop &o,double down){
+        double error=std::remainder(o.tip,M_PI_2);
+        o.tipRate-=dt*(85*error+10*o.tipRate);
+        if(down>1)o.tipRate*=.72;
+        if(std::abs(error)<.005&&std::abs(o.tipRate)<.08){o.tip-=error;o.tipRate=0;}
+    }
     static V corner(const Prop &o,int kind){
+        if(o.tumbling)return {extent(o,kind,{1,0,0}),extent(o,kind,{0,1,0}),extent(o,kind,{0,0,1})};
         // Footprint in the prop's own axes, upright or lying along its fall line.
         V h=half(kind);double c=std::cos(o.tip),s=std::sin(o.tip),low=std::min(h.x,h.z);
         double along=h.y*s,a=std::abs(std::sin(o.toward)),b=std::abs(std::cos(o.toward));
@@ -171,14 +187,18 @@ struct Kerb:People {
         if(o.still>.6)return;
         int kind=sites[i].kind;constexpr double flat=1.5707963267948966;
         o.v.y-=gravity*dt;o.p=o.p+o.v*dt;
-        // Past the balance point its own weight takes it down.
-        o.tipRate+=std::sin(o.tip-.42)*11*dt;o.tip+=o.tipRate*dt;
-        if(o.tip>flat){o.tip=flat;o.tipRate*=-.22;}
-        if(o.tip<0){o.tip=0;o.tipRate*=-.3;}
+        // A car strike frees the hinge. In flight, conserve angular velocity.
+        if(o.tumbling)o.tip=std::remainder(o.tip+o.tipRate*dt,2*M_PI);
+        else{
+            o.tipRate+=std::sin(o.tip-.42)*11*dt;o.tip+=o.tipRate*dt;
+            if(o.tip>flat){o.tip=flat;o.tipRate*=-.22;}
+            if(o.tip<0){o.tip=0;o.tipRate*=-.3;}
+        }
         double rest=Route::height(o.p)+corner(o,kind).y;
         if(o.p.y<=rest){
             o.p.y=rest;
             double down=std::max(0.,-o.v.y);
+            if(o.tumbling)settleProp(o,down);
             if(down>0)o.v.y=down>1?.28*down:0;
             // The first ground strike costs horizontal speed as well as height.
             double loss=6.2*dt;

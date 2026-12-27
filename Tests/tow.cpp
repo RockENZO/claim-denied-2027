@@ -6,6 +6,56 @@ using namespace Roof;
 // Seventeen metres of lean toward a ramp, released over its barrier.
 static double towardRamp(double s){for(double r:Route::ramps)if(s>r-17&&s<r+10)return .51;return 0;}
 int main(){
+    // A loose letterbox is supported by each car's bonnet and roof. A
+    // glancing side hit transfers momentum without changing the rider's tally.
+    {
+        int tin=0;while(tin<Kerb::count&&Kerb::sites[tin].kind!=Kerb::Tin)tin++;
+        assert(tin<Kerb::count);int drops=0,sides=0;
+        for(int j=0;j<trafficCount;j++){
+            auto &h=shape(traffic[j].model);
+            for(bool roof:{false,true}){
+                Tow t;auto &c=t.cars[j];auto &o=t.kerb.props[tin];
+                double at=roof?h.cabinAt:h.half-.28;
+                if(!roof&&at-h.cabinAt<h.cabin+.27)continue;
+                c.v=0;o.loose=true;o.p=c.p+c.forward()*at+V{0,3,0};o.v.y=-2;
+                double surface=roof?h.roof:h.waist;
+                bool bounced=false;
+                for(int k=0;k<300;k++){
+                    t.kerb.roll(tin);t.propContact(tin,j);c.settle();
+                    bounced|=o.v.y>1;
+                    assert(o.p.y-Kerb::corner(o,Kerb::Tin).y>=surface+c.p.y+c.heave-.003);
+                }
+                assert(bounced&&!o.hit&&std::abs(o.p.y-c.p.y-surface-.14)<.005);
+                drops++;
+            }
+            Tow t;auto &c=t.cars[j];auto &o=t.kerb.props[tin];
+            // Enter from the front in this tick even though the top is closer.
+            c.v=12;o.loose=true;o.p=c.p+c.forward()*(h.half+.08)+c.right()*.6+V{0,h.waist+.075,0};
+            o.spin=atan2(c.forward().x,c.forward().z);
+            auto initial=c.velocity()*c.mass;t.propContact(tin,j);
+            V error=initial-c.velocity()*c.mass-o.v*Kerb::mass(Kerb::Tin);
+            assert(std::hypot(error.x,error.z)<1e-8&&o.v.y>0&&std::abs(c.w)>.001&&!o.hit);
+            assert(o.tumbling&&std::abs(o.tipRate)>1);
+            auto copy=t.kerb;
+            for(int k=0;k<900;k++){t.kerb.roll(tin);copy.roll(tin);}
+            assert(o.still>.6&&o.tip==copy.props[tin].tip&&(o.p-copy.props[tin].p).len()==0);
+            sides++;
+        }
+        // Direct roof drops of all three objects, then the car moves out
+        // from underneath. A sleeping bin must not stay suspended in the air.
+        for(int kind:{Kerb::Bin,Kerb::Tin,Kerb::Wood}){
+            Tow t;int i=0;while(i<Kerb::count&&Kerb::sites[i].kind!=kind)++i;
+            assert(i<Kerb::count);auto &o=t.kerb.props[i];auto &c=t.cars[1];
+            auto roof=shape(traffic[1].model).roof;
+            o.loose=true;o.p=c.p+V{0,3,0};o.tipRate=4;
+            for(int tick=0;tick<480;tick++){t.kerb.roll(i);t.propContact(i,1);c.settle();}
+            assert(std::abs(o.p.y-Kerb::corner(o,kind).y-roof)<.01);
+            c.p.x+=5;
+            for(int tick=0;tick<480;tick++){t.kerb.roll(i);t.propContact(i,1);}
+            assert(!o.hit&&o.still>.6&&std::abs(o.p.y-Kerb::corner(o,kind).y-Route::height(o.p))<.001);
+        }
+        printf("Loose mail: %d supported drops, %d moving strikes with matching momentum and replay\n",drops,sides);
+    }
     // Round trips on the straights, both arcs and the edge of the grass.
     for(double d=0;d<=Tow::finish+20;d+=.125){
         Route r(d);

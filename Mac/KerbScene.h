@@ -304,7 +304,7 @@ static void syncKerb(const Tow &t){
             shade.scale=xyz({h.x*3+.18+gap*.27,h.z*3+.18+gap*.27,1});
             shade.opacity=.84/(1+gap*3.2);
         }
-        if(binLids[i])binLids[i].eulerAngles=xyz({o.loose?std::min(2.2,o.tip*1.5+.12*std::abs(sin(o.spin*9))):0,0,0});
+        if(binLids[i])binLids[i].eulerAngles=xyz({o.loose?std::min(2.2,std::abs(o.tip)*1.5+.12*std::abs(sin(o.spin*9))):0,0,0});
         if(kerbPosts[i]){auto yaw=simd_quaternion(float(-Route(Kerb::sites[i].s).angle),F3{0,1,0});
             kerbPosts[i].simdOrientation=simd_mul(yaw,simd_quaternion(o.postLean,F3{float(cos(o.postYaw)),0,float(-sin(o.postYaw))}));}
     }

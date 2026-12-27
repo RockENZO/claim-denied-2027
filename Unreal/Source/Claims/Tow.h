@@ -325,15 +325,65 @@ struct Tow {
         for(int i=0;i<Kerb::count;i++){
             auto &o=kerb.props[i];if(!o.loose)continue;
             kerb.roll(i);
-            // A can rolling in the road gets batted on by the next car.
-            for(int j=0;j<trafficCount;j++){
-                V f=nose[j],side={-f.z,0,f.x},d=o.p-spot[j];const Shape &s=shape(traffic[j].model);
-                double along=dot(d,f),over=dot(d,side),a=s.half+.3-std::abs(along),b=s.wide+.3-std::abs(over);
-                if(a<=0||b<=0||o.p.y>s.waist+.3)continue;
-                V n=a<b?f*std::copysign(1.,along):side*std::copysign(1.,over);
-                o.p=o.p+n*std::min(a,b);V r=o.p-spot[j];r.y=0;double closing=dot(cars[j].motion(r)-o.v,n);
-                if(closing>0){kerb.knock(i,n*(closing*1.3)+V{0,closing*.12,0},-.2,false);cars[j].impulse(r,n*(-closing*1.3*Kerb::mass(Kerb::sites[i].kind)));}
+            for(int j=0;j<trafficCount;j++)if(time>=traffic[j].wake)propContact(i,j);
+        }
+    }
+    // The bonnet and roof are separate supports, just as they are for the rider.
+    // Resolve the lower volume first so an overlapping cabin can still push back.
+    void propContact(int i,int j){
+        auto &o=kerb.props[i];auto &c=cars[j];auto &s=shape(traffic[j].model);
+        int kind=Kerb::sites[i].kind;
+        V delta=o.p-c.p;
+        if(std::abs(delta.x)>4||std::abs(delta.z)>4)return;
+        V f=c.forward(),side=c.right(),up={0,1,0};
+        double front=Kerb::extent(o,kind,f),across=Kerb::extent(o,kind,side),high=Kerb::extent(o,kind,up);
+        double m=Kerb::mass(kind),deck=c.p.y+c.heave;
+        for(int cabin:{0,1}){
+            double z=dot(delta,f)-(cabin?s.cabinAt:0),x=dot(delta,side);
+            double a=(cabin?s.cabin:s.half)+front-std::abs(z);
+            double b=(cabin?.86:1.)*s.wide+across-std::abs(x);
+            double top=deck+(cabin?s.roof:s.waist),depth=top+high-o.p.y;
+            if(a<=0||b<=0||depth<0||o.p.y+high<deck+(cabin?s.waist:0))continue;
+            o.tumbling=true;o.still=0;
+            V arm=delta;arm.y=0;
+            // Near a roof edge the shallowest overlap can be misleading:
+            // use the face entered last during this step if we crossed one.
+            V relative=c.motion(arm)-o.v;
+            double faceSpeed=dot(relative,f)*std::copysign(1.,z);
+            double sideSpeed=dot(relative,side)*std::copysign(1.,x);
+            double topSpeed=c.heaveRate-o.v.y;
+            auto entry=[](double gap,double speed){return speed>0&&gap<=speed*dt?gap/speed:2*dt;};
+            double az=entry(a,faceSpeed),ax=entry(b,sideSpeed),ay=entry(depth,topSpeed);
+            bool swept=std::min({ax,ay,az})<=dt;
+            if(swept?ay<=std::min(az,ax):depth<=std::min(a,b)){
+                o.p.y+=depth;
+                double down=std::max(0.,c.heaveRate-o.v.y);
+                double dv=(down>1?1.26:1)*down/(1+m/c.mass);
+                o.v.y+=dv;c.heaveRate-=dv*m/c.mass;
+                V slip=c.motion(arm)-o.v;slip.y=0;
+                V drag=slip*std::min(.95,.45*dv/std::max(.001,slip.len()));
+                o.v=o.v+drag;c.impulse(arm,drag*(-m));
+                Kerb::settleProp(o,down);o.omega*=.96;
+            }else{
+                bool end=swept?az<ax:a<b;
+                V n=end?f*std::copysign(1.,z):side*std::copysign(1.,x);
+                o.p=o.p+n*(end?a:b);
+                double closing=dot(c.motion(arm)-o.v,n);
+                if(closing>0){
+                    double lever=arm.x*n.z-arm.z*n.x;
+                    double impulse=1.24*closing/(1/m+1/c.mass+lever*lever/c.inertia());
+                    c.impulse(arm,n*(-impulse));o.v=o.v+n*(impulse/m);
+                    // The lip catches below the centre. A glancing blow rolls
+                    // the prop about its existing hinge, never around a new axis.
+                    double lip=std::clamp(o.p.y-top+.08,0.,high);
+                    double lift=std::min(3.8,impulse/m*.24*lip/high);
+                    o.v.y+=lift;c.heaveRate-=lift*m/c.mass;
+                    double angle=o.spin+o.toward;
+                    double torque=dot(n,V{sin(angle),0,cos(angle)})*lip;
+                    o.tipRate=std::clamp(o.tipRate-impulse*torque/(m*Kerb::gyration(kind)),-14.,14.);
+                }
             }
+            delta=o.p-c.p;
         }
     }
     double deckPitch()const{return Route::ramp(board)>0&&board.y<=Route::height(board)+.002?std::atan(Route::rampSlope):velocity.y*.042;}

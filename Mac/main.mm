@@ -1737,6 +1737,32 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--street")==0){
         [view selectEvent:23];Sheet::records={};
+        if(argc>2&&!strcmp(argv[2],"cargo")){
+            // An already detached letterbox dropping onto a parked sedan.
+            assert(!saveEnabled);
+            int j=0;while(j<Kerb::count&&Kerb::sites[j].kind!=Kerb::Tin)++j;
+            assert(j<Kerb::count);
+            auto &car=tow.cars[1];V start=car.p;
+            auto &box=tow.kerb.props[j];box.loose=true;box.spin=.3;
+            box.p=start+V{-.85,2.52,0};box.v={2.5,-1,0};box.tipRate=3.2;
+            tow.station=13;tow.board=Route(13).p;
+            for(int i=0;i<=180;i++)@autoreleasepool{
+                tow.time+=dt;tow.driveTraffic();tow.stepKerb();
+                if(i!=15&&i!=42&&i!=58&&i!=76&&i!=96&&i!=120&&i!=180)continue;
+                printf("tick %d: centre %.3f, base %.3f, tilt %.1f degrees\n",i,box.p.y,box.p.y-Kerb::corner(box,Kerb::Tin).y,box.tip*180/M_PI);
+                syncTow();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                chase.position=xyz(start+V{2.3,2.25,-5.1});
+                [chase lookAt:xyz(start+V{0,1.20,0})];
+                [SCNTransaction commit];[SCNTransaction flush];(void)view.snapshot;
+                auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];
+                NSString *path=[NSString stringWithFormat:@".build/cargo-%03d.jpg",i];
+                if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:path atomically:YES])return 1;
+            }
+            assert(!box.hit&&box.tumbling);
+            double base=box.p.y-Kerb::corner(box,Kerb::Tin).y;
+            assert(std::abs(base-car.p.y-shape(traffic[1].model).roof)<.01);
+            return 0;
+        }
         if(argc>2&&!strcmp(argv[2],"dodge")){
             // Rehearse one near miss with a repeatable off-camera approach.
             assert(!saveEnabled);
