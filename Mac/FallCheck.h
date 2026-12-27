@@ -1,5 +1,6 @@
 // --contact fall: how far a tumbling body's drawn skin, rucksack and coat go into the ground and into the body itself.
 // "raw" switches off the final flattening, to see how much of the work the pose does by itself.
+// A performer number, or "hikers" for the three who wear the rucksack, limits who is measured. "trace" says where each bad frame is bad.
 // Fixed takes, every other tick, for eight builds. --contact fall shots <event> [performer] saves fixed-distance stills.
 namespace Falls {
 struct Take {const char *name;int event,ticks,shown[4];};
@@ -93,12 +94,14 @@ static int grips(Play *view,bool shots,const char *only,int who){
     return good?0:1;
 }
 // piece k0 of n0: every nth pairing of body and take, so several processes can share the work.
+static bool trace=false,hikers=false;static int moment=-1;   // moment: photograph this tick, with the camera on the physics so that two builds can be compared
 static int run(Play *view,bool shots,const char *only,int who,int k0=0,int n0=1){
     [NSFileManager.defaultManager createDirectoryAtPath:@".build/fall" withIntermediateDirectories:YES attributes:nil error:nil];
     view.scene=nil;motion.enabled=true;auto crew=bodies();auto space=[SCNNode node];int total=0,frames=0,turn=-1;double worst=0;
     if(shots){auto pick=std::find_if(crew.begin(),crew.end(),[&](auto &c){return c.id==who;});Contact::Cast one=pick==crew.end()?Contact::Cast{who,"chosen"}:*pick;crew={one};}
+    else if(who>=0)crew.erase(std::remove_if(crew.begin(),crew.end(),[&](auto &c){return c.id!=who;}),crew.end());
     for(auto &c:crew){
-        life.cast=c.id;wardrobe();const float size=life.performer().stature();Contact::bodySize=size;
+        life.cast=c.id;wardrobe();const float size=life.performer().stature();Contact::bodySize=size;if(hikers&&look!=1)continue;
         auto part=Contact::parts(look);const Box box=packBox(part);
         if(look==1&&!shots)printf("rucksack %.3f..%.3f  %.3f..%.3f  %.3f..%.3f\n",box.lo.x,box.hi.x,box.lo.y,box.hi.y,box.lo.z,box.hi.z);
         for(auto &t:takes){
@@ -107,8 +110,9 @@ static int run(Play *view,bool shots,const char *only,int who,int k0=0,int n0=1)
             double deep[Contact::PartCount]={},self=0,stretch=0;double nape=0;int bad=0,crossed=0,nodded=0,last=-1,n=0;
             play(view,t,[&](int i,SCNScene *scene,SCNNode *figure,const std::function<double(V)> &ground){
                 if(shots){
-                    if(std::find(std::begin(t.shown),std::end(t.shown),i)==std::end(t.shown))return;
+                    if(moment>=0?i!=moment:std::find(std::begin(t.shown),std::end(t.shown),i)==std::end(t.shown))return;
                     auto s=drawn(figure);F3 mid={};for(auto &p:s.p)mid+=p;mid/=float(s.p.size());
+                    if(moment>=0){V hip=t.event==0?game.body[0]:t.event==26?roundGolf.man.body[0]:t.event==22?matchCars.rider.body[0]:t.event==23?V{}:hill.man.body[0];mid=t.event==23?simd_mul(figure.simdWorldTransform,simd_make_float4(point(tow.man.body[0]),1)).xyz:point(hip);}
                     space.position=xyz({mid.x,mid.y,mid.z});
                     double floor=ground({mid.x,mid.y,mid.z}),low=floor>-50?std::max(.25,floor+.35-mid.y):.25;
                     for(int side=0;side<3;side++){double a=side*2*M_PI/3+.5;
@@ -116,7 +120,7 @@ static int run(Play *view,bool shots,const char *only,int who,int k0=0,int n0=1)
                     return;
                 }
                 if(i%2)return;
-                auto s=drawn(figure);double now=0,inside=0,skull=0;
+                auto s=drawn(figure);double now=0,inside=0,skull=0;int where=-1;F3 spot={};
                 simd_float4x4 toWorld=figure.simdWorldTransform;auto &lead=leadOf(figure);auto q=simd_conjugate(lead.chest);   // other people may have used the rig since
                 auto back=simd_inverse(toWorld);
                 for(size_t k=0;k<s.p.size();k++){
@@ -125,13 +129,18 @@ static int run(Play *view,bool shots,const char *only,int who,int k0=0,int n0=1)
                     if(look==1&&(part[k]==Contact::Arms||part[k]==Contact::Head)){
                         F3 b=simd_act(q,simd_mul(back,simd_make_float4(p,1)).xyz-lead.chestAt)/size;
                         float in=std::min({b.x-box.lo.x,box.hi.x-b.x,b.y-box.lo.y,box.hi.y-b.y,b.z-box.lo.z,box.hi.z-b.z});
+                        if(part[k]==Contact::Arms&&in>inside){where=int(k);spot=b;}
                         (part[k]==Contact::Head?skull:inside)=std::max(part[k]==Contact::Head?skull:inside,double(in));
                     }
                 }
                 for(int a:{1,2,5,6,13,14,21,22}){
                     auto at=[&](int j){return lead.joints[j];};
-                    stretch=std::max(stretch,double(simd_distance(at(a),at(a+1))/(simd_distance(restPos[a],restPos[a+1])*size)));
+                    const double pulled=simd_distance(at(a),at(a+1))/(simd_distance(restPos[a],restPos[a+1])*size);
+                    if(trace&&pulled>1.01)printf("  tick %d bone %d stretched %.3f\n",i,a,pulled);
+                    stretch=std::max(stretch,pulled);
                 }
+                if(trace&&inside>.02){auto ids=(const unsigned char*)ownBody[1].data.bytes+52*size_t(where)+32;auto w=(const float*)(ids+4);int best=0;for(int j=1;j<4;j++)if(w[j]>w[best])best=j;
+                    printf("  tick %d bone %d %.1f cm in at %.3f %.3f %.3f, astray %.2f\n",i,ids[best],inside*100,spot.x,spot.y,spot.z,[&]{float a=0;for(auto &o:lead.momentum.off)a+=Momentum::angle(o);return a;}());}
                 n++;bad+=now>.01;if(now>.01)last=i;crossed+=inside>.02;self=std::max(self,inside);nape=std::max(nape,skull);nodded+=skull>.02;
             });
             if(shots)continue;
@@ -145,5 +154,39 @@ static int run(Play *view,bool shots,const char *only,int who,int k0=0,int n0=1)
     if(!shots)printf("scene sync %.2f ms per frame over %d frames (offline CPU time, not a frame rate)\n",drawing*1000/std::max(1,drawings),drawings);
     if(!shots)printf("TOTAL fall: %d of %d frames deeper than 1 cm, worst %.1f cm\n",total,frames,worst*100);
     return shots||worst<.02?0:1;
+}
+// --contact folk [street|yard|golf]: the same ruler for bystanders, from the knock until they are on their feet again.
+static int folkRun(Play *view,const char *only,int k0,int n0){
+    view.scene=nil;motion.enabled=true;life.salt=721;life.cast=0;wardrobe();int turn=-1,total=0,frames=0;double worst=0;
+    static const char *places[]={"street","yard","golf"};static constexpr int crowds[]={4,int(Yard::crowd),int(Golf::crowd)};
+    for(int place=0;place<3;place++)for(int who=0;who<crowds[place];who++)for(int way=0;way<4;way++){
+        if(only&&strcmp(only,places[place]))continue;
+        if(++turn%n0!=k0)continue;
+        [view selectEvent:place==0?23:place==1?21:26];view.scene=nil;if(place==2)roundGolf.phase=Golf::Drive;
+        // Across, along either way, or hard and low, all in the place's own axes.
+        const V blow=way==0?V{2.5,1,0}:way==1?V{0,.6,3}:way==2?V{0,.6,-3}:V{4.5,.3,0};
+        double lying=0,rising=0,sharp=0;int bad=0,n=0;Contact::Snap s;
+        for(int i=0;i<960;i++)@autoreleasepool{
+            People::Walker *w=place==0?(People::Walker*)&tow.kerb.people[who]:place==1?(People::Walker*)&hill.yard.people[who]:(People::Walker*)&roundGolf.people[who];
+            if(i==60){if(place==0)tow.kerb.topple(who,true);else if(place==1)hill.yard.topple(hill.yard.people[who],true);else People::release(*w,true);for(auto &p:w->prev)p=p-blow*dt;}
+            SCNNode *figure;std::function<double(V)> ground;V at=w->p;
+            if(place==0){
+                tow.time+=dt;tow.stepKerb();Route r(tow.kerb.people[who].s);V kept=tow.board;tow.board=w->p+r.right*-3;syncTow();tow.board=kept;figure=folk[who];ground=[](V p){return Route::height(p);};
+            }else if(place==1){
+                hill.step(0,0);V kept=hill.man.body[0];hill.man.body[0]=at+V{3,1,0};syncHill();hill.man.body[0]=kept;figure=locals[who];ground=[](V p){return Yard::ground(p.x,p.z);};
+            }else{
+                roundGolf.step(0,0);V kept=roundGolf.pos;roundGolf.pos=at+V{4,0,0};Links::sync();roundGolf.pos=kept;figure=Links::keepers[who];ground=[](V p){return Golf::height(p);};
+            }
+            const bool down=w->state==People::Walker::Down,up=w->state==People::Walker::Rise;if(i<58)continue;if(i>70&&!down&&!up)break;
+            s.take(figure,i);if(i%2||!(down||up))continue;
+            double deep=0;for(auto &p:drawn(figure).p){V q{p.x,p.y,p.z};const double d=ground(q)-p.y;if(d<1)deep=std::max(deep,d);}
+            n++;bad+=deep>.01;(down?lying:rising)=std::max(down?lying:rising,deep);
+        }
+        for(auto &q:s.steps)sharp=std::max(sharp,q.size);
+        printf("%-6s %d way %d %3d/%3d over 1 cm | lying %.1f cm, getting up %.1f cm | worst speed change %.1f cm\n",places[place],who,way,bad,n,lying*100,rising*100,sharp);fflush(stdout);
+        total+=bad;frames+=n;worst=std::max({worst,lying,rising});
+    }
+    printf("TOTAL folk: %d of %d frames deeper than 1 cm, worst %.1f cm\n",total,frames,worst*100);
+    return worst<.05?0:1;
 }
 }

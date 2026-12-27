@@ -70,10 +70,10 @@ static void golfSolid(Part part,V p,Reading &r){
 // How suddenly the drawn skin changes speed, tick by tick: a snapped joint shows up as one large step.
 struct Snap {
     std::vector<F3> a,b;struct Step {double size;int tick,bone;bool operator<(const Step &o)const{return size<o.size;}};std::vector<Step> steps;
-    // The joint that carries a vertex, on bodies that use the shared scan.
+    // The joint that carries a vertex, on whichever scan has this many.
     static int bone(size_t i,size_t count){
-        if(count!=sourceData.length/52)return -1;
-        auto v=(const float*)sourceData.bytes+13*i;auto ids=(const unsigned char*)(v+8);int best=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+best])best=j;return ids[best];
+        NSData *mesh=count==sourceData.length/52?sourceData:nil;for(auto &b:ownBody)if(!mesh&&b.data.length/52==count)mesh=b.data;if(!mesh)return -1;
+        auto v=(const float*)mesh.bytes+13*i;auto ids=(const unsigned char*)(v+8);int best=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+best])best=j;return ids[best];
     }
     void take(SCNNode *body,int tick){
         auto src=[body.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;if(!src||body.hidden)return;

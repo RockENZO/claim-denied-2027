@@ -6,6 +6,8 @@
 
 [摔倒翻滚的前后对照](Momentum.jpg)每两行一组，上行旧版、下行新版，同机位，相邻两格隔两拍。从上到下依次为高尔夫弃车翻滚的手臂、行人被撞倒的手臂、推车跃出后的腿。旧版手脚会在一两拍内换到别处，新版连续转过去。
 
+[摔倒时背包与倒地路人的前后对照](Slump.jpg)左旧右新，同机位、同一拍。从上到下依次为下山和高尔夫的背包角色、街区两名行人、园子里倒地的人。手搭在背包外侧，不再插进去；鞋和手贴着地面，不再陷进去。
+
 [弃车、蹬地与脱手的前后对照](Handover.jpg)左四格为上一版，右四格为当前版，同机位、同一拍。从上到下依次为碰碰车弃车、高尔夫弃车、推车蹬地的脚踝、滑板脱手。碰碰车弃车先撑起身体、收腿，约 0.3 秒后才越过车头。
 
 [五种玩法更新前后对照](CastAndSets.jpg)从上到下依次为单人推车、双车对决、下山、弹弓和牵引滑板。左边为上一版，右边为本版。弹弓从住宅草坪发射，越过邻居的泳池、维修店和车流。滑板沿街经过住宅与商铺。角色采用双四元数蒙皮，推车时根据手腕位置计算肘部弯曲。
@@ -221,12 +223,16 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 # Momentum.jpg: 54 falls, every tick, joint by joint: jumps in the drawn body that the physical blow does not explain. Exit 1 from 30 cm.
 "$app" --contact tumble 0/10    # then 1/10 to 9/10, together about a minute; or one of golf bail sling spill dodgem hill street
 "$app" --contact tumble frames 0/10   # the same falls as a 60 Hz screen draws them, every second tick
+"$app" --contact tumble 0/10 kit       # the same for Kit and the rucksack
 "$app" --contact tumble shots golf 7 222   # event, variant, tick; stills in .build/tumble/
 # Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
 "$app" --contact handover dodgem   # or golf, kick, lid
 # Grips.jpg: tumbling bodies against the ground, and hands on the four handles. Exit 1 past the limits.
 "$app" --contact fall 0/4       # then 1/4, 2/4, 3/4, about a minute each; or one of roof hill sling spill golf dodgem; raw leaves out the final flattening
-"$app" --contact fall shots hill 1   # stills for performer 1, .build/fall/
+"$app" --contact fall hikers    # only the three who wear a rucksack: arms inside it, bone lengths; add trace to list the ticks
+"$app" --contact fall shots hill 1   # stills for performer 1, .build/fall/; @804 for one tick from three sides
+# Slump.jpg: people in the crowd who have been knocked over, against the ground they lie on. Exit 1 from 5 cm.
+"$app" --contact folk           # or one of street yard golf, then 0/3, 1/3, 2/3
 "$app" --contact grip           # or one of cart dodgem golf tow
 "$app" --contact grip shots cart 1   # .build/grip/
 # Marshal.jpg: how close late swings bring the carts to the marshal, and how suddenly he moves. Exit 1 past the limits.

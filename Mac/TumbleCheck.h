@@ -28,7 +28,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
                 Contact::photograph(scene,space,{"",{1.5,.9,1.7},{0,.1,0},44},[NSString stringWithFormat:@".build/tumble/%s-%d-%03d.jpg",e.name,v,i]);return;
             }
             if(variant<0)return;Frame f;for(int k=0;k<11;k++)f.body[k]=point(body[k]);
-            auto &lead=leadOf(figure);for(int k=0;k<24;k++){f.joint[k]=street?Stance::joint(k,1):lead.joints[k];f.turn[k]=rig[k].simdOrientation;}kept.push_back(f);
+            auto &lead=leadOf(figure);for(int k=0;k<24;k++){f.joint[k]=street?Stance::joint(k,1):lead.joints[k];f.turn[k]=street?rig[k].simdOrientation:lead.turns[k];}kept.push_back(f);
         };
         auto pool=[&](int lead,auto step,auto draw){for(int i=0;i<lead+e.ticks;i++)@autoreleasepool{if(!step(i))break;if(i>=lead-2&&(i-lead)%beat==0)draw(i-lead);}};
         if(!strcmp(e.name,"golf")){
@@ -60,7 +60,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
         worst=std::max(worst,steps[0].size);sharp+=over;takes++;
         if(variant>=0){
             const int first=s.steps[0].tick-2,at=steps[0].tick-first,bone=steps[0].bone;
-            const int limb=bone>=21?2:bone>=13&&bone<=15?1:bone>=5&&bone<=8?4:bone>=1&&bone<=4?3:0,root=limb==1?13:limb==2?21:limb==3?1:limb==4?5:16;
+            const int limb=bone>=20?2:bone>=12&&bone<=15?1:bone>=5&&bone<=8?4:bone>=1&&bone<=4?3:0,root=limb==1?13:limb==2?21:limb==3?1:limb==4?5:16;
             for(int i=std::max(0,at-6);i<std::min<int>(kept.size(),at+4);i++){
                 auto &f=kept[i];F3 a=f.joint[root],m=f.joint[root+1],b=f.joint[root+2];
                 auto spin=[&](int j){return i?simd_angle(simd_mul(f.turn[j],simd_conjugate(kept[i-1].turn[j])))*57.3f:0.f;};
@@ -69,6 +69,11 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
                 auto show=[](F3 p){printf(" (%6.3f %6.3f %6.3f)",p.x,p.y,p.z);};
                 printf("  %4d bend %5.1f reach %.3f | spin %5.1f %5.1f %5.1f |",i+first,simd_angle(simd_quaternion(simd_normalize(m-a),simd_normalize(b-m)))*57.3f,simd_distance(a,b),ang(spin(root)),ang(spin(root+1)),ang(spin(root+2)));
                 show(m-a);show(b-a);printf(" physics");show(f.body[pm]-pa);show(f.body[pm+1]-pa);
+                // How far each joint is wrung from its rest: past half a turn, blended skin has to change sides.
+                auto wrung=[&](int j){return simd_angle(simd_mul(simd_conjugate(f.turn[Stance::parent[j]]),f.turn[j]))*57.3f;};
+                printf(" | wrung %.0f %.0f %.0f %.0f",ang(wrung(root-(limb&&limb<3))),ang(wrung(root)),ang(wrung(root+1)),ang(wrung(root+2)));
+                if(limb&&limb<3){auto rel=simd_mul(simd_conjugate(f.turn[root-1]),f.turn[root]);F3 u=simd_normalize(restPos[root+1]-restPos[root]),d=simd_act(rel,u);
+                    printf(" (swung %.0f, twisted %.0f)",std::acos(std::clamp(simd_dot(u,d),-1.f,1.f))*57.3f,2*std::atan2(simd_dot(rel.vector.xyz,u),rel.vector.w)*57.3f);}
                 printf(" | hip spin %.1f chest %.1f\n",ang(spin(0)),ang(spin(11)));
             }
         }

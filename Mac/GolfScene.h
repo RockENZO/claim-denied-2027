@@ -360,6 +360,16 @@ static void sync(){
         extra={-1,k%3,keeperCloth[k]};
         double risen=w.up.time/w.up.slow;for(int j=0;j<2;j++)extra.flat[j]=down?0:rising?float(easeIn((risen-(!j?2.4:w.up.prone?1.8:.3))/.45)):float(People::level(w,j));
         extra.limp=down?1:rising?float(1-Game::ease(risen/.6)):0;
+        if(down||rising){
+            // The course is dear to ask about for every vertex: take the turf round them once and read between the points.
+            constexpr int side=15;constexpr float step=.2f,half=step*(side-1)/2;struct Turf {float y[side][side];F3 middle;};
+            Turf t;t.middle=point(w.body[0]-w.p);
+            for(int i=0;i<side;i++)for(int j=0;j<side;j++)t.y[i][j]=float(Golf::height({w.p.x+t.middle.x+i*step-half,0,w.p.z+t.middle.z+j*step-half})-w.p.y);
+            onGround([t=std::make_shared<Turf>(t)](F3 q){
+                float a=std::clamp((q.x-t->middle.x+half)/step,0.f,side-1.001f),b=std::clamp((q.z-t->middle.z+half)/step,0.f,side-1.001f);int i=int(a),j=int(b);a-=i;b-=j;
+                return simd_mix(simd_mix(t->y[i][j],t->y[i+1][j],a),simd_mix(t->y[i][j+1],t->y[i+1][j+1],a),b)-q.y;
+            },down?-1:risen);
+        }
         const bool lady=k==Golf::lady;auto turf=[](V p){return Golf::height(p);};
         if(lady){extra.shape=Lady::figure().mesh[0];holdStick(w,g.stick.tip,w.grudge);}
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
@@ -385,11 +395,12 @@ static void sync(){
         static Stance sat;
         if(keep>0){
             float limp=extra.limp;extra.limp=-1;
-            sat=Stance::between(float(g.man.stature),[&]{Buggy::dress(driver,seat,strain,g.steer,Buggy::brow(g));},[&]{extra.limp=0;extra.seated=1;animateRunner(seat,driver,fabric);});
+            sat=Stance::between(float(g.man.stature),[&]{Buggy::dress(driver,seat,strain,g.steer,Buggy::brow(g));},[&]{extra.limp=0;extra.seated=1;extra.whole=true;animateRunner(seat,driver,fabric);});
             extra.from=&sat;extra.keep=float(keep);extra.limp=limp;extra.seated=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
         extra.ground=[](F3 p){return float(Golf::height({p.x,0,p.z}))-p.y;};
-        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.ground=nullptr;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
+        extra.whole=true;
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.ground=nullptr;extra.whole=false;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
     }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};

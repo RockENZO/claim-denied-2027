@@ -145,13 +145,13 @@ static void syncArena(){
             V f=c.nose(),side={-f.z,0,f.x},toss={dot(c.sway,side),0,-dot(c.sway,f)};double size=rider.stature;auto &seat=Dodgem::seats[0];
             auto fitted=Dodgem::pose(size,seat.hip,seat.lift,toss);auto plain=Bumper::seated(size);
             sat=Stance::between(float(size),[&]{seatDriver(0);},[&]{
-                V shoe{0,-.115,-.1};extra.limp=0;held.on=stand>0;held.weight=float(stand);held.under=[](F3 p){return Dodgem::under({p.x,p.y,p.z});};
+                V shoe{0,-.115,-.1};extra.limp=0;extra.whole=true;held.on=stand>0;held.weight=float(stand);held.under=[](F3 p){return Dodgem::under({p.x,p.y,p.z});};
                 animateRunner(fitted,ejected,fabric,stand>0?&shoe:nullptr);held={};
             });
             for(int i=0;i<11;i++)rider.body[i]=rider.body[i]+c.turned(fitted.body[i]-plain[i])*keep;
             extra.from=&sat;extra.keep=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
-        extra.limp=float(Game::ease((b.ending-.2)/.3));
+        extra.limp=float(Game::ease((b.ending-.2)/.3));extra.whole=true;
         V shoe=c.turned({0,-.115,-.1});
         if(stand>0){
             auto inside=simd_inverse(dodgems[0].simdTransform);
@@ -161,7 +161,7 @@ static void syncArena(){
         // Under the roof but just inside its edge, the way out is sideways: a hand hanging past the edge must not be
         // thrown up on to the roof the moment it swings back under it.
         extra.ground=[](F3 p){float in=float(Bumper::edge)-std::max(std::abs(p.x),std::abs(p.z));return in>0?std::min(-p.y,in*1.5f):-99.f;};
-        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr,std::min(1.,b.ending*3));held={};extra.ground=nullptr;extra.grab(0,0);extra.from=nullptr;extra.keep=0;extra.limp=-1;
+        animateRunner(rider,ejected,fabric,stand>0?&shoe:nullptr,std::min(1.,b.ending*3));held={};extra.ground=nullptr;extra.grab(0,0);extra.from=nullptr;extra.keep=0;extra.limp=-1;extra.whole=false;
     }
     double leave=b.bailed?Game::ease(b.ending/.45):0;
     V p=b.cars[0].p*(1-leave)+b.rider.body[0]*leave;

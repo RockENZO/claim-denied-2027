@@ -105,15 +105,16 @@ static void syncScene(const Game &g){
     cart.position=xyz(g.basketOrigin());
     cart.eulerAngles=xyz({g.pitch,0,0});
     for(auto w:wheels)w.eulerAngles=xyz({g.wheelAngle,0,0});
-    auto roof=[](const Game &g){extra.ground=nullptr;if(g.phase==Game::Fall||(g.phase==Game::Result&&!g.stopped))extra.ground=[](F3 p){return -p.y;};};
-    roof(g);animateRunner(g);extra.ground=nullptr;syncMarks(g,0);if(match.enabled)syncMarks(opponent(),1);
+    auto roof=[](const Game &g){extra.ground=nullptr;if(g.phase==Game::Fall||(g.phase==Game::Result&&!g.stopped))extra.ground=[](F3 p){return -p.y;};
+        else extra.rug=[](F3 p){return p.y;};};   // on his feet: trouser hems fold on the roof instead of brushing through it
+    roof(g);animateRunner(g);extra.ground=extra.rug=nullptr;syncMarks(g,0);if(match.enabled)syncMarks(opponent(),1);
     casterContacts(g,0);
     rivalRoot.hidden=!match.enabled;
     if(match.enabled){
         const Game &other=opponent();casterContacts(other,1);
         rivalCart.position=xyz(other.basketOrigin());rivalCart.eulerAngles=xyz({other.pitch,0,0});
         for(auto wheel:wheels)[rivalCart childNodeWithName:wheel.name recursively:NO].eulerAngles=xyz({other.wheelAngle,0,0});
-        roof(other);animateRunner(other,rivalActor,rivalFabric,nullptr,-1,(look+1)%4);extra.ground=nullptr;
+        roof(other);animateRunner(other,rivalActor,rivalFabric,nullptr,-1,(look+1)%4);extra.ground=extra.rug=nullptr;
         for(int i=0;i<30;i++){
             rivalCargo[i].position=xyz(other.crates[i].p);
             rivalCargo[i].eulerAngles=xyz({0,other.crates[i].spin,0});
@@ -745,17 +746,22 @@ int main(int argc,char**argv){@autoreleasepool{
             return Falls::grips(view,stills,argc>at?argv[at]:nullptr,argc>at+1?atoi(argv[at+1]):0);
         }
         if(argc>2&&!strcmp(argv[2],"fall")){
-            // --contact fall [event] [piece/pieces] | --contact fall shots [event] [performer]
-            bool stills=argc>3&&!strcmp(argv[3],"shots");const char *take=nullptr;int who=0,k=0,n=1;
-            for(int i=stills?4:3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))who=atoi(argv[i]);else if(!strcmp(argv[i],"raw"))flattened=false;else take=argv[i];
+            // --contact fall [event] [performer|hikers] [raw] [still] [trace] [piece/pieces] | --contact fall shots [event] [performer] [@tick]
+            bool stills=argc>3&&!strcmp(argv[3],"shots");const char *take=nullptr;int who=stills?0:-1,k=0,n=1;
+            for(int i=stills?4:3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))who=atoi(argv[i]);else if(!strcmp(argv[i],"raw"))flattened=false;else if(argv[i][0]=='@')Falls::moment=atoi(argv[i]+1);else if(!strcmp(argv[i],"trace"))Falls::trace=true;else if(!strcmp(argv[i],"hikers"))Falls::hikers=true;else if(!strcmp(argv[i],"still"))momentous=false;else take=argv[i];
             assert(n>0&&k>=0&&k<n);return Falls::run(view,stills,take,who,k,n);
+        }
+        if(argc>2&&!strcmp(argv[2],"folk")){
+            // --contact folk [street|yard|golf] [piece/pieces]
+            const char *place=nullptr;int k=0,n=1;for(int i=3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else place=argv[i];
+            assert(n>0&&k>=0&&k<n);return Falls::folkRun(view,place,k,n);
         }
         if(argc>2&&!strcmp(argv[2],"jumps"))return Contact::jumps(view,argc>3?argv[3]:nullptr);
         if(argc>2&&!strcmp(argv[2],"tumble")){
-            // --contact tumble [event] [variant] [piece/pieces] [frames] | --contact tumble shots <event> <variant> <tick>
+            // --contact tumble [event] [variant] [kit] [piece/pieces] [frames] | --contact tumble shots <event> <variant> <tick>
             const char *event=nullptr;int variant=-1,k=0,n=1;
             if(argc>6&&!strcmp(argv[3],"shots"))return Tumbles::run(view,argv[4],atoi(argv[5]),0,1,atoi(argv[6]));
-            for(int i=3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))variant=atoi(argv[i]);else if(!strcmp(argv[i],"frames"))Tumbles::beat=2;else event=argv[i];
+            for(int i=3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))variant=atoi(argv[i]);else if(!strcmp(argv[i],"frames"))Tumbles::beat=2;else if(!strcmp(argv[i],"kit"))life.cast=1;else event=argv[i];
             assert(n>0&&k>=0&&k<n);return Tumbles::run(view,event,variant,k,n);
         }
         if(argc>2&&!strcmp(argv[2],"crew"))return argc>3&&!strcmp(argv[3],"shots")?Crew::shots(view):Crew::run(view,argc>3?argv[3]:nullptr);
