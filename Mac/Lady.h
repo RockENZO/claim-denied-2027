@@ -1,36 +1,50 @@
-// The woman with the cane, as the 2007 street has her: white set hair, a thin yellow jumper down to the wrists, a dark brown
-// skirt to the knee, brown stockings, black shoes. There is no scan of a woman in the bundle, so she is sculpted in bind space
-// from the shared one. The topology, texture layout and joints stay the same, so she walks, falls and gets up like the others.
+// Grab3D Elderly Woman head on the shared stunt skeleton. Keep the glove,
+// skirt anchors and boot weights in the same bind space as the street cast.
+static SCNGeometry *geometry(NSString *);
+static NSImage *surface(NSString *);
 namespace Lady {
-enum Zone {Hair,Knit,Cuff,Hose,Shoe,Skin,Zones};
-struct Figure {NSData *mesh[2]={};NSImage *paint=nil;};   // mesh: hair set, hair flat under a headscarf
+// The neck is part of the head mesh. Place its bottom ring inside the
+// jumper and scale around the jaw, not around the feet.
+static void portrait(SCNNode *body,int who,bool scarf){
+    SCNNode *head=[body childNodeWithName:@"Elder" recursively:NO];
+    if(!head){
+        SCNGeometry *geo=[geometry(@"Elder") copy];
+        auto mat=[SCNMaterial material];mat.lightingModelName=SCNLightingModelPhysicallyBased;
+        static NSImage *albedo=surface(@"Elder");
+        mat.diffuse.contents=albedo;mat.diffuse.mipFilter=SCNFilterModeLinear;
+        mat.roughness.contents=@.79;
+        geo.firstMaterial=mat;
+        head=[SCNNode nodeWithGeometry:geo];head.name=@"Elder";[body addChildNode:head];
+    }
+    F3 scale={scarf?.89f:who==16?.96f:who==21?1.04f:1.f,scarf?.93f:who==25?.97f:1.f,scarf?.86f:1.f};
+    auto turn=rig[17].simdOrientation;
+    head.simdScale=scale;head.simdOrientation=turn;
+    head.simdPosition=rig[17].simdPosition+simd_act(turn,F3{0,1.5f*(1-scale.y)+(scarf?.012f:0.f),scarf?.014f:-.009f});
+}
+enum Zone {Knit,Cuff,Hose,Shoe,Skin,Zones};
+struct Figure {NSData *mesh=nil;NSImage *paint=nil;};
 using Sculpt::ramp;using Sculpt::bump;using Sculpt::off;using Sculpt::along;
 static const Figure& figure(){
     static Figure made;if(made.paint)return made;
     const size_t count=sourceData.length/52,tris=runnerFaces.length/12;
     auto src=(const float*)sourceData.bytes;auto idx=(const uint32_t*)runnerFaces.bytes;
     NSBitmapImageRep *out=[rgba(runnerDiffuse) copy];const int W=int(out.pixelsWide),H=int(out.pixelsHigh);uint8_t *px=out.bitmapData;
-    const std::vector<uint8_t> scan(px,px+4*size_t(W)*H);
     // Whatever is worked out from colour is averaged over each place, then over its neighbours, or the texture seams would open.
     const auto welded=Sculpt::weld();auto &of=welded.of;const size_t n=welded.n;
-    struct Mask {float hair=0,denim=0;};std::vector<Mask> soft(n);std::vector<float> share(n,0);std::vector<F3> way0(n,F3{});
+    std::vector<float> soft(n),share(n);std::vector<F3> way0(n,F3{});
     for(size_t i=0;i<count;i++){
         auto v=src+13*i;const uint8_t *q=px+4*(size_t(std::clamp(int(v[7]*H),0,H-1))*W+std::clamp(int(v[6]*W),0,W-1));
-        float r=q[0]/255.f,g=q[1]/255.f,b=q[2]/255.f,lum=.3f*r+.59f*g+.11f*b,x=std::abs(v[0]),y=v[1],z=v[2];
-        bool scalp=y>1.5f&&lum<.36f&&r>=b&&(y>1.615f||z<-.03f)&&!(z>.055f&&y<1.69f);
-        // A fuller front than the scan's receding one.
-        scalp|=y>1.728f-.55f*std::max(0.f,x-.040f)&&y>1.66f&&(z<.055f||y>1.70f);
-        auto &m=soft[of[i]];m.hair+=scalp;m.denim+=b>r+.012f&&y<.24f;share[of[i]]++;way0[of[i]]+=F3{v[3],v[4],v[5]};
+        soft[of[i]]+=q[2]>q[0]+3&&v[1]<.24f;share[of[i]]++;way0[of[i]]+=F3{v[3],v[4],v[5]};
     }
-    for(size_t i=0;i<n;i++){soft[i].hair/=share[i];soft[i].denim/=share[i];}
+    for(size_t i=0;i<n;i++)soft[i]/=share[i];
     for(int pass=0;pass<16;pass++){
-        std::vector<Mask> sum=soft;std::vector<float> w(n,1);
+        std::vector<float> sum=soft,w(n,1);
         for(size_t t=0;t<tris;t++)for(int k=0;k<3;k++){uint32_t a=of[idx[3*t+k]],b=of[idx[3*t+(k+1)%3]];
-            sum[a].hair+=soft[b].hair;sum[a].denim+=soft[b].denim;w[a]++;sum[b].hair+=soft[a].hair;sum[b].denim+=soft[a].denim;w[b]++;}
-        for(size_t i=0;i<n;i++)soft[i]={sum[i].hair/w[i],sum[i].denim/w[i]};
+            sum[a]+=soft[b];sum[b]+=soft[a];w[a]++;w[b]++;}
+        for(size_t i=0;i<n;i++)soft[i]=sum[i]/w[i];
     }
     std::vector<std::array<float,Zones>> zone(count);std::vector<simd_float4> sleek(count,simd_float4{});
-    for(int flat=0;flat<2;flat++){
+    {
         NSMutableData *data=[sourceData mutableCopy];auto v=(float*)data.mutableBytes;
         for(size_t i=0;i<count;i++,v+=13){
             F3 p={v[0],v[1],v[2]},normal=way0[of[i]];normal=simd_length(normal)>1e-3f?simd_normalize(normal):F3{v[3],v[4],v[5]};auto ids=(const unsigned char*)(v+8);
@@ -38,18 +52,27 @@ static const Figure& figure(){
             for(int j=0;j<4;j++){int b=ids[j];float w=v[9+j];for(int s=0;s<2;s++){
                 if(b==1+4*s||b==2+4*s)leg[s]+=w;if(b==3+4*s||b==4+4*s)foot+=w;if(b==13+8*s||b==14+8*s)arm[s]+=w;if(b==15+8*s)hand+=w;}
                 if(b>=17&&b<=19)skull+=w;}
-            std::array<float,Zones> z={};const float hair=soft[of[i]].hair,denim=soft[of[i]].denim,y=p.y,wide=std::abs(p.x),side=p.x<0?-1:1;
+            std::array<float,Zones> z={};const float denim=soft[of[i]],y=p.y,wide=std::abs(p.x);
             F3 to=p;
             // Trunk: a small rib cage with a bust, a waist, a soft belly and the start of a stoop. The jumper is tucked in.
             const float trunk=std::clamp(1-(arm[0]+arm[1]+hand)*1.15f,0.f,1.f)*ramp(.84f,.94f,y)*(1-ramp(1.40f,1.47f,y));
             if(trunk>0){
-                float narrow=.90f-.055f*bump((y-1.09f)/.17f)-.22f*(1-ramp(1.0f,1.085f,y)),deep=.93f-.03f*bump((y-1.10f)/.15f)-.24f*(1-ramp(1.0f,1.085f,y));
-                F3 q={p.x*narrow,p.y,(p.z+.055f)*deep-.055f};
-                // Broad creases stay, the small ones go: the wool is thin and lies close.
-                if(p.z>-.03f){
-                    q.z+=.034f*bump((wide-.068f)/.085f)*bump((y-1.225f)/.105f)+.012f*bump((y-1.03f)/.11f)*bump(p.x/.17f);
-                }else q.z-=.016f*bump((y-1.335f)/.13f)*bump(p.x/.17f);
-                to=simd_mix(p,q,trunk);
+                // Cardigan cross sections at .93, .99, 1.05, 1.11, 1.17 and 1.23 m
+                // (scripts/elder.py). Retain the existing ribbing and armholes.
+                float h=y-.17f;
+                float front=along({{.93f,.096f},{.99f,.118f},{1.05f,.124f},{1.11f,.093f},{1.17f,.058f},{1.23f,.030f}},h);
+                float back=along({{.93f,-.150f},{.99f,-.143f},{1.05f,-.147f},{1.11f,-.152f},{1.17f,-.150f},{1.23f,-.121f}},h);
+                float width=along({{.93f,.166f},{.99f,.153f},{1.05f,.178f},{1.11f,.185f},{1.17f,.197f},{1.23f,.124f}},h);
+                float span=along({{1.1f,.120f},{1.20f,.114f},{1.27f,.106f},{1.34f,.093f},{1.40f,.062f}},y);
+                F3 q={p.x*std::clamp(width/.18f,.77f,1.f),p.y,back+(p.z+.155f)*(front-back)/(span+.155f)};
+                q.z+=.008f*bump((wide-.068f)/.072f)*bump((y-1.225f)/.105f);
+                // Keep the fitted waistband under the skirt on the old seam.
+                // The cardigan flares over trousers and would poke through it.
+                float tuck=1-ramp(1.f,1.085f,y);
+                F3 waist={p.x*(.90f-.055f*bump((y-1.09f)/.17f)-.22f*tuck),y,
+                    (p.z+.055f)*(.93f-.03f*bump((y-1.10f)/.15f)-.24f*tuck)-.055f};
+                if(p.z>-.03f)waist.z+=.012f*bump((y-1.03f)/.11f)*bump(p.x/.17f);
+                to=simd_mix(p,simd_mix(waist,q,ramp(.98f,1.11f,y)),trunk);
             }
             // Under the skirt she can be as slight as it takes: nobody sees it, and the cloth hangs clear in every pose.
             if(const float seat=std::clamp(1-(arm[0]+arm[1]+hand)*1.15f,0.f,1.f)*ramp(.76f,.84f,y)*(1-ramp(1.0f,1.06f,y));seat>0){to.z+=(-.045f-to.z)*.26f*seat;to.x*=1-.16f*seat;}
@@ -84,31 +107,15 @@ static const Figure& figure(){
                 }
             }
             if(y<.17f&&denim<.5f&&foot>.3f){const F3 a=restPos[p.x>0?3:7];float by=1-ramp(.2f,.5f,denim);to.x-=(p.x-a.x)*.13f*by;to.z-=(p.z-a.z)*.09f*by;}   // smaller shoes
-            // Neck and face: slighter all over, smooth where the beard was.
-            if(y>1.40f&&wide<.13f){
-                float neck=ramp(1.41f,1.45f,y)*(1-ramp(1.49f,1.535f,y))*(1-.8f*ramp(.25f,.9f,skull)*ramp(.0f,.05f,p.z));
-                to.x*=1-.15f*neck;to.z+=(-.078f-to.z)*.13f*neck;
-                float face=skull*ramp(-.02f,.04f,p.z);
-                to.x*=1-face*(.145f*bump((y-1.525f)/.068f)+.035f*bump((y-1.59f)/.05f));
-                to.y+=face*.007f*bump((y-1.503f)/.04f);to.z-=face*(.009f*bump((y-1.52f)/.036f)+.010f*bump((y-1.665f)/.028f)*bump(p.x/.07f));
-                float nose=face*bump(p.x/.030f)*bump((y-1.595f)/.036f)*ramp(.075f,.10f,p.z);
-                to.z-=.012f*nose;to.x*=1-.22f*nose;
-                to+=normal*(-.0045f*face*bump((y-1.535f)/.045f)*ramp(.02f,.05f,wide+.4f*std::max(0.f,1.54f-y)));
+            // Taper the shared collar into the new neck. Its old skull stays
+            // inside the replacement, preserving the vertex and joint indices.
+            if(y>1.45f&&wide<.135f){
+                float inset=ramp(1.45f,1.51f,y)*(1-ramp(.105f,.135f,wide));
+                to=simd_mix(to,F3{p.x*.30f,1.55f+(y-1.54f)*.40f,-.046f+p.z*.24f},inset);
             }
-            if(hair>0&&y>1.5f){
-                // Set and sprayed: an even cap of loose curls, close at the nape, over the tops of the ears.
-                float curl=std::sin(150*p.x+3*std::sin(70*p.y))*std::sin(140*p.y+2.5f*std::sin(80*p.z))+.6f*std::sin(155*p.z+2.7f*std::sin(65*p.x));
-                float thick=(flat?.002f:.0135f)*ramp(1.53f,1.63f,y)+.003f,loose=flat?0:.0026f*curl;
-                F3 way=simd_normalize(simd_mix(normal,simd_normalize(p-F3{0,1.665f,-.035f}),.65f));
-                to+=way*(ramp(.30f,1.f,hair)*(thick+loose));
-            }
-            // Ears lie back under the curls.
-            to.x-=side*.010f*bump((y-1.625f)/.05f)*bump((p.z+.02f)/.045f)*ramp(.082f,.094f,wide)*(1-hair);
             v[0]=to.x;v[1]=to.y;v[2]=to.z;
-            if(flat)continue;
             float t=0,u=0;(void)off(p,restPos[p.x>0?14:22],restPos[p.x>0?15:23],u);(void)t;
             const float limb=arm[0]+arm[1]+hand;
-            z[Hair]=ramp(.25f,.7f,hair)*(y>1.5f);
             z[Knit]=limb>.35f?1-ramp(.945f,.955f,u):y>.93f&&y<1.6f&&skull<.3f?1:0;
             z[Cuff]=limb>.35f?ramp(.80f,.81f,u)*(1-ramp(.945f,.955f,u)):0;
             z[Hose]=y<1.0f&&limb<.3f&&(y>.17f||denim>.5f);z[Shoe]=y<.17f&&denim<=.5f;
@@ -129,29 +136,17 @@ static const Figure& figure(){
         }
         Sculpt::normals(data,welded);v=(float*)data.mutableBytes;
         for(size_t i=0;i<count;i++)if(sleek[i].w>0){F3 m=simd_normalize(simd_mix(F3{v[13*i+3],v[13*i+4],v[13*i+5]},sleek[i].xyz,sleek[i].w));for(int k=0;k<3;k++)v[13*i+3+k]=m[k];}
-        made.mesh[flat]=data;
+        made.mesh=data;
     }
     auto paint=[&](uint8_t *q,const std::array<float,Zones> &z,F3 p){
         float c[3]={q[0]/255.f,q[1]/255.f,q[2]/255.f},lum=.3f*c[0]+.59f*c[1]+.11f*c[2];
         auto lay=[&](float w,F3 to){for(int k=0;k<3;k++)c[k]+=(std::clamp(to[k],0.f,1.f)-c[k])*std::clamp(w,0.f,1.f);};
         const float edge=.12f;auto in=[&](float w){return ramp(.5f-edge,.5f+edge,w);};
-        if(z[Skin]>0){
-            float beard=ramp(.52f,.36f,lum)*(1-ramp(1.598f,1.612f,p.y)),grey=.96f+.06f*std::sin(90*p.x+60*p.y)*std::sin(75*p.z);
-            lay(in(z[Skin])*beard,F3{.76f,.575f,.49f}*grey*(.93f+.2f*lum));
-            lay(in(z[Skin])*.22f,F3{.80f,.665f,.60f}*(.55f+.75f*lum));                                       // paler, older
-            // One even skin from the ears to the chin: the scan's stubble has no clean edge to work from.
-            float jaw=(1-ramp(1.585f,1.606f,p.y))*ramp(1.455f,1.49f,p.y)*std::max(1-ramp(.045f,.07f,p.z),ramp(1.562f,1.545f,p.y))*(p.z>-.03f);
-            lay(in(z[Skin])*jaw*.85f,F3{.70f,.545f,.475f}*grey);
-            if(p.y>1.60f&&(std::abs(p.x)>.066f||p.y>1.69f))lay(in(z[Skin])*ramp(.40f,.30f,lum),F3{.66f,.655f,.64f});                  // stray dark hair at the temples
-            float brow=bump((p.y-1.658f)/.020f)*ramp(.40f,.22f,lum)*(p.z>.03f);lay(in(z[Skin])*brow*(.66f+.32f*ramp(1.652f,1.661f,p.y)),F3{.70f,.60f,.54f});
-            float lips=bump(p.x/.030f)*bump((p.y-1.5605f)/.0085f)*(p.z>.05f);lay(in(z[Skin])*lips*.75f,F3{.66f,.27f,.28f}*(.75f+.6f*lum));
-        }
+        lay(in(z[Skin]),F3{.78f,.60f,.52f}*(.76f+.4f*lum));
         float rib=.985f+.03f*std::sin(p.y*1250+p.x*300);
         lay(in(z[Hose]),F3{.335f,.205f,.155f}*(1.f+.07f*lum));lay(in(z[Shoe]),F3{.060f,.054f,.052f}*(.7f+1.1f*lum));
         float fold=std::clamp((lum-.36f)*.3f,-.035f,.03f);   // the sleeve below the scan's own hem has none, so the rest may not stand out
         lay(in(z[Knit]),F3{.95f,.835f,.565f}*((.95f+(z[Skin]>.5f?0:z[Cuff]>.5f?0:fold))*rib*(1-.09f*in(z[Cuff]))));
-        float strand=.5f+.5f*std::sin(520*p.x+5*std::sin(150*p.y)+3*std::sin(210*p.z));
-        lay(in(z[Hair]),F3{.86f,.855f,.835f}*(lum<.32f?.60f+1.3f*lum:.80f+.09f*strand));
         for(int k=0;k<3;k++)q[k]=uint8_t(std::clamp(c[k]*255+.5f,0.f,255.f));
     };
     Sculpt::overpaint(out,zone,paint);

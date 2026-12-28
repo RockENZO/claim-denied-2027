@@ -206,15 +206,19 @@ static void makeKerb(SCNNode *stage){
     for(int i=0;i<Kerb::crowd;i++){
         int role=Kerb::beats[i].role;if(!cloth[role])cloth[role]=dyed(tees[role],denim[role]);
         auto m=folkCloth[i]=[fabric copy];m.shaderModifiers=nil;m.multiply.contents=NSColor.whiteColor;m.diffuse.contents=cloth[role];
+        if(role==Kerb::Cane){
+            // A different dye lot along each stretch of the route.
+            m.normal.intensity=.14;
+            m.multiply.contents=rgb(i==16?0xf2d6af:i==21?0xe3f2c8:i==25?0xffdbca:i==18?0xd1ebe9:0xffffff);
+        }
         streetShade[i].build(stage);
         auto n=folk[i]=node(stage,nil,{},0);folkHair[i]=folkGear[i]=folkSkirt[i]=nil;
         if(Kerb::scarfed(i)){
             // Headscarf tied under the chin, white hair at the brow.
-            auto wrap=folkHair[i]=node(n,nil,{},0);constexpr int scarf=0x7c5560;auto throat=node(wrap,[SCNCone coneWithTopRadius:.078 bottomRadius:.125 height:.13],{.004,.535,.0},scarf);throat.scale=xyz({1,1,1.05});
+            auto wrap=folkHair[i]=node(n,nil,{},0);const int scarf=i==4?0x7c5560:0x375e61;auto throat=node(wrap,[SCNCone coneWithTopRadius:.078 bottomRadius:.125 height:.13],{.004,.535,.0},scarf);throat.scale=xyz({1,1,1.05});
             std::vector<CGPoint> shell;for(int k=0;k<=14;k++){double a=.86+(M_PI-.862)*k/14.;shell.push_back({sin(a),cos(a)});}
-            auto hood=node(wrap,lathe(shell,30),{.004,.690,.014},scarf);hood.scale=xyz({.113,.150,.140});hood.eulerAngles=xyz({M_PI_2-.16,0,0});hood.geometry.firstMaterial.doubleSided=YES;
-            auto rim=node(wrap,[SCNTorus torusWithRingRadius:.758 pipeRadius:.055],{.004,.690,.014},0xd9c9a0);rim.scale=xyz({.113,.150,.140});rim.eulerAngles=hood.eulerAngles;rim.pivot=SCNMatrix4MakeTranslation(0,-.652,0);
-            for(int k=-4;k<=4;k++)oval(wrap,{.004+k*.013,.776-.0011*k*k,.102},{.012,.010,.012},0xe6e3dc);
+            auto hood=node(wrap,lathe(shell,30),{.004,.652,-.014},scarf);hood.scale=xyz({.118,.155,.158});hood.eulerAngles=xyz({M_PI_2-.16,0,0});hood.geometry.firstMaterial.doubleSided=YES;
+            auto rim=node(wrap,[SCNTorus torusWithRingRadius:.758 pipeRadius:.055],{.004,.652,-.014},0xd9c9a0);rim.scale=xyz({.118,.155,.158});rim.eulerAngles=hood.eulerAngles;rim.pivot=SCNMatrix4MakeTranslation(0,-.652,0);
             oval(wrap,{.004,.553,.082},{.022,.017,.018},scarf);
             for(double s:{-1.,1.}){
                 auto tail=box(wrap,{.004+s*.022,.515,.085},{.030,.075,.012},scarf,.004);tail.eulerAngles=xyz({0,0,s*.32});
@@ -331,13 +335,14 @@ static void syncKerb(const Tow &t){
                 held.under=[at=w.p](F3 q){return Route::height(at+V{q.x,0,q.z})-at.y-q.y;};
             }
             if(down||rising)onGround([at=w.p](F3 q){return float(Route::height(at+V{q.x,0,q.z})-at.y)-q.y;},down?-1:risen);
-            if(role==Kerb::Cane){extra.shape=Lady::figure().mesh[Kerb::scarfed(i)];holdStick(w,t.kerb.sticks[i].tip,t.kerb.grudge[i]);}
+            if(role==Kerb::Cane){extra.shape=Lady::figure().mesh;holdStick(w,t.kerb.sticks[i].tip,t.kerb.grudge[i]);}
             else if(role==Kerb::Sweeper){
                 auto &hold=broomHeld[i];const float goal=!down&&!rising;
                 hold=passed<0||passed>.25?goal:hold+std::clamp(goal-hold,-float(passed*5),float(passed*5));
                 if(hold>0)holdBroom(w,i,hold,goal>0);
             }
             animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,t.kerb.grudge[i]>0?.5:0.)));extra={};held={};folkDrawn++;
+            if(role==Kerb::Cane)Lady::portrait(n,i,Kerb::scarfed(i));
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
             if(auto skirt=folkSkirt[i])drape(skirt,shown,!Kerb::scarfed(i));
             if(role==Kerb::Cane){F3 q=inHand(1,stickRadius);palmed[i]=w.p+V{q.x,q.y,q.z};palmedFore[i]=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});}

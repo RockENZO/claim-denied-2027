@@ -4,6 +4,8 @@ SHA-256 fd28741177f5dda9942aa444b3035d11d07d80f7b70044445ececb1586d98d5f
 
 ## Cast
 
+Scenery/Elder.mesh and Scenery/Elder.jpg are derived from [Elderly Woman](https://grab3d.com/models/characters/elderly-woman/) by Grab3D, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), downloaded 2026-12-28. The model is an AI-assisted character, not a scan of a person. The full GLB (SHA-256 `00a902fa23ea9570f9ea1c06e0ee9ee3640f0e106f80029f47c2ced5897990b3`) is excluded. `scripts/elder.py` crops and reduces the head and neck, adjusts their fit, masks unused UV islands and measures six cardigan cross sections. Lady.h fits those sections to the shared Runner body with its original hands, waistband and shoes.
+
 Cast/Kit.glb is the rigged download of [Hiker](https://grab3d.com/models/characters/hiker/) by Grab3D, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), downloaded 2026-12-18 and bundled unmodified. It shares the Runner rig layout (24 joints, 52-byte interleaved vertices). At load time each vertex is moved by its skin-weighted joint offsets so the scan binds to the Runner skeleton. Kit Fox uses it; Show/Kit*.png are fallback stills rendered from it by this game.
 
 SHA-256 1235034c1d7224aeba9a51fe528bf80a19cd37ba67a8897a4a07d8781b96fbb1
