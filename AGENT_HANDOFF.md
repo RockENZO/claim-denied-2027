@@ -7,7 +7,7 @@
 
 ## 接手位置
 
-- 下一条 READY 为 TOW-10，范围和下载前的核对条件写在 BACKLOG，其后是 FACE-07。FACE-04 已完成：2026-12-28 桌面解锁，牵引滑板前台约 30 帧，优化见 PERF-01。
+- 下一条 READY 为 TOW-10，范围和下载前的核对条件写在 BACKLOG，其后是 PERF-01（顺序由项目协调会话决定，不是 Rock 定的）。FACE-04 已完成：2026-12-28 桌面解锁，牵引滑板前台约 30 帧，优化见 PERF-01。
 - 最新实现 `6cf372b`（Claude，HILL-05）。看 [Stagehand.jpg](Stagehand.jpg)，每两列左旧右新。场务的脸和衣服全在 Mac/Stagehand.h：figure(true) 是下山踹人的，figure(false) 是屋顶挡杆旁的。改形和重画贴图的工具在 Mac/Sculpt.h，老太太（Lady.h）也用它，改动后两边都要看。开场声音在 Booth.h 的 roll()（倒数）和 ledge()（踹中、大叫、落地、Next!），按 Canyon 的时间触发，只在实拍时出声；加新声音要走 effect() 或 cue()，--booth 才能核对。台词放在 Commentary.h 表尾，上限 96 句。手臂由 Canyon.h 的 freeArms() 拉出来，改力度先跑 Tests/kickoff.cpp。峡谷的环境遮蔽偏移 0.06 不要调小，否则远墙会再出条纹。改动后跑 --hill-take portrait、--hill-take opening、--contact crew shots、--booth。余项见 HILL-06。
 - 较早实现 `9cae7fa`（Codex，MOTION-05）。[FollowThrough.jpg](FollowThrough.jpg) 左旧右新。高尔夫弃车后跳帧时才限制手臂相对转动，完整 120 Hz 数据保持不变。--contact tumble shots golf 7 144 frames 在 60 Hz 下拍摄，诊断行已按真实拍号对齐。余项见 MOTION-06。
 - 较早实现 `83a9950`（Claude，LIGHT-06）。看 [Headlights.jpg](Headlights.jpg)，左旧右新，同一拍。高尔夫车灯的光斑是 NightSets.h 的 beams，由 shineBeams() 每帧按 Golf::bed() 铺开，别再挂回车身；碰碰车的光斑用单独的 roofed 材质，超出屋顶范围或高度就不画。trained() 的 from 参数表示离镜头多远才开始加光，用于近处已有主灯照到的人。车顶材质是 Buggy::canopy，夜里由 dimmers 压低。Passersby.h 的 inShot() 决定行人要不要蒙皮，改镜头视角或行人体积要重看 --district crowd 的“left out”一行，超过 6 级会报错。改动后跑 --nights 12 1、--nights seen、--district crowd 12 1、--arena rim（配 CLAIMS_HOUR=1）。余项见 LIGHT-07。
