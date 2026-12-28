@@ -7,7 +7,7 @@
 
 ## 接手位置
 
-- 下一条 READY 为 HILL-05。FACE-04 仍为 BLOCKED：2026-12-28 11:04 桌面锁屏，前台帧率没有测。桌面解锁且窗口可见时可改回 READY 重测。
+- 下一条 READY 为 MOTION-05，其后是 HILL-05（顺序由项目协调会话决定，不是 Rock 定的）。FACE-04 仍为 BLOCKED：2026-12-28 11:04 桌面锁屏，前台帧率没有测。桌面解锁且窗口可见时可改回 READY 重测。
 - 最新实现 `83a9950`（Claude，LIGHT-06）。看 [Headlights.jpg](Headlights.jpg)，左旧右新，同一拍。高尔夫车灯的光斑是 NightSets.h 的 beams，由 shineBeams() 每帧按 Golf::bed() 铺开，别再挂回车身；碰碰车的光斑用单独的 roofed 材质，超出屋顶范围或高度就不画。trained() 的 from 参数表示离镜头多远才开始加光，用于近处已有主灯照到的人。车顶材质是 Buggy::canopy，夜里由 dimmers 压低。Passersby.h 的 inShot() 决定行人要不要蒙皮，改镜头视角或行人体积要重看 --district crowd 的“left out”一行，超过 6 级会报错。改动后跑 --nights 12 1、--nights seen、--district crowd 12 1、--arena rim（配 CLAIMS_HOUR=1）。余项见 LIGHT-07。
 - 较早实现 `6182ace`（Codex，MOTION-04）。[Release.jpg](Release.jpg) 左旧右新。Runner.h 在推车跃出和高尔夫离座混合阶段限制四肢累积角速度，保留回弹及原始物理。TumbleCheck.h 高尔夫诊断侧拍避开车顶。60 Hz 高尔夫后段仍有 31.1 cm 手部突跳，详见 MOTION-05。
 - 较早实现 `af78f72`（Claude，CART-08）。看 [Hang.jpg](Hang.jpg)，每两列左旧右新，同一机位、同一拍。刹车姿势只有一个，全在 Stunt.h 的 hang()、hangHips()、hangFoot()：急刹（skid）和滑行拖脚（drag）都混入它，髋的前后位置按臂长反推，改髋高或后仰角不用另调；改脚的位置后跑 --contact cart（分 8 份约 20 秒），鞋尖离篮底和底架都只有一两厘米。从底架下来的脚要先往后绕（ankle.z 的 sin 项），直线过去会穿底架。减速度、停车距离和片酬没有动。场务侧步用 People::balance 的 apart 参数（两踝最小间距，0 为旧行为，街区和高尔夫不传），两脚轮流迈；去掉下蹲的 0.06 米会让膝盖在离地时突跳到 9 厘米。喊叫由 Marshal 的 cries 计数触发，main.mm 只在实拍时播放，回放不出声；台词在 Commentary.h 末尾的 Crew 组，不进字幕。拍夜景静帧要在 match.reset 后调用 Dark::shoot()，只设 CLAIMS_HOUR 不会变。改动后跑 Tests/duel.cpp、Tests/roof.cpp、Tests/ride.cpp、--contact crew、--contact cart。余项见 CART-09。
