@@ -134,6 +134,9 @@ static void make(){
     auto skyMat=dome.geometry.firstMaterial;skyMat.lightingModelName=SCNLightingModelConstant;
     skyMat.doubleSided=YES;skyMat.diffuse.contents=suburbSky();skyMat.writesToDepthBuffer=NO;
     horizon=rollingHills(root);horizon.scale=xyz({1,1.64,1});
+    // Painted hills are exempt from the fog, so the haze every real hill in front of them stands in goes into the paint.
+    auto far=horizon.geometry.firstMaterial.emission;NSImage *clear=far.contents;
+    far.contents=drawn(512,64,^{[clear drawInRect:NSMakeRect(0,0,512,64) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1 respectFlipped:YES hints:nil];[[rgb(0xd4dfda) colorWithAlphaComponent:.66] setFill];NSRectFillUsingOperation(NSMakeRect(0,0,512,64),NSCompositingOperationSourceOver);});
     sun=[keyLight clone];sun.light=[keyLight.light copy];sun.light.orthographicScale=19;sun.light.intensity=1450;[root addChildNode:sun];
     auto fill=node(root,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=660;
     landscape(root);car=node(root,nil,{},0);driver=node(root,nil,{},0);Buggy::build(car);

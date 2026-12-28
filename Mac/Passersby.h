@@ -31,8 +31,16 @@ static void makePassers(SCNNode *stage){
         }
     }
 }
+// Whether a circle of `room` metres round this point can be on the screen. Shadows reach in from the side, so be generous.
+static bool inShot(SCNNode *lens,double aspect,V at,double room){
+    F3 q=simd_act(simd_inverse(lens.simdWorldOrientation),point(at)-lens.simdWorldPosition);
+    const double ahead=-q.z,up=std::tan(lens.camera.fieldOfView*M_PI/360),across=up*aspect;
+    return ahead>-room&&std::abs(q.x)<ahead*across+room*std::hypot(1,across)&&std::abs(q.y)<ahead*up+room*std::hypot(1,up);
+}
+static bool poseEverybody=false;static int passersPosed=0;static double passersSpent=0;   // tests: the old way, how many bodies were skinned, how long the last frame took
 static SCNNode *torchPool=nil,*phoneWash[Passers::crowd];
-static void syncPassers(const District &d,V eye,double dark){
+static void syncPassers(const District &d,V eye,double dark,double aspect=2.4){
+    const double began=CACurrentMediaTime();
     static Game shown;static unsigned beat=0;static double posed[Passers::crowd];static int seen=-1;beat++;
     const bool night=dark>=.5,out=!d.indoors;
     if(!torchPool){
@@ -48,11 +56,14 @@ static void syncPassers(const District &d,V eye,double dark){
         const double away=here?(w.body[0]-eye).len():1e3;
         strollerShade[i].sync(w,here?away*.75:1e3,[](V){return Passers::floor;});
         if(!here)continue;
+        // Nobody poses for a street they are not seen on. Whoever comes into view is posed on that very frame.
+        const bool shot=poseEverybody||inShot(localCamera,aspect,w.body[0],3.2);n.hidden=!shot;if(carried[i])carried[i].hidden=!shot;
+        if(!shot){posed[i]=-9;continue;}
         const V front=Passers::facing(w.yaw);n.position=xyz(w.p);
         // Up close every frame, across the street every third one, down the block every sixth.
         const bool fresh=!n.geometry||std::abs(passers.time-posed[i])>.3;
         if(fresh||away<15||(beat+i)%(away<35?3:6)==0){
-            posed[i]=passers.time;
+            posed[i]=passers.time;passersPosed++;
             shown.phase=Game::Fall;shown.released=false;shown.stature=1;shown.side=w.side;shown.time=passers.time+i*.7;shown.fall=shown.impact=0;
             for(int k=0;k<11;k++)shown.body[k]=w.body[k]-w.p;
             if(b.carry){
@@ -87,4 +98,5 @@ static void syncPassers(const District &d,V eye,double dark){
             }
         }
     }
+    passersSpent=(CACurrentMediaTime()-began)*1000;
 }

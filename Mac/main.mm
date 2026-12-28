@@ -1309,6 +1309,28 @@ int main(int argc,char**argv){@autoreleasepool{
                 double cost[2]={};for(int k=0;k<240;k++)@autoreleasepool{bool with=k%2;passers.step(district,night);if(!with)for(auto &b:strollers)b.hidden=YES;
                     double from=CACurrentMediaTime();if(with)syncPassers(district,district.x<0?V{-4,3,-district.distance+6}:V{4,3,-district.distance+6},darkness());cost[with]+=CACurrentMediaTime()-from;}
                 printf("%02d:00 %d people out, %.2f ms a frame to pose them\n",hour,Passers::crowd/2,(cost[1]-cost[0])/120*1000);
+                // The whole street at a run, through the lens the game uses, posing everybody and then only those in shot.
+                std::vector<double> frames[2];int bodies[2]={},looked=0,most=0;
+                for(int round=0;round<2;round++)for(int only:{0,1})@autoreleasepool{
+                    poseEverybody=!only;passersPosed=0;[view enterTown];notice=nil;passers=Passers{};district.x=2.5;district.distance=14;syncTown();
+                    for(int k=0;k<1200;k++)@autoreleasepool{
+                        for(int j=0;j<2;j++){district.step(0,1,dt);passers.step(district,night);}
+                        syncTown();frames[only].push_back(passersSpent);
+                        if(only&&!round&&k%60==30){
+                            // Bring back whoever was left out, on this very frame: nothing may show. Under 6 levels is the edge of the shadow map stirring.
+                            auto grab=[&]{[SCNTransaction flush];(void)view.snapshot;return [NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];};
+                            auto without=grab();int back=0;[SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+                            for(int i=0;i<Passers::crowd;i++)if(Passers::beats[i].night==night&&strollers[i].hidden&&strollers[i].geometry){strollers[i].position=xyz(passers.people[i].p);strollers[i].hidden=NO;back++;}
+                            [SCNTransaction commit];auto with=grab();
+                            int apart=0;for(NSInteger i=0;i<with.bytesPerRow*with.pixelsHigh;i++)apart=std::max(apart,std::abs(int(with.bitmapData[i])-int(without.bitmapData[i])));
+                            if(back){most=std::max(most,apart);looked++;}
+                        }
+                    }
+                    bodies[only]+=passersPosed;
+                }
+                poseEverybody=false;printf("%02d:00 left out, then put back: %d frames, largest change %d of 255\n",hour,looked,most);assert(looked>4&&most<=6);
+                for(int only:{0,1}){auto &f=frames[only];double sum=0;for(double x:f)sum+=x;std::sort(f.begin(),f.end());
+                    printf("%02d:00 run, %-9s %.3f ms a frame, p95 %.3f, %.2f bodies\n",hour,only?"in shot":"everybody",sum/f.size(),f[f.size()*95/100],double(bodies[only])/f.size());}
             }
             // The phone: once per booking, once more when it is lost, never for news already heard.
             life=Career{};life.salt=721;life.plan.book(life.salt,1,true);Booth::rung=-1;

@@ -107,7 +107,7 @@ static int nightCheck(Play *view,int argc,char **argv){
         seen(takes[3],190,"performer",^{return hero;});seen(takes[3],190,"pool water",^{return waters[0];});seen(takes[3],330,"red car",^{return redWreck;});seen(takes[3],330,"workman",^{return locals[Yard::Mechanic];});
         seen(takes[4],300,"performer",^{return skater;});seen(takes[4],270,"barrier",^{return gates[0];});seen(takes[4],300,"pickup",^{return tug;});seen(takes[4],300,"parked car",^{return cars[4];});
         seen(takes[5],150,"own car",^{return dodgems[0];});seen(takes[5],150,"rival car",^{return dodgems[1];});seen(takes[5],150,"far car",^{return dodgems[2];});for(int i:{3,9,15,21})seen(takes[5],150,"vent",^{return vents[i];});
-        seen(takes[6],265,"cart",^{return Links::car;});for(int i=0;i<5;i++)seen(takes[6],1,"keeper",^{return Links::keepers[i];});seen(takes[6],265,"flag 1",^{return Links::pins[0];});for(int i:{0,1,2})seen(takes[6],265,"sign",^{return Links::boards[i];});seen(takes[6],265,"statue",^{return Links::balls[0];});
+        seen(takes[6],265,"cart",^{return Links::car;});for(int i=0;i<5;i++)seen(takes[6],1,"keeper",^{return Links::keepers[i];});for(int i:{2,4})for(int at:{420,560})seen(takes[6],at,at<500?"keeper, 3.5 s":"keeper, 4.7 s",^{return Links::keepers[i];});seen(takes[6],265,"flag 1",^{return Links::pins[0];});for(int i:{0,1,2})seen(takes[6],265,"sign",^{return Links::boards[i];});seen(takes[6],265,"statue",^{return Links::balls[0];});
         printf("Hard to see at night: %d\n",faint);return 0;
     }
     // An event's name limits the pictures to that one, and skips the rest of the check.
@@ -139,6 +139,13 @@ static int nightCheck(Play *view,int argc,char **argv){
         assert(r.scene.lightingEnvironment.intensity==r.env&&r.scene.fogStartDistance==r.from&&r.scene.fogEndDistance==r.to&&[r.scene.fogColor isEqual:r.haze]);
         for(SCNNode *n in r.carried)assert(n.hidden);for(auto &d:r.dimmers)assert(d.map.intensity==d.day);
         for(auto &f:r.floods)assert([[f.paint valueForKey:@"flood"] floatValue]==0);
+    }
+    // The cart's headlamps lie on the grass, wherever the cart is, and go out when it takes off.
+    Dark::hourOverride=1;run(takes[6],265);
+    {
+        assert(!Dark::beams.hidden&&Dark::beams.opacity>.9);auto src=[Dark::beams.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
+        for(NSInteger i=0;i<src.vectorCount;i++){float at[3];memcpy(at,(const char*)src.data.bytes+src.dataOffset+i*src.dataStride,sizeof at);V q{at[0],at[1],at[2]};double up=q.y-Golf::bed({q.x,0,q.z});assert(up>0&&up<.1);}
+        double was=roundGolf.pos.y;roundGolf.pos.y+=2;Links::sync();assert(Dark::beams.opacity==0);roundGolf.pos.y=was;Links::sync();assert(Dark::beams.opacity>.9);
     }
     puts("Night sets passed");return 0;
 }

@@ -4,7 +4,7 @@ namespace Buggy {
 constexpr double floorY=.34,bench=.73,restY=1.0,backZ=.30,recline=.12,seatX=-.29;
 constexpr V hub{seatX,1.145,-.36};            // steering wheel
 constexpr double rimRadius=.18,rake=.80,wind=.8;    // wind: how far full lock turns the wheel
-static SCNNode *wheels[4],*steering,*binders[3];
+static SCNNode *wheels[4],*steering,*binders[3];static SCNMaterial *canopy;
 static SCNMaterial *gloss(int colour,double rough=.28,double metal=.12){return Dodgem::finish(colour,metal,rough);}
 // A side profile, drawn as (z, y), given a width across the cart.
 static SCNNode *profile(SCNNode *car,NSBezierPath *path,double width,double x,SCNMaterial *m,double round=.02){
@@ -80,12 +80,14 @@ static void build(SCNNode *car){
     auto edge=[](double a){double c=std::abs(cos(a)),s=std::abs(sin(a));return std::pow(std::pow(s/.89,7)+std::pow(c/1.26,7),-1./7);};
     auto top=[SCNNode nodeWithGeometry:Dodgem::surfaceOf(15,97,true,^V(double u,double v){
         double a=-v*2*M_PI,r=edge(a),in,y;
-        if(u<.55){in=std::max(.004,u/.55*.95);y=2.075-.045*std::pow(in,2.4);}
+        // Four slopes up to a blunt peak, as on the original's vinyl roof, so there is a lit side and a shaded one.
+        if(u<.55){in=std::max(.004,u/.55*.95);y=2.152-.13*std::hypot(in,.16);}
         else if(u<.8){double t=(u-.55)/.25*M_PI;in=.95+.05*sin(t);y=1.991+.036*cos(t);}
         else{in=std::max(.004,.95*(1-(u-.8)/.2));y=1.955;}
         V p{r*in*sin(a),y,-r*in*cos(a)};if(p.z<0)p.x*=1+p.z*.07;return p;
     })];
-    top.geometry.firstMaterial=white;[car addChildNode:top];
+    // Vinyl a shade under white: anything paler burns out in the sun and under the night lamp.
+    canopy=top.geometry.firstMaterial=gloss(0xdedbd2,.62,0);[car addChildNode:top];
     for(int side:{-1,1})for(int j=0;j<2;j++){
         auto w=wheels[2*j+(side>0)]=node(car,nil,{side*.66,.278,j?.81:-.84},0);
         auto tyre=node(w,[SCNTube tubeWithInnerRadius:.150 outerRadius:.262 height:.205],{},0x17171a);tyre.eulerAngles=xyz({0,0,M_PI_2});tyre.geometry.firstMaterial.shininess=.1;
