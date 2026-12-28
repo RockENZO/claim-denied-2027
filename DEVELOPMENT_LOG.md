@@ -2,6 +2,14 @@
 
 最新记录放在顶部。每条写明日期、执行者、任务编号、基线与实现提交、实际改动、验收数据和证据、未验证项及下一步。遇到阻塞要写出解除条件。不要记录会话令牌或个人存档。
 
+## 2026-12-28 · Codex · TOW-10 DONE · 基线 4363b07 · 实现 793032f
+
+- 回看 Game Base 2007 00:32–00:56，沿街过路口、人行道避让，球场白车顶旁有长椅和路人。沿用浅黄上衣、深裙、手杖。参考中没有脸部特写，银发盘髻和眼镜取自指定模型，和原片短发有别。
+- 下载前核实 [Grab3D Elderly Woman](https://grab3d.com/models/characters/elderly-woman/) 标注 CC0、有直接下载、无需登录或点击许可。原始 GLB 在忽略目录，作者、日期和摘要见 Assets/NOTICE.md。scripts/elder.py 提取头颈，80 万面整人转为 38,631 面头颈，遮掉未使用贴图，按六个横截面调整共用上衣。两份派生文件独立重建逐字节一致。
+- [Elder.jpg](Elder.jpg) 每两列左旧右新，街边第 400 拍、头巾第 200 拍、步态、手杖、凌晨一点和高尔夫第 18 帧裁切。[Neighbours.jpg](Neighbours.jpg) 六人 2/4/16/18/21/25 号同为第 200 拍。修正头巾挡眼、下巴拉长、原衣领露白及裙腰受挤。共用一张基础脸，表情固定，领口有暗线，夜间头巾脸部偏暗。球场日夜 --golf lady、街边 --street lady shots 及 CLAIMS_HOUR=1 已看。
+- --street lady 2/4 号四阶段统计与旧版一致。2 号走路、受惊穿插均为 0%，倒地 5.81%，起身 8.89%（最差 24.8%）。握杖最大间隙 0，最深 1.2 cm。单独复测 476 帧离屏同步 2.62 → 3.67 ms，加载 CPU 3.37 → 3.62 秒，单次比较未排除负载影响。下一条 PERF-01，动作余项 TOW-11。
+- build.sh、严格验签、test.sh、Tests/handoff.py、--contact jumps street、--street mail、--pad-test、--economy 通过，包括坠楼、治疗、破产换角。本机 .build/t10w。未测前台 FPS、实体 Xbox 和 UE5。
+
 ## 2026-12-28 · Claude · DOC-04 DONE · 只改文档
 
 - 项目协调会话（Claude）决定 TOW-10 第一、PERF-01 第二，其他顺序不变。这不是 Rock 定的，Rock 可随时改。
