@@ -4,7 +4,7 @@
 namespace Tumbles {
 struct Event {const char *name;int variants,ticks;};
 static constexpr Event events[]={{"golf",12,440},{"bail",6,440},{"sling",6,900},{"spill",6,360},{"dodgem",4,360},{"hill",4,900},{"street",16,760}};
-struct Frame {F3 body[11],joint[24];simd_quatf turn[24];};
+struct Frame {int tick;F3 body[11],joint[24];simd_quatf turn[24];};
 // shotAt: seven stills, two ticks apart, round that tick. The camera follows the physics, which no drawing change can move.
 static int beat=1;   // ticks between drawings: 2 is what a 60 Hz screen shows
 static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=-1){
@@ -29,7 +29,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
                 const V eye=!strcmp(e.name,"golf")?V{-2.7,.32,1.1}:V{1.5,.9,1.7};
                 Contact::photograph(scene,space,{"",eye,{0,.1,0},44},[NSString stringWithFormat:@".build/tumble/%s-%d-%03d.jpg",e.name,v,i]);return;
             }
-            if(variant<0)return;Frame f;for(int k=0;k<11;k++)f.body[k]=point(body[k]);
+            if(variant<0)return;Frame f;f.tick=i;for(int k=0;k<11;k++)f.body[k]=point(body[k]);
             auto &lead=leadOf(figure);for(int k=0;k<24;k++){f.joint[k]=street?Stance::joint(k,1):lead.joints[k];f.turn[k]=street?rig[k].simdOrientation:lead.turns[k];}kept.push_back(f);
         };
         auto pool=[&](int lead,auto step,auto draw){for(int i=0;i<lead+e.ticks;i++)@autoreleasepool{if(!step(i))break;if(i>=lead-2&&(i-lead)%beat==0)draw(i-lead);}};
@@ -61,7 +61,9 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
         printf("%-7s %2d %4zu ticks | worst %5.1f cm at %d (joint %d), then %.1f at %d (%d), %.1f at %d (%d) | physics %.1f %.1f %.1f | %d over 12 cm\n",e.name,v,steps.size(),steps[0].size,steps[0].tick,steps[0].bone,steps[1].size,steps[1].tick,steps[1].bone,steps[2].size,steps[2].tick,steps[2].bone,jolt[steps[0].tick],jolt[steps[1].tick],jolt[steps[2].tick],over);fflush(stdout);
         worst=std::max(worst,steps[0].size);sharp+=over;takes++;
         if(variant>=0){
-            const int first=s.steps[0].tick-2,at=steps[0].tick-first,bone=steps[0].bone;
+            // Some events skip their opening ticks. Use the recorded simulation clock at either cadence.
+            const int at=std::lower_bound(kept.begin(),kept.end(),steps[0].tick,
+                [](const Frame &f,int t){return f.tick<t;})-kept.begin(),bone=steps[0].bone;
             const int limb=bone>=20?2:bone>=12&&bone<=15?1:bone>=5&&bone<=8?4:bone>=1&&bone<=4?3:0,root=limb==1?13:limb==2?21:limb==3?1:limb==4?5:16;
             for(int i=std::max(0,at-6);i<std::min<int>(kept.size(),at+4);i++){
                 auto &f=kept[i];F3 a=f.joint[root],m=f.joint[root+1],b=f.joint[root+2];
@@ -69,7 +71,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
                 auto ang=[](float x){return std::min(x,360-x);};
                 const int pm=limb==1?3:limb==2?5:limb==3?7:9;F3 pa=limb<3?f.body[1]:f.body[0];
                 auto show=[](F3 p){printf(" (%6.3f %6.3f %6.3f)",p.x,p.y,p.z);};
-                printf("  %4d bend %5.1f reach %.3f | spin %5.1f %5.1f %5.1f |",i+first,simd_angle(simd_quaternion(simd_normalize(m-a),simd_normalize(b-m)))*57.3f,simd_distance(a,b),ang(spin(root)),ang(spin(root+1)),ang(spin(root+2)));
+                printf("  %4d bend %5.1f reach %.3f | spin %5.1f %5.1f %5.1f |",f.tick,simd_angle(simd_quaternion(simd_normalize(m-a),simd_normalize(b-m)))*57.3f,simd_distance(a,b),ang(spin(root)),ang(spin(root+1)),ang(spin(root+2)));
                 show(m-a);show(b-a);printf(" physics");show(f.body[pm]-pa);show(f.body[pm+1]-pa);
                 // How far each joint is wrung from its rest: past half a turn, blended skin has to change sides.
                 auto wrung=[&](int j){return simd_angle(simd_mul(simd_conjugate(f.turn[Stance::parent[j]]),f.turn[j]))*57.3f;};

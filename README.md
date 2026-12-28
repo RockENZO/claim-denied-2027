@@ -230,7 +230,11 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --contact tumble shots bail 4 13
 "$app" --contact tumble shots golf 6 13
 "$app" --contact tumble bail frames
-"$app" --contact tumble golf frames   # includes later impacts, still above the 30 cm gate
+"$app" --contact tumble golf frames   # includes later impacts, 30 cm gate
+"$app" --contact tumble golf 7 frames # detailed trace uses actual physics ticks
+# FollowThrough.jpg, old left and new right. Use even ticks with frames.
+"$app" --contact tumble shots golf 6 14 frames
+"$app" --contact tumble shots golf 7 144 frames
 "$app" --contact tumble shots golf 7 222   # event, variant, tick; stills in .build/tumble/
 # Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
 "$app" --contact handover dodgem   # or golf, kick, lid

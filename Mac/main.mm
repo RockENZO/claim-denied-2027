@@ -761,7 +761,10 @@ int main(int argc,char**argv){@autoreleasepool{
         if(argc>2&&!strcmp(argv[2],"tumble")){
             // --contact tumble [event] [variant] [kit] [piece/pieces] [frames] | --contact tumble shots <event> <variant> <tick>
             const char *event=nullptr;int variant=-1,k=0,n=1;
-            if(argc>6&&!strcmp(argv[3],"shots"))return Tumbles::run(view,argv[4],atoi(argv[5]),0,1,atoi(argv[6]));
+            if(argc>6&&!strcmp(argv[3],"shots")){
+                if(argc>7&&!strcmp(argv[7],"frames"))Tumbles::beat=2;
+                return Tumbles::run(view,argv[4],atoi(argv[5]),0,1,atoi(argv[6]));
+            }
             for(int i=3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))variant=atoi(argv[i]);else if(!strcmp(argv[i],"frames"))Tumbles::beat=2;else if(!strcmp(argv[i],"kit"))life.cast=1;else event=argv[i];
             assert(n>0&&k>=0&&k<n);return Tumbles::run(view,event,variant,k,n);
         }

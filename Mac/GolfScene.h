@@ -402,8 +402,11 @@ static void sync(){
             extra.from=&sat;extra.keep=float(keep);extra.limp=limp;extra.seated=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
         extra.ground=[](F3 p){return float(Golf::bed({p.x,0,p.z}))-p.y;};
+        // Once free of the wheel, keep the forearms from whipping around
+        // a folded elbow on contact. The shoulders still travel with the torso.
+        extra.armStep=.267f; // about 15 degrees per drawing
         extra.whole=true;
-        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.ground=nullptr;extra.whole=false;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.armStep=0;extra.ground=nullptr;extra.whole=false;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
     }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};
