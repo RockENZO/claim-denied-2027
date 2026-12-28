@@ -23,14 +23,17 @@ STYLE = {
     "Ryan": "Energetic game show host, gleeful about other people's bad decisions. Brisk pace, crisp punchline.",
     "Aiden": "Deadpan late-night commentary. Dry, unimpressed, natural pace, tiny pause before the punchline.",
     "Crew": "A stagehand on a windy rooftop shouting a warning at the top of his voice, alarmed, fast, projecting far.",
+    "Cast": "A man screaming in terror as he falls off a cliff, one long open-mouthed yell.",
 }
-SPEAKER = {"Crew": "Eric"}   # a third built-in voice, so the crew never sounds like the hosts
+# Counting in has 0.7 s a number, so these are clipped short.
+COUNT = "Film set announcer counting in a take: one short, loud, excited word."
+SPEAKER = {"Crew": "Eric", "Cast": "Eric"}   # other built-in voices, so nobody sounds like the hosts
 TARGET, CEILING = -17.0, -1.5   # LUFS, dBTP
 
 
 def script():
     text = (ROOT / "Unreal/Source/Claims/Commentary.h").read_text(encoding="utf-8")
-    return re.findall(r'\{"([\w-]+)",(Ryan|Aiden|Crew),"([^"]+)"\}', text)
+    return re.findall(r'\{"([\w-]+)",(Ryan|Aiden|Crew|Cast),"([^"]+)"\}', text)
 
 
 def loudness(path):
@@ -40,10 +43,10 @@ def loudness(path):
     return float(data["input_i"]), float(data["input_tp"])
 
 
-def master(source, target):
+def master(source, target, extra=""):
     """Trim silence, then one gain for the whole line. The limiter only catches stray peaks."""
     trim = ("silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.04,areverse,"
-            "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.12,areverse")
+            "silenceremove=start_periods=1:start_threshold=-46dB:start_silence=0.12,areverse") + extra
     with tempfile.TemporaryDirectory() as folder:
         cut = Path(folder) / "cut.wav"
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(source), "-af", trim, "-ar", "24000", "-ac", "1", str(cut)], check=True)
@@ -63,6 +66,8 @@ def master(source, target):
 def words(text):
     # Whisper may spell the golf timer as digits.
     text = re.sub(r"\b90\b", "ninety", text)
+    for digit, word in (("3", "three"), ("2", "two"), ("1", "one")):
+        text = re.sub(rf"\b{digit}\b", word, text)
     return re.sub(r"[^a-z0-9 ]", "", text.lower().replace("’", "").replace("-", " ")).split()
 
 
@@ -86,17 +91,18 @@ def render(names):
         if names and clip not in names or not names and target.exists():
             continue
         best = None
-        for seed in range(2027, 2033):
+        for seed in [2028] if host == "Cast" else range(2027, 2033):   # nobody can transcribe a yell: this one was picked by its pitch track
             mx.random.seed(seed)
             audio = np.concatenate([np.array(r.audio) for r in model.generate_custom_voice(
-                text=text.replace("’", "'"), speaker=SPEAKER.get(host, host), language="English", instruct=STYLE[host], max_tokens=160)])
+                text=text.replace("’", "'"), speaker=SPEAKER.get(host, host), language="English", instruct=COUNT if clip.startswith("count-") else STYLE[host], max_tokens=40 if host == "Cast" else 160)])
             with tempfile.TemporaryDirectory() as folder:
                 raw = Path(folder) / "raw.wav"
                 with wave.open(str(raw), "wb") as f:
                     f.setnchannels(1); f.setsampwidth(2); f.setframerate(24000)
                     f.writeframes((np.clip(audio, -1, 1) * 32767).astype("<i2").tobytes())
                 done = Path(folder) / "done.wav"
-                master(raw, done)
+                # He draws breath before he yells, and runs out of it.
+                master(raw, done, ",atrim=0.23:1.10,asetpts=PTS-STARTPTS,afade=in:d=0.02,afade=out:st=0.6:d=0.27" if host == "Cast" else "")
                 heard, seconds = listen(done), (done.stat().st_size - 44) / 48000
                 # Prefer exact words, then a comfortable 2.2 to 3.4 words per second.
                 pace = len(words(text)) / seconds
@@ -117,7 +123,7 @@ def check():
         path = OUT / f"{clip}.wav"
         level, peak = loudness(path)
         heard = listen(path)
-        ok = match(text, heard) > .999 and abs(level - TARGET) < 1 and peak < -.9
+        ok = (host == "Cast" or match(text, heard) > .999) and abs(level - TARGET) < 1 and peak < -.9
         bad += not ok
         print(f"{'ok ' if ok else 'BAD'} {clip:18} {level:6.1f} LUFS {peak:5.1f} dBTP  {heard}", flush=True)
     sys.exit(bool(bad))

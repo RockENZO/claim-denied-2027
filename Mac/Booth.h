@@ -8,8 +8,8 @@ using Script=Claims::Commentary;
 enum Cue { Action, DuelWin, Airbags, Parking, Villa, Care, Recast, Pause, Saved, LostBeat, SavedBeat, Count };
 static NSString *text(int line){return @(Script::lines()[line].text);}
 static Script script;
-static std::array<AVAudioPlayer*,64> bank;
-static AVAudioPlayer *host,*monitor,*crew;
+static std::array<AVAudioPlayer*,std::tuple_size<decltype(Script::shown)>::value> bank;
+static AVAudioPlayer *host,*monitor,*crew,*lungs;
 static bool paused=false;
 static int level=2;
 static double next[Count],slate=4;
@@ -23,7 +23,7 @@ static AVAudioPlayer *clip(int line){
     return bank[line];
 }
 static void clear(){
-    [host stop];[monitor stop];[crew stop];host=nil;monitor=nil;crew=nil;paused=false;slate=4;waiting=-1;
+    [host stop];[monitor stop];[crew stop];[lungs stop];host=nil;monitor=nil;crew=nil;lungs=nil;paused=false;slate=4;waiting=-1;
 }
 static void say(Cue cue){
     if(!saveEnabled||!level)return;
@@ -36,6 +36,28 @@ static void say(Cue cue){
 static void shout(int which,float pan){
     if(!saveEnabled||!level)return;
     [crew stop];crew=clip(Script::shout(which));crew.currentTime=0;crew.volume=level*.26f;crew.pan=pan;[crew play];
+}
+// Sounds that belong to a moment of the live take. A rehearsal writes them down instead of playing them.
+static bool rehearsal=false;static std::vector<std::string> heard;
+static bool silent(){return !saveEnabled&&!rehearsal;}
+static void effect(int kind,double volume){
+    if(silent())return;
+    if(rehearsal)heard.push_back(kind==7?"boom":"thump");else sayYard(kind,volume);
+}
+static void cue(AVAudioPlayer *__strong &who,int line,float volume){
+    if(silent()||!level)return;
+    if(rehearsal){heard.push_back(clip(line)?Script::lines()[line].clip:"missing");return;}
+    [who stop];who=clip(line);who.currentTime=0;who.pan=0;who.volume=level*volume;[who play];
+}
+// The top of the slope, from the take's own clock: the boot, the yell, the first landing, and whoever is up next.
+static void ledge(const Canyon &h,bool struck){
+    if(h.sling)return;
+    auto now=[&](double at){return h.time>=at&&h.time-dt<at;};
+    if(now(Canyon::punt))effect(8,.95);
+    if(struck)effect(8,std::clamp(h.hitSpeed/9,.18,1.));
+    if(now(Canyon::freed))cue(lungs,Script::yell(),.30f);
+    if(struck&&h.hits==1)[lungs setVolume:0 fadeDuration:.05];   // the ground ends the yell
+    if(now(2.3))cue(crew,Script::next(),.20f);
 }
 // Name the ending once, when the live take settles. The caption and the voice come from the same line.
 static void verdict(Script::Moment m){
@@ -70,7 +92,11 @@ static void volume(){
 static void roll(double elapsed){
     double before=slate;
     slate+=elapsed;
-    if(before<2.1&&slate>=2.1)say(Action);
+    // Each number lands with a boom. Going again starts at "action!".
+    for(int i=0;i<4;i++)if(const double mark=i*.7+1e-9;before<=mark&&slate>mark){
+        effect(7,i==3?.55:.42);
+        if(i<3)cue(host,Script::count(3-i),.42f);else if(rehearsal)heard.push_back("action");else say(Action);
+    }
 }
 static void drawSlate(){
     if(slate>=2.8)return;

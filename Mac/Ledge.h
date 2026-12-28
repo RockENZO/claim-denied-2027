@@ -2,7 +2,7 @@
 // behind him, red rock and pale stacks down the sides, and the road with its guard rail across the far end.
 #include "../Unreal/Source/Claims/Kickoff.h"
 namespace Ledge {
-static SCNNode *boss,*beanie,*shade[2];
+static SCNNode *boss,*beanie,*shade[2];static SCNMaterial *overalls;
 struct Outcrop{double x,d,r,tall;};
 // Clear of the play area (|x| < 7.35) and of the lamp posts at night.
 static constexpr Outcrop red[]={{11.2,18,3.5,4.6},{-11.4,29,3.3,3.9},{-11.0,53,3.0,4.4},{11.3,63,3.5,4.3},{-11.4,90,3.5,4.8},{11.1,103,3.2,4.0}};
@@ -109,10 +109,11 @@ static void make(SCNNode *stage){
         double s=brush[k][2];n.scale=xyz({s,s,s});n.eulerAngles=xyz({0,k*2.1,0});}
     [stage addChildNode:rubble.flattenedClone];
     boss=node(stage,nil,{0,Canyon::slab,0},0);boss.name=@"boss";
+    if(!overalls){overalls=[fabric copy];overalls.shaderModifiers=nil;overalls.multiply.contents=NSColor.whiteColor;overalls.diffuse.contents=Stagehand::figure(true).paint;overalls.normal.intensity=.3;}
     beanie=node(boss,nil,{},0);
-    auto crown=node(beanie,[SCNSphere sphereWithRadius:.114],{.004,.690,.022},0x17181b);crown.scale=xyz({1.0,1.36,1.13});
+    auto crown=node(beanie,[SCNSphere sphereWithRadius:.114],{.004,.690,.022},0x17181b);crown.scale=xyz({1.02,1.58,1.13});
     crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);"};
-    auto band=node(beanie,[SCNTorus torusWithRingRadius:.101 pipeRadius:.016],{.004,.704,.022},0x24262a);band.scale=xyz({1.0,1.3,1.13});
+    auto band=node(beanie,[SCNTorus torusWithRingRadius:.101 pipeRadius:.016],{.004,.704,.022},0x24262a);band.scale=xyz({1.04,1.3,1.14});
     for(auto &n:shade){n=node(stage,[SCNPlane planeWithWidth:1 height:1],{0,Canyon::slab+.012,0},0);n.eulerAngles=xyz({-M_PI_2,0,0});n.castsShadow=NO;
         auto m=n.geometry.firstMaterial;m.lightingModelName=SCNLightingModelConstant;m.diffuse.contents=softSpot();shadeOnly(m);}
 }
@@ -130,10 +131,10 @@ static void sync(const Canyon &c){
     static int posed=-1;int beat=int(c.time*15);bool far=-c.man.body[0].z>9&&c.boot()>4;if(far&&posed==beat)return;posed=far?beat:-1;
     Kickoff k(c);static Game shown;shown.phase=Game::Fall;shown.released=false;shown.stature=1;shown.side=k.rest.side;shown.time=c.boot()+c.wait;shown.fall=shown.impact=0;
     shown.body=k.rest.body;
-    extra=Extra{};extra.body=-1;extra.head=1;extra.dress=marshalCloth;extra.limp=0;
+    extra=Extra{};extra.body=-1;extra.head=1;extra.dress=overalls;extra.shape=Stagehand::figure(true).mesh;extra.limp=0;
     for(int s=0;s<2;s++){extra.flat[s]=float(k.flat[s]);extra.toe[s]=float(-k.look*.8);}
     extra.ground=[](F3 p){return -p.y;};held=Held{};held.on=held.pavement=true;held.under=[](F3 p){return -p.y;};
-    animateRunner(shown,boss,marshalCloth,nullptr,float(k.tense));
+    animateRunner(shown,boss,overalls,nullptr,float(k.tense));
     beanie.simdOrientation=rig[17].simdOrientation;beanie.simdPosition=rig[17].simdPosition+simd_act(beanie.simdOrientation,restPos[0]);
     // Under his seat and, once he lies back, under his shoulders.
     for(int s=0;s<2;s++){V q=k.rest.body[s];shade[s].position=xyz({q.x,Canyon::slab+.012+.002*s,q.z});shade[s].scale=xyz({s?.75:.70,s?.55:.62,1});shade[s].opacity=std::clamp(.62-(q.y-.18)*1.1,0.,.6);}

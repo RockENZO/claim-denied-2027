@@ -10,6 +10,9 @@ Original English lines for Claim Denied 2027. The game ships mono 24 kHz PCM fil
 | golf-time | Aiden, expired membership (seed 2030) |
 | ten call-* lines | The phone in the district: one per event, plus moved, last chance and dropped. See Commentary::call |
 | crew-whoa, crew-watch, crew-look | The marshal by the stop bar, shouting (built-in voice Eric, seeds 2027, 2031, 2028). Never captioned. See Commentary::shout |
+| count-3, count-2, count-1 | Ryan, the downhill and slingshot countdown (seeds 2027, 2028, 2028). Never captioned: the number is already on screen. See Commentary::count |
+| crew-next | The man who kicks you off the slab (Eric, seed 2030). Never captioned. See Commentary::next |
+| cast-yell | The performer leaving the slab (Eric, seed 2028), cut to 0.87 s and faded. One yell for every performer. See Commentary::yell |
 | heart-lost, heart-saved | Original synthesized pulse pairs, monitor tones and bass, timed to Mac/FinalTake.h |
 
 No Chatterbox samples, model weights or source videos are bundled. Keep the voice and monitor levels independent. Cue on the live game event only, never from a draw call.

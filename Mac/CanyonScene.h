@@ -42,6 +42,7 @@ static void makeValley(bool flat){
     valley=[SCNScene scene];auto stage=valley.rootNode;
     valley.fogColor=rgb(flat?0xc9dbe6:0xe7c5a4);valley.fogStartDistance=flat?45:26;valley.fogEndDistance=flat?330:208;
     lens=node(stage,nil,{},0);lens.camera=showLens();lens.camera.zFar=175;
+    if(!flat)lens.camera.screenSpaceAmbientOcclusionBias=.06;   // at .025 the far walls shade themselves in fine stripes
     hero=node(stage,nil,{},0);
     distant=node(stage,[SCNSphere sphereWithRadius:flat?168:96],{},white);
     distant.scale=xyz({-1,1,1});distant.castsShadow=NO;

@@ -1000,7 +1000,9 @@ static const std::vector<Prop>& propsOf(int style,float girth){
     }
     return out;
 }
+#include "Sculpt.h"
 #include "Lady.h"
+#include "Stagehand.h"
 // Where a bar runs through a closed hand as drawn, in the figure's space.
 static F3 inHand(int side,float radius,float size=1){
     const Palm &h=palmOf(-1,side);auto q=rig[side?23:15].simdOrientation;

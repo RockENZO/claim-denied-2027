@@ -251,6 +251,22 @@ struct Canyon {
             V fix=front*(past*.10);p[i]=p[i]+fix;p[1]=p[1]-fix;
         }
     }
+    // An arm can still be folded up behind the back by a later blow, and nothing in the tumble would bring it out again.
+    // After a third of a second he pulls it free, sideways, as anybody lying on his own hand does.
+    double caught[2]={};
+    void freeArms(bool count){
+        if(touchdown<0||time<=touchdown+guard)return;
+        auto &p=man.body;V axis=unit(p[1]-p[0]),side=unit(man.side-axis*dot(man.side,axis));
+        V front={side.z*axis.y-side.y*axis.z,side.x*axis.z-side.z*axis.x,side.y*axis.x-side.x*axis.y};
+        for(int k=0;k<2;k++){
+            V v=p[4+2*k]-p[1];const double out=dot(v,side)*(k?1:-1),s=man.stature;
+            const bool folded=out<.21*s&&dot(v,axis)<.12&&dot(v,front)<-.07*s;
+            if(count)caught[k]=folded?std::min(1.,caught[k]+dt):std::max(0.,caught[k]-2*dt);
+            const double pull=Game::ease((caught[k]-.33)/.3);if(pull<=0)continue;
+            V fix=(side*(k?.8:-.8)+front*.6)*(.0011*s*pull);
+            p[4+2*k]=p[4+2*k]+fix;p[3+2*k]=p[3+2*k]+fix*.6;p[1]=p[1]-fix*.8;p[0]=p[0]-fix*.8;
+        }
+    }
     // Hips, then everything else, leave at the boot's speed and go over backwards.
     void sendOff(){
         V centre;for(auto q:man.body)centre=centre+q*(1/11.);
@@ -381,7 +397,7 @@ struct Canyon {
                 }
             }else for(auto j:braces)man.constrain(j,.21*Game::ease((time-touchdown)/.3));   // the blow does not straighten him in one tick
             man.jointLimits();
-            shoulders();
+            shoulders();freeArms(pass==0);
             if(pass==0)man.torsoContacts();
             man.limbContacts();
             for(int i=0;i<11;i++){

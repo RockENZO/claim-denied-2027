@@ -1,8 +1,8 @@
 #pragma once
-// Glass, water, a car horn and sheet metal, synthesised so no audio asset is needed.
+// Glass, water, a car horn, sheet metal, a body on the ground and the boom of a countdown, synthesised so no audio asset is needed.
 static NSSound *yardSound(int kind){
-    static NSSound *bank[7];if(bank[kind])return bank[kind];
-    constexpr int rate=22050;static constexpr double lengths[]={.9,1.1,.75,.7,.5,.6,.55};int count=int(rate*lengths[kind]);
+    static NSSound *bank[9];if(bank[kind])return bank[kind];
+    constexpr int rate=22050;static constexpr double lengths[]={.9,1.1,.75,.7,.5,.6,.55,.55,.40};int count=int(rate*lengths[kind]);
     std::vector<int16_t> pcm(count);unsigned seed=97;auto noise=[&]{seed=seed*1664525+1013904223;return double(seed>>8)/8388608.-1;};
     double low=0,band=0;
     for(int i=0;i<count;i++){
@@ -33,6 +33,14 @@ static NSSound *yardSound(int kind){
             // Leaves and snapping twigs.
             low+=.55*(noise()-low);v=(noise()-low)*.5*std::min(1.,t*60)*exp(-t*7)*(.6+.4*sin(t*71)*sin(t*43));
             for(double at:{.03,.09,.17,.26}){double u=t-at;if(u>0)v+=.35*noise()*exp(-u*190);}
+        }else if(kind==7){
+            // Something large rushing up and stopping dead, as each number of the original does.
+            double swell=t<.17?std::pow(t/.17,2.2):exp(-(t-.17)*15);low+=(.10+.35*swell)*(noise()-low);
+            v=low*.95*swell;double u=t-.15;if(u>0)v+=.62*sin(6.2832*(44*u+1.7*(1-exp(-u*22))))*std::min(1.,u*90)*exp(-u*9);
+        }else if(kind==8){
+            // Meat and denim: a dull thump, the slap of cloth on top and a little grit after it.
+            low+=.16*(noise()-low);band+=.45*(noise()-band);
+            v=.78*sin(6.2832*(58*t+1.5*(1-exp(-t*45))))*std::min(1.,t*400)*exp(-t*17)+low*1.4*exp(-t*30)+band*.30*exp(-t*70)+band*.05*exp(-t*11)*(t>.04);
         }else{
             // Two reeds a third apart.
             double env=std::min(1.,t*60)*std::min(1.,(lengths[2]-t)*30);

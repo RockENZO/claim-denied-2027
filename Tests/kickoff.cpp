@@ -56,5 +56,20 @@ int main(){
     }
     printf("Camera: at most %.0f degrees off, %.0f degrees a second; road rash on %d of 17 routes, %d lines\n",widest*57.3,fastest*57.3,marked,skins);
     printf("Arms: a hand behind the back for %.1f%% of the way down\n",100.*behind/loose);assert(behind<loose*.06);
+    // No arm stays trapped: a blow can fold one back there, but he pulls it out within about a second, whatever his height.
+    for(double size:{160/178.,1.,197/178.}){
+        long back=0,ticks=0;int longest=0;
+        for(int i=-12;i<=12;i++){
+            Canyon h(false,size);h.press();int run=0;
+            while(h.state!=Canyon::Done){
+                h.step(i/12.,0);if(!h.hits)continue;auto &q=h.man.body;V axis=unit(q[1]-q[0]),side=unit(h.man.side-axis*dot(h.man.side,axis));
+                V to={side.y*axis.z-side.z*axis.y,side.z*axis.x-side.x*axis.z,side.x*axis.y-side.y*axis.x};bool tied=false;
+                for(int k:{4,6}){V v=q[k]-q[1];tied|=std::abs(dot(v,side))<.17&&dot(v,axis)<.1&&dot(v,to)>.1;}
+                ticks++;back+=tied;run=tied?run+1:0;longest=std::max(longest,run);
+            }
+        }
+        printf("Arms, %.0f cm: behind the back %.1f%% of 25 routes, never longer than %.1f s\n",size*178,100.*back/ticks,longest/120.);
+        assert(back<ticks*.05&&longest<1.3*120);
+    }
     assert(widest>.15&&widest<=.95&&fastest<.76&&marked>8);
 }

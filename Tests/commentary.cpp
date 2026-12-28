@@ -58,6 +58,9 @@ int main(){
         int i=C::shout(k);assert(i>10&&i<int(all.size())&&all[i].host==C::Crew&&used.insert(i).second);
         double s=seconds(std::string("Assets/Booth/")+all[i].clip+".wav");assert(s>.4&&s<1.5);
     }
+    // The top of the slope: numbers that fit their 0.7 s, a yell that ends before the landing, and the man with the boot.
+    for(int k=3;k>0;k--){int i=C::count(k);assert(used.insert(i).second&&all[i].clip==std::string("count-")+char('0'+k));double s=seconds(std::string("Assets/Booth/")+all[i].clip+".wav");assert(s>.25&&s<.7);}
+    for(int i:{C::next(),C::yell()}){assert(i>10&&used.insert(i).second);double s=seconds(std::string("Assets/Booth/")+all[i].clip+".wav");assert(s>.3&&s<1.05);}
     for(int i=11;i<int(all.size());i++)assert(used.count(i));   // no orphan clips
     // An evening of random endings, one every 20 s.
     C c;std::vector<double> said(all.size(),-1e9);uint32_t s=7;int aloud=0,echo=0,last=-1;

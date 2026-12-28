@@ -17,7 +17,7 @@ static void prepareCrew(){
         p[5]={.27,1.10,-.06};p[6]={.21,.88,-.22};
         animateRunner(actorPose,mesh,shirt);starterPose[f]=mesh.geometry;
     }
-    marshalCloth=[fabric copy];marshalCloth.shaderModifiers=@{SCNShaderModifierEntryPointSurface:   // black work clothes, skin untouched
+    marshalCloth=[fabric copy];marshalCloth.diffuse.contents=Stagehand::figure(false).paint;marshalCloth.shaderModifiers=@{SCNShaderModifierEntryPointSurface:   // black work clothes, skin untouched
         @"#pragma body\n"
         @"float3 col = _surface.diffuse.rgb;\n"
         @"float cloth = 1.0-smoothstep(-0.01,0.03,col.r-col.b);\n"
@@ -40,7 +40,7 @@ static void cueStarter(const Game &g,const Game &other,bool duel){
     if(marshal.geometry&&change<.0015)return;
     static Game shown;shown.phase=Game::Fall;shown.released=false;shown.stature=1;shown.side=m.side;shown.time=.4;shown.fall=shown.impact=0;
     for(int i=0;i<11;i++)shown.body[i]=drawn[i]=m.body[i]-m.w.p;
-    shout=m.shock;extra=Extra{};extra.body=-1;extra.head=1;extra.dress=marshalCloth;extra.limp=0;
+    shout=m.shock;extra=Extra{};extra.body=-1;extra.head=1;extra.dress=marshalCloth;extra.shape=Stagehand::figure(false).mesh;extra.limp=0;
     for(int k=0;k<2;k++){extra.flat[k]=float(People::level(m.w,k));extra.toe[k]=float(m.look*.8);}
     held.on=held.pavement=true;held.under=[](F3 q){return -q.y;};
     animateRunner(shown,marshal,marshalCloth,nullptr,float(m.shock*.85));extra=Extra{};held={};

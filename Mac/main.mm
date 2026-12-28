@@ -382,7 +382,7 @@ static bool resultVisible(){
     if(menu&&(k==31||(Booth::paused&&(k==53||k==36)))){Booth::paused=!Booth::paused;Sheet::close();return;}
     if(!menu&&!town&&(k==36||(Booth::paused&&k==53))){
         Booth::paused=!Booth::paused;
-        if(Booth::paused){[Booth::host stop];Booth::say(Booth::Pause);}
+        if(Booth::paused){[Booth::host stop];[Booth::crew stop];[Booth::lungs stop];Booth::say(Booth::Pause);}
         else{
             [Booth::host stop];
             if(outdoors&&hill.state==Canyon::Charging&&!keys[49]&&!pad.a){hill.relax();syncHill();}
@@ -659,7 +659,8 @@ static bool resultVisible(){
                     hill.step(horizontal(),vertical());
                     if(hill.sling)hearYard(hill.yard,panes,splashes,horn,struck,bark,rattle,rustle);
                     if(hill.state>=Canyon::Flying)hillTape.push_back(hill);
-                    if(prior!=hill.hits||(!hill.sling&&hill.time>=Canyon::punt&&hill.time-dt<Canyon::punt))[[NSSound soundNamed:@"Pop"] play];
+                    if(prior!=hill.hits&&hill.sling)[[NSSound soundNamed:@"Pop"] play];
+                    Booth::ledge(hill,prior!=hill.hits);
                     if(hill.state==Canyon::Done){
                         bool booked=hill.win()&&(hill.sling?hill.goals>>Yard::Forward&1:hill.gates>=1);
                         payout(hill.score(),hill.peak,hill.hits,booked?(hill.sling?Career::Delivery:Career::Descent):-1,hill.sling?Sheet::AirMail:Sheet::Downhill);
@@ -2048,6 +2049,19 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&strcmp(argv[1],"--hill-take")==0){
         const bool hold=argc>3&&!strcmp(argv[2],"hold");
+        if(argc>2&&!strcmp(argv[2],"portrait")){
+            // --hill-take portrait: the man with the boot from close by, waiting, kicking and watching.
+            [view selectEvent:20];view.scene=nil;auto spot=[SCNNode node];int shot=0;
+            for(int tick=0;tick<=300;tick++){
+                if(tick==20)hill.press();hill.step(0,0);if(tick!=10&&tick!=103&&tick!=280)continue;
+                @autoreleasepool{
+                    syncHill();Kickoff k(hill);auto &b=k.rest.body;V up={0,Canyon::slab,0},head=b[2]+up,mid=(b[0]+b[1])*.5+up;const bool down=tick==103;
+                    const Contact::Shot all[]={{"",head+V{.10,.10,-.75},head+V{0,.03,0},30},{"",head+V{-.72,.08,-.18},head+V{0,.03,0},30},{"",mid+V{-1.5,.75,-1.3},mid+V{0,0,-.25},40},{"",mid+V{1.0,1.9,down?1.0:1.3},mid+V{0,0,-.3},40}};
+                    for(auto &s:all)Contact::photograph(valley,spot,s,[NSString stringWithFormat:@".build/descent/portrait%02d.jpg",shot++]);
+                }
+            }
+            return 0;
+        }
         if(argc>2&&!strcmp(argv[2],"opening")){
             // --hill-take opening [side|front|rear]: the countdown, the boot and the way down, as the player sees it or from a camera nailed to the rock.
             const char *from=argc>3?argv[3]:"";const bool nailed=*from;auto spot=[SCNNode node];spot.position=xyz({0,2.0,-.1});

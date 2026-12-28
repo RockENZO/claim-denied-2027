@@ -77,6 +77,23 @@ static int boothCheck(Play *view){
         saveEnabled=false;Booth::script=keep;Booth::level=keepLevel;
         printf("%-15s %s\n",names[m],line.UTF8String);
     }
+    {
+        // What a downhill take sounds like, and when: written down, not played. Replays and restarts must not repeat it.
+        [view selectEvent:20];Booth::rehearsal=true;Booth::level=2;Booth::heard.clear();
+        for(int f=0;f<170&&Booth::slate<2.8;f++)Booth::roll(1./60);
+        assert((Booth::heard==std::vector<std::string>{"boom","count-3","boom","count-2","boom","count-1","boom","action"}));
+        Booth::heard.clear();hill.press();double boot=-1,yell=-1,next=-1;int thumps=0;
+        for(int i=0;i<1200;i++){
+            [view simulate:dt*1.001];
+            for(auto &s:Booth::heard){if(s=="thump"){if(boot<0)boot=hill.time;else thumps++;}if(s=="cast-yell"){assert(yell<0);yell=hill.time;}if(s=="crew-next"){assert(next<0);next=hill.time;}assert(s!="missing");}
+            Booth::heard.clear();
+        }
+        printf("Downhill: boot %.2f s, yell %.2f, next %.2f, %d thumps for %d hits in %.1f s\n",boot,yell,next,thumps,hill.hits,hill.time);
+        assert(std::abs(boot-Canyon::punt)<.02&&std::abs(yell-Canyon::freed)<.02&&std::abs(next-2.3)<.02&&thumps==hill.hits&&thumps>3);
+        [view action:15];Booth::heard.clear();Booth::roll(1./60);assert((Booth::heard==std::vector<std::string>{"boom","action"}));
+        Booth::level=0;Booth::heard.clear();Booth::slate=0;Booth::roll(1./60);assert(Booth::heard==std::vector<std::string>{"boom"});   // commentary off, effects stay
+        Booth::rehearsal=false;Booth::level=2;Booth::heard.clear();
+    }
     // The original counts downhill in and calls action on the roof.
     motion.enabled=false;
     for(int key:{20,21}){

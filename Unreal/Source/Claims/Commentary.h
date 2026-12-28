@@ -10,7 +10,7 @@
 // A line may exist before its recording does: the game then shows it as a caption only.
 namespace Claims {
 struct Commentary {
-    enum Host {Ryan,Aiden,Monitor,Crew};
+    enum Host {Ryan,Aiden,Monitor,Crew,Cast};
     struct Line {const char *clip;Host host;const char *text;};
     // Order matters: Mac/Booth.h names the first eleven. Add new lines at the end of their group.
     static const std::vector<Line>& lines(){
@@ -86,6 +86,14 @@ struct Commentary {
             {"crew-whoa",Crew,"Whoa, whoa, whoa!"},
             {"crew-watch",Crew,"Hey! Watch it!"},
             {"crew-look",Crew,"Look out!"},
+            // The man in black at the top of the slope, once the performer is on his way.
+            {"crew-next",Crew,"Next!"},
+            // Counting a take in. The original only lets the numbers land with a boom; the voice is ours.
+            {"count-3",Ryan,"Three!"},
+            {"count-2",Ryan,"Two!"},
+            {"count-1",Ryan,"One!"},
+            // The performer leaving the ledge. A yell, so there is nothing to caption.
+            {"cast-yell",Cast,"Aaaaaaaah!"},
         };
         return all;
     }
@@ -96,6 +104,9 @@ struct Commentary {
     static int call(int what){static const int first=find("call-checkout");return first+what;}
     static constexpr int shouts=3;
     static int shout(int which){static const int first=find("crew-whoa");return first+which;}
+    static int next(){static const int line=find("crew-next");return line;}
+    static int count(int number){static const int first=find("count-3");return first+3-number;}
+    static int yell(){static const int line=find("cast-yell");return line;}
     static int find(const std::string &clip){
         auto &all=lines();
         for(int i=0;i<int(all.size());i++)if(clip==all[i].clip)return i;
@@ -127,8 +138,8 @@ struct Commentary {
     struct Verdict {int line=-1;bool aloud=false;};
     Moment moment=MomentCount;
     int line=-1,turn=0;
-    std::array<int,64> shown{};
-    std::array<double,64> spoken;
+    std::array<int,96> shown{};
+    std::array<double,96> spoken;
     Commentary(){spoken.fill(-1e9);}
     // Call once, when a live take settles. Picks the line of this ending shown longest ago. `roll` only
     // breaks ties between lines not shown yet, so two sessions need not open with the same joke.
