@@ -122,7 +122,7 @@ static void litHouse(V site,double yaw,int seed){
     int k=0;for(double x:{-3.81,-1.85,1.85,3.81}){int at=seed*16+k++;litWindow(lot,{x,1.65,3.662},1.41,1.35,0,9000+at);}
     oval(lot,{0,2.66,3.9},{.09,.07,.09},0).geometry.firstMaterial=shining(0xffe0a0);
     pool(lot,{0,.235,4.5},3.4,3.0,0xffa850,.42);
-    auto flat=lot.flattenedClone;flat.position=xyz(site);flat.eulerAngles=xyz({0,yaw,0});[lateLights addChildNode:flat];
+    auto flat=fused(lot);flat.position=xyz(site);flat.eulerAngles=xyz({0,yaw,0});[lateLights addChildNode:flat];
 }
 static void signGlow(SCNNode *lit,int side,double z,int color,bool cross){
     pool(lit,{side*8.2,.071,z},6.6,11.5,color,.62);

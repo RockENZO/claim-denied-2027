@@ -57,7 +57,7 @@ static void utilities(double side,double z){
         pipe3(unit,{x,.4,1},{x,.4,1.55},.055,metal);
         pipe3(unit,{x,.4,1.55},{x,0,1.55},.055,metal);
     }
-    [root addChildNode:unit.flattenedClone];[unit removeFromParentNode];
+    [root addChildNode:fused(unit)];[unit removeFromParentNode];
 }
 static void loft(double side,double z,double top,double distance){
     auto facade=node(root,nil,{side*distance,top,z},0);
@@ -96,7 +96,7 @@ static void loft(double side,double z,double top,double distance){
     box(facade,{0,0,0},{15.6,.35,16.6},0xb0a799);
     box(facade,{0,1,0},{5,2,6},0x736f69);
     pipe3(facade,{1,2,0},{1,6,0},.042,0x474c50);
-    [root addChildNode:facade.flattenedClone];[facade removeFromParentNode];
+    [root addChildNode:fused(facade)];[facade removeFromParentNode];
 }
 // Street face of our own building, seen when the braking shot swings out past the edge:
 // coping, a stepped brick cornice, brick piers and dark windows underneath.
@@ -132,7 +132,7 @@ static void cornice(){
             box(face,{-.07,y-1.12,z+2.95},{.2,.13,4.5},0x8b8172);
         }
     }
-    [root addChildNode:face.flattenedClone];[face removeFromParentNode];
+    [root addChildNode:fused(face)];[face removeFromParentNode];
 }
 static void rooftop(SCNScene *scene){
     NSImage *city=surface(@"Sky");

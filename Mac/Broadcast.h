@@ -1,4 +1,5 @@
 #include "FaceCam.h"
+#include "Ink.h"
 static void overlay(double x,double y,double w,double h,int col,double alpha){
     [[rgb(col) colorWithAlphaComponent:alpha] setFill];
     NSRectFillUsingOperation(NSMakeRect(x,y,w,h),NSCompositingOperationSourceOver);
@@ -22,12 +23,14 @@ static void type(NSString *s,double x,double y,double size,int color=paper,doubl
     if(width>limit&&size>10){type(s,x,y,size*limit/width-.2,color,anchor,face,outlined,limit,asked?:size);return;}
     NSPoint p=NSMakePoint(x-anchor*width,y);
     if(prints&&s.length)note(s,NSMakeRect(p.x,y+.22*size,width,.76*size),size,asked?:size);
-    if(outlined){
+    if(!outlined){[s drawAtPoint:p withAttributes:attrs];return;}
+    auto key=std::string(s.UTF8String?:"")+"|"+face.UTF8String;char rest[96];snprintf(rest,sizeof rest,"|%.4f %x %.4f %.4f",size,color,p.x,p.y);
+    Ink::line(key+rest,NSMakeRect(p.x-.1*size-10,p.y-10,width+.2*size+20,size*1.6+20),[&]{
         NSShadow *shadow=[NSShadow new];shadow.shadowColor=NSColor.blackColor;
-        shadow.shadowBlurRadius=3;shadow.shadowOffset=NSMakeSize(1,-2);
+        shadow.shadowBlurRadius=3;shadow.shadowOffset=NSMakeSize(1,-2*Ink::lean);
         [s drawAtPoint:p withAttributes:@{NSFontAttributeName:font,NSStrokeColorAttributeName:rgb(blackInk),NSStrokeWidthAttributeName:@5,NSShadowAttributeName:shadow}];
-    }
-    [s drawAtPoint:p withAttributes:attrs];
+        [s drawAtPoint:p withAttributes:attrs];
+    });
 }
 static void rotatePrint(double x,double y,double degrees){
     [NSGraphicsContext saveGraphicsState];
@@ -49,15 +52,16 @@ static void headshot(double x,double y,double w,double angle,double stress=0,dou
     if(NSImage *live=liveFaces?FaceCam::image(std::clamp(stress*jitters,0.,1.),clock,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,injury<0?careerInjury():injury,hitAge):nil){
         if(y+w<714){
             // A window that floats above the screen edge fades out at the chest instead of a hard crop.
-            static NSImage *faded;
+            // A quiet face is shown twice; fade it once.
+            static NSImage *faded,*source;
             static NSGradient *fade=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:0 alpha:0] endingColor:NSColor.blackColor];
             NSSize size=live.size;
-            faded=[[NSImage alloc]initWithSize:size];
+            if(source!=live){source=live;faded=[[NSImage alloc]initWithSize:size];
             [faded lockFocus];
             [live drawAtPoint:NSZeroPoint fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];
             [NSGraphicsContext.currentContext setCompositingOperation:NSCompositingOperationDestinationOut];
             [fade drawInRect:NSMakeRect(0,0,size.width,size.height*.24) angle:-90];
-            [faded unlockFocus];
+            [faded unlockFocus];}
             live=faded;
         }
         rotatePrint(x+w*.5,y+w*.5,angle);

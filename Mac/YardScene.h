@@ -432,7 +432,7 @@ static void makeYard(SCNNode *stage){
         auto n=box(still,{s*14.75,1.0,-83},{.15,2,22.6},white);n.geometry.firstMaterial=tiled(planks,9,1,0xb7ab9b);
         for(double z:{-16.,-28.,-40.,-52.}){auto f=box(still,{s*14.75,.8,z},{.14,1.6,12.2},white);f.geometry.firstMaterial=tiled(planks,5,1,0xcfc6b8);}
     }
-    [stage addChildNode:still.flattenedClone];[still removeFromParentNode];
+    [stage addChildNode:fused(still)];[still removeFromParentNode];
     // Houses and trees round the block; a wood and rooftops behind it.
     auto tree=[SCNNode node];prop(tree,@"Tree0",skin(@"tree_small_02_branch_diff_1k"));
     auto leaves=skin(@"tree_small_02_leaves_diff_1k",nil,@"tree_small_02_opacity");leaves.multiply.contents=rgb(0xf2ffdc);leaves.selfIllumination.contents=rgb(0x7d8f68);prop(tree,@"Tree1",leaves);prop(tree,@"Tree2",skin(@"tree_small_02_diff_1k"));

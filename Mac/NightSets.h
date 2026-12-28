@@ -175,7 +175,7 @@ struct Wiring {
             auto face=bulb(at(foot),c+f*.02,{.26,.22,.05},tint);face.eulerAngles=xyz({0,yaw,0});}
         halo(top+f*.2,3.4,tint,.46);
     }
-    void finish(){for(auto &c:cells){auto n=c.second.flattenedClone;n.castsShadow=NO;[lit addChildNode:n];[c.second removeFromParentNode];}
+    void finish(){for(auto &c:cells){auto n=fused(c.second);n.castsShadow=NO;[lit addChildNode:n];[c.second removeFromParentNode];}
         for(auto &g:glows)g.second.hang(lit);}
 };
 // Head and tail lamps on anything with wheels, from its own outline. nose: which way it drives in its own space.

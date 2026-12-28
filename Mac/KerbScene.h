@@ -177,7 +177,7 @@ static SCNNode *stickPatch(SCNNode *stage){
 static void makeKerb(SCNNode *stage){
     // One merged tub, one lid and sixteen numbered boxes, shared by a couple of hundred props.
     SCNNode *lid=nil,*tub=wheelieBin(nil,lid),*boxes[2][8];
-    [lid removeFromParentNode];lid.position=xyz({});lid=lid.flattenedClone;tub=tub.flattenedClone;
+    [lid removeFromParentNode];lid.position=xyz({});lid=fused(lid);tub=fused(tub);
     static NSImage *shadow=drawn(64,64,^{
         auto g=[[NSGradient alloc]initWithStartingColor:[NSColor colorWithWhite:.025 alpha:.76]
                                              endingColor:[NSColor colorWithWhite:.025 alpha:0]];

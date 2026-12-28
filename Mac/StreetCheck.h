@@ -38,7 +38,7 @@ static int check(Play *view,bool shots,int who,Bars bar){
             continue;
         }
         Tally &t=all[w.state==Kerb::Walker::Down?2:w.state==Kerb::Walker::Rise?3:w.state==Kerb::Walker::Dodge||w.alarm>.2?1:0];t.frames++;
-        auto skin=[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;auto p=(const simd_float4*)skin.data.bytes;
+        auto skin=[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;auto pb=(const char*)skin.data.bytes+skin.dataOffset;auto p=[pb,step=skin.dataStride](uint32_t v){return ((const simd_float4*)(pb+v*step))->xyz;};
         auto cloth=[folkSkirt[who].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;auto cb=(const char*)cloth.data.bytes+cloth.dataOffset;
         std::vector<F3> c;for(NSInteger k=0;k<cloth.vectorCount;k++){auto q=(const SCNVector3*)(cb+k*cloth.dataStride);if(cloth.bytesPerComponent==8)c.push_back(F3{float(q->x),float(q->y),float(q->z)});else{auto s=(const float*)(cb+k*cloth.dataStride);c.push_back(F3{s[0],s[1],s[2]});}}
         // Winding number of the skirt, closed at the waist and the hem, seen from each point of the legs.
@@ -46,14 +46,14 @@ static int check(Play *view,bool shots,int who,Bars bar){
         std::vector<std::array<F3,3>> tri;for(int q=1;q<rows;q++)for(int k=0;k<cols;k++){F3 a=c[(q-1)*cols+k],b=c[(q-1)*cols+(k+1)%cols],d=c[q*cols+k],e=c[q*cols+(k+1)%cols];tri.push_back({a,b,d});tri.push_back({b,e,d});}
         for(int k=0;k<cols;k++){tri.push_back({waist,c[(k+1)%cols],c[k]});tri.push_back({hem,c[(rows-1)*cols+k],c[(rows-1)*cols+(k+1)%cols]});}
         int bare=0;
-        for(uint32_t v:thigh){F3 q=p[2*v].xyz;double turn=0;float near=9;
+        for(uint32_t v:thigh){F3 q=p(v);double turn=0;float near=9;
             for(auto &f:tri){F3 a=f[0]-q,b=f[1]-q,d=f[2]-q;float la=simd_length(a),lb=simd_length(b),ld=simd_length(d);near=std::min({near,la,lb,ld});
                 turn+=2*std::atan2(simd_dot(a,simd_cross(b,d)),la*lb*ld+simd_dot(a,b)*ld+simd_dot(b,d)*la+simd_dot(d,a)*lb);}
             if(std::abs(turn)<2*M_PI&&near>.006f)bare++;}
         t.n+=int(thigh.size());t.bare+=bare;if(bare/double(thigh.size())>t.worst){t.worst=bare/double(thigh.size());t.at=since;}
         if(gear){
             auto m=simd_mul(simd_inverse(gear.simdWorldTransform),n.simdWorldTransform);F3 axis=simd_normalize(bar.b-bar.a),up=F3{0,1,0};double near=9;bool ring[24]={};
-            for(uint32_t v:hand){F3 q=simd_mul(m,simd_make_float4(p[2*v].xyz,1)).xyz-bar.a;float s=simd_dot(q,axis);if(s<0||s>simd_distance(bar.a,bar.b))continue;
+            for(uint32_t v:hand){F3 q=simd_mul(m,simd_make_float4(p(v),1)).xyz-bar.a;float s=simd_dot(q,axis);if(s<0||s>simd_distance(bar.a,bar.b))continue;
                 q-=axis*s;double d=simd_length(q)-bar.r;near=std::min(near,d);t.deep=std::max(t.deep,-d);if(d<.014)ring[int((std::atan2(simd_dot(q,simd_cross(axis,up)),simd_dot(q,up))/M_PI+1)*12)%24]=true;}
             t.gap=std::max(t.gap,near);t.wrap=std::min(t.wrap,15.*std::count(ring,ring+24,true));
             F3 tip=simd_mul(gear.simdWorldTransform,simd_make_float4(bar.tip,1)).xyz;V at{tip.x,tip.y,tip.z};t.tip=std::max(t.tip,Route::height(at)-at.y);

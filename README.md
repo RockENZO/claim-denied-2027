@@ -281,12 +281,19 @@ ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix
 # Windowed, 30 warm-up updates and 121 sampled updates per mode.
 # SceneKit didRenderScene intervals include scheduling, not GPU duration or display refresh.
 "$app" --lighting
-# Air Mail only. Uses a dedicated SCNRenderer + Metal layer, without the HUD.
-# Keep the window visible. Exit 2 means Metal could not provide enough presentation
-# timestamps. GPU duration and renderer callbacks still print separately.
+# Real presentation times for one event: checkout, duel, downhill, airmail (default), rushhour, riot, parole or district.
+# Uses a dedicated SCNRenderer + Metal layer and does physics, posing, graphics and drawing on one thread, one after the
+# other. The game draws on SceneKit's own thread, so it has more room than this. Keep the window visible and in front.
+# Exit 2 means Metal could not provide enough presentation timestamps.
 "$app" --present
+"$app" --present parole
 "$app" --present face full  # Tow with a live portrait every frame
-"$app" --present face       # Same Metal pass with adaptive portrait reuse
+"$app" --present face       # Tow with adaptive portrait reuse, as in the game
+# Where a frame goes, off screen, so it also works behind the lock screen: physics, posing, graphics, encoding, GPU.
+"$app" --pace                # every event, or add one name and a number of frames
+"$app" --pace draws rushhour # how many pieces the set hands SceneKit, and which branches they come from
+"$app" --pace stills parole  # five fixed frames in .build/pace/, for comparing two builds pixel by pixel
+"$app" --pace ink            # kept lettering against freshly drawn lettering
 # The whole 940 m tow in real time, one line per street.
 "$app" --lighting street
 # Air Mail's block from fixed cameras: yards, the five passers-by, one of them getting up (0-4).

@@ -534,8 +534,39 @@ static Clasp onRim(int side,V hub,double rake,double ring,double angle,float tur
     return c;
 }
 // Cloth and shoe leather this close to the sole (height in bind space) are held by the floor, not by the shin above.
+// SceneKit works out tangents for every mesh that comes without them, on one core, each time a body is drawn in a new
+// pose. They only turn with the skin, so each scan gets its own once, at rest: xyz along the picture's u, w its hand.
+struct Grain {NSData *mesh=nil;std::vector<simd_float4> at;};
+static const std::vector<simd_float4>& grainOf(NSData *mesh,SCNGeometryElement *faces,SCNGeometryElement *more=nil){
+    static std::map<const void*,Grain> known;auto &g=known[(__bridge const void*)mesh];if(g.mesh)return g.at;
+    g.mesh=mesh;auto v=(const float*)mesh.bytes;const size_t n=mesh.length/52;std::vector<F3> along(n,F3{}),across(n,F3{});
+    for(SCNGeometryElement *el in more?@[faces,more]:@[faces]){
+        assert(el.bytesPerIndex==4&&el.primitiveType==SCNGeometryPrimitiveTypeTriangles);auto tri=(const uint32_t*)el.data.bytes;
+        for(NSInteger i=0;i<el.primitiveCount;i++,tri+=3){
+            const float *a=v+13*tri[0],*b=v+13*tri[1],*c=v+13*tri[2];
+            F3 p=F3{b[0],b[1],b[2]}-F3{a[0],a[1],a[2]},q=F3{c[0],c[1],c[2]}-F3{a[0],a[1],a[2]};
+            const float s1=b[6]-a[6],t1=b[7]-a[7],s2=c[6]-a[6],t2=c[7]-a[7],area=s1*t2-s2*t1;if(std::abs(area)<1e-14f)continue;
+            F3 u=(p*t2-q*t1)/area,w=(q*s1-p*s2)/area;
+            for(int k=0;k<3;k++){along[tri[k]]+=u;across[tri[k]]+=w;}
+        }
+    }
+    g.at.resize(n);
+    for(size_t i=0;i<n;i++){
+        const float *q=v+13*i;F3 up={q[3],q[4],q[5]};up=simd_length_squared(up)>1e-12f?simd_normalize(up):F3{0,1,0};
+        F3 t=along[i]-up*simd_dot(up,along[i]);
+        if(simd_length_squared(t)<1e-16f)t=simd_cross(up,std::abs(up.x)<.9f?F3{1,0,0}:F3{0,1,0});
+        t=simd_normalize(t);g.at[i]=simd_make_float4(t,simd_dot(simd_cross(up,t),across[i])<0?-1:1);
+    }
+    return g.at;
+}
 static float gripped(float y){float t=std::clamp((.085f-y)/.045f,0.f,1.f);return t*t*(3-2*t);}
 static bool inSack(const float *v){return v[2]<-.125f&&v[1]>1.f&&v[1]<1.75f&&!(v[1]>1.6f&&v[2]>-.16f);}
+// A posed figure is new every frame. Written straight into memory the graphics chip reads, it need not be copied again
+// while SceneKit draws. The mesh holds on to its buffer, so a frame still being drawn is never written over.
+static id<MTLBuffer> skinRoom(int count){static id<MTLDevice> chip=MTLCreateSystemDefaultDevice();return [chip newBufferWithLength:std::max(1,count)*48 options:MTLResourceStorageModeShared];}
+static SCNGeometrySource *skinLane(id<MTLBuffer> room,NSString *kind,int offset,int parts,int count){
+    return [SCNGeometrySource geometrySourceWithBuffer:room vertexFormat:parts==4?MTLVertexFormatFloat4:MTLVertexFormatFloat3 semantic:kind vertexCount:count dataOffset:offset dataStride:48];
+}
 static void deform(SCNNode *target,SCNMaterial *material,float strain,float blink,int style,bool cast=false,float size=1,Lead *lead=nullptr){
     bool own=cast&&independent(style);
     NSData *mesh=own?ownBody[style].data:sourceData;
@@ -553,9 +584,10 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
     }
     const int kind=own?style:0;
     int count=int(mesh.length/52);
-    NSMutableData *out=[NSMutableData dataWithLength:count*32];
-    auto dst=(simd_float4*)out.mutableBytes;
-    auto mesh0=(const float*)(extra.shape?:fittedMesh(style,cast)).bytes;
+    auto out=skinRoom(count);
+    auto dst=(simd_float4*)out.contents;
+    NSData *shape=extra.shape?:fittedMesh(style,cast);auto mesh0=(const float*)shape.bytes;
+    const auto *grain=grainOf(shape,own?ownBody[style].element:element,own?ownBody[style].painted:paintedEyes).data();
     const Palm *hands[2]={};float curl[2]={};F3 sag[2]={};
     for(int s=0;s<2;s++)if(auto &c=clasped[s];c.turn>0||c.close>0){
         hands[s]=&palmOf(own?style:-1,s);
@@ -595,7 +627,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         float inv=1.f/std::sqrt(std::max(1e-10f,simd_length_squared(r)));
         auto rotation=simd_quaternion(r*inv);
         F3 translation=simd_mul(simd_quaternion(d*inv),simd_conjugate(rotation)).vector.xyz*2.f;
-        F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]},facing={src[3],src[4],src[5]};
+        F3 rest=heavy?build(src,bulk):F3{src[0],src[1],src[2]},facing={src[3],src[4],src[5]},weave=grain[i].xyz;
         if((ids[0]==15||ids[0]==23)&&hands[ids[0]==23]){
             // Past the knuckles the hand follows an arc about the rail instead of a straight line.
             // The thumb comes up beside the index finger first and goes over the top with the rest.
@@ -615,7 +647,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
             if(u>0){
                 float a=u*k,r=1/k-up;
                 rest+=h.finger*(r*std::sin(a)-u)+h.palm*(1/k-r*std::cos(a)-up);
-                facing=simd_act(simd_quaternion(a,simd_cross(h.finger,h.palm)),facing);
+                auto bend=simd_quaternion(a,simd_cross(h.finger,h.palm));facing=simd_act(bend,facing);weave=simd_act(bend,weave);
             }
             // A steering wheel curves away under the outer fingers.
             if(c.bend>0){float t=simd_dot(d,h.thumb);rest+=sag[ids[0]==23]*std::min(t*t,.0036f)*ramp((simd_dot(d,h.finger)/h.length-.1f)/.3f);}
@@ -647,15 +679,15 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
             const float away=simd_length(out);if(away<b.radius&&away>.3f*b.radius)v+=out/away*((b.radius-away)*b.press);
         }
         F3 n=simd_normalize(simd_act(rotation,facing));
-        dst[2*i]=simd_make_float4(v,1);dst[2*i+1]=simd_make_float4(n,0);
+        dst[3*i]=simd_make_float4(v,1);dst[3*i+1]=simd_make_float4(n,0);dst[3*i+2]=simd_make_float4(simd_act(rotation,weave),grain[i].w);
     }
     };
     constexpr int pieces=8;auto *work=&skinRange;
     dispatch_apply(pieces,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^(size_t k){(*work)(int(count*k/pieces),int(count*(k+1)/pieces));});
-    auto input=[&](NSString *kind,int offset){
-        return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
+    auto input=[&](NSString *kind,int offset,int parts=3){
+        return skinLane(out,kind,offset,parts,count);
     };
-    auto sources=[NSMutableArray arrayWithObjects:input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),own?ownBody[style].uv:texcoords,nil];
+    auto sources=[NSMutableArray arrayWithObjects:input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),input(SCNGeometrySourceSemanticTangent,32,4),own?ownBody[style].uv:texcoords,nil];
     auto shown=[NSMutableArray arrayWithObject:own?ownBody[style].element:element];
     const bool working=lead&&lead->close;
     if(auto eyes=own?ownBody[style].painted:paintedEyes;eyes&&!working)[shown addObject:eyes];

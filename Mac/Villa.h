@@ -62,8 +62,8 @@ static SCNNode *hillsRoom(){
     }
     // Leather reading pouf. Top is 45 cm above the floor.
     node(r,[SCNCylinder cylinderWithRadius:.353 height:.12],{-1.78,.091,1.95},bronze);
-    auto set=r.flattenedClone;
-    [set addChildNode:soft.flattenedClone];[set addChildNode:terrace()];
+    auto set=fused(r);
+    [set addChildNode:fused(soft)];[set addChildNode:terrace()];
     // Fixed glazing right of the opening, and the slid panel parked over the bay on its left.
     pane(set,{(District::doorRight+2.55)/2,1.70,-3.555},2.55-District::doorRight,3.18,.45);
     fourthWall(set);

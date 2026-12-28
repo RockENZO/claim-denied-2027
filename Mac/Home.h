@@ -134,8 +134,8 @@ static SCNNode *rental(){
         for(int i=0;i<5;i++)box(room,{-2.19,.544+i*.047,.91},{.34,.046,.19},i%2?0x333339:0xbe553a).eulerAngles=xyz({0,.22*i,0});
         plant({1.69,0,-2.43},.82);
     }
-    auto set=room.flattenedClone;
-    [set addChildNode:soft.flattenedClone];
+    auto set=fused(room);
+    [set addChildNode:fused(soft)];
     fourthWall(set);
     pane(set,{centre,(sill+2.95)*.5,-2.86},width,2.95-sill,.45);
     spill(set,{-.99,1.31,-2.966},1.49,2.07,0,.43);

@@ -78,7 +78,7 @@ static void road(SCNNode *stage){
     }
     for(double x=-half+2;x<half;x+=6)box(set,{x,deck+.18,z},{3,.02,.12},0xe3b23c);
     for(double x:{-15.,-5.,5.,15.}){double h=Canyon::ground(std::clamp(x,-14.,14.),z)-1;box(set,{x,(h+deck)*.5,z},{1.1,deck-h,1.6},0xb3a690);}
-    [stage addChildNode:set.flattenedClone];
+    [stage addChildNode:fused(set)];
 }
 static void make(SCNNode *stage){
     [stage addChildNode:slabNode()];
@@ -96,7 +96,7 @@ static void make(SCNNode *stage){
         for(int k=0;k<4;k++){auto s=prop(set,@"Boulder",pale,q+V{.12*std::sin(i+k*2.),up[k],.1*std::cos(i*2.+k)});s.scale=xyz({size[k],1.35,size[k]});s.eulerAngles=xyz({0,i+k*1.3,0});}
         i++;
     }
-    [stage addChildNode:set.flattenedClone];road(stage);
+    [stage addChildNode:fused(set)];road(stage);
     // What the weather has left on the slab, and what grows round it.
     auto grit=skin(@"namaqualand_boulder_03_diff_1k",@"namaqualand_boulder_03_nor_gl_1k");auto rubble=[SCNNode node];
     for(int k=0;k<46;k++){
@@ -107,7 +107,7 @@ static void make(SCNNode *stage){
     constexpr double brush[][3]={{-2.35,.35,.62},{-2.75,1.7,.85},{3.55,.35,.7},{3.75,1.9,.9},{2.3,-.95,.42},{-1.75,-.55,.38}};
     for(int k=0;k<6;k++)for(int j=0;j<3;j++){auto n=prop(rubble,[NSString stringWithFormat:@"Shrub%d",j],skin(@"wild_rooibos_bush_diff_1k",nil,j==2?nil:@"wild_rooibos_bush_opacity"),{brush[k][0],Canyon::ground(brush[k][0],brush[k][1])-.03,brush[k][1]});
         double s=brush[k][2];n.scale=xyz({s,s,s});n.eulerAngles=xyz({0,k*2.1,0});}
-    [stage addChildNode:rubble.flattenedClone];
+    [stage addChildNode:fused(rubble)];
     boss=node(stage,nil,{0,Canyon::slab,0},0);boss.name=@"boss";
     if(!overalls){overalls=[fabric copy];overalls.shaderModifiers=nil;overalls.multiply.contents=NSColor.whiteColor;overalls.diffuse.contents=Stagehand::figure(true).paint;overalls.normal.intensity=.3;}
     beanie=node(boss,nil,{},0);

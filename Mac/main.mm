@@ -42,6 +42,7 @@ static SCNCamera *showLens(){
     camera.screenSpaceAmbientOcclusionBias=.025;
     return camera;
 }
+#include "Fuse.h"
 static void nightFollow(V at,V toward);   // keeps the night lamp on the performer, NightSets.h
 static double onAir();                    // how dark the take on screen is, 0 by day
 #include "Runner.h"
@@ -256,7 +257,7 @@ static void drawPlayback(){
 @implementation HUD
 -(BOOL)isFlipped{return YES;}
 -(void)drawRect:(NSRect)rect{
-
+    struct Sitting{Sitting(NSWindow *w){Ink::open(Ink::forced?:w.backingScaleFactor,w.colorSpace);}~Sitting(){Ink::close();}} sitting(self.window);
     NSAffineTransform *scale=[NSAffineTransform transform];[scale scaleXBy:self.bounds.size.width/1280 yBy:self.bounds.size.height/720];[scale concat];
     if(prints)pageBase=CGContextGetCTM(NSGraphicsContext.currentContext.CGContext);
     if(life.unconscious()){FinalTake::draw();return;}
@@ -704,6 +705,7 @@ static bool resultVisible(){
     return acc;
 }
 @end
+#include "PaceCheck.h"
 #include "LightingCheck.h"
 #include "BoothCheck.h"
 #include "ScreenCheck.h"
@@ -772,6 +774,7 @@ int main(int argc,char**argv){@autoreleasepool{
         if(argc>2&&!strcmp(argv[2],"crew"))return argc>3&&!strcmp(argv[3],"shots")?Crew::shots(view):Crew::run(view,argc>3?argv[3]:nullptr);
         assert(n>0&&k>=0&&k<n);return Contact::run(view,shots,only,k,n);
     }
+    if(argc>1&&!strcmp(argv[1],"--pace"))return Pace::run(view,argc,argv);
     if(argc>1&&!strcmp(argv[1],"--booth"))return boothCheck(view);
     if(argc>1&&!strcmp(argv[1],"--nights"))return nightCheck(view,argc,argv);
     if(argc>1&&!strcmp(argv[1],"--cuts"))return screenCheck(view,true);
@@ -780,8 +783,10 @@ int main(int argc,char**argv){@autoreleasepool{
     if(argc>1&&!strcmp(argv[1],"--layout"))return layoutCheck(view,argc>2?atof(argv[2]):0);
     if(argc>1&&!strcmp(argv[1],"--present")){
         bool portrait=argc>2&&!strcmp(argv[2],"face");
-        FaceCam::adaptive=portrait&&!(argc>3&&!strcmp(argv[3],"full"));
-        return checkLaunch(app,window,view,portrait);
+        FaceCam::adaptive=!(portrait&&argc>3&&!strcmp(argv[3],"full"));
+        const char *name=portrait?"rushhour":argc>2?argv[2]:"airmail";
+        for(auto &t:Pace::takes)if(!strcmp(t.name,name))return checkLaunch(app,window,view,t,portrait);
+        fprintf(stderr,"No event called %s\n",name);return 1;
     }
     if(argc>1&&!strcmp(argv[1],"--golf")){
         assert(!saveEnabled);motion.enabled=false;motion.reveal=0;
@@ -1832,11 +1837,11 @@ int main(int argc,char**argv){@autoreleasepool{
                 Route r(78);V at=r.p+r.right*6.2;V kept=tow.board;tow.board=at+r.right*-9;syncTow();tow.board=kept;
                 if(tow.kerb.grudge[who]>0){
                     auto geom=[folk[who].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;
-                    auto pts=(const simd_float4*)geom.data.bytes;
+                    auto pts=(const char*)geom.data.bytes+geom.dataOffset;
                     for(auto &indices:sole){
                         double gap=99;
                         for(size_t j:indices){
-                            auto q=pts[2*j];V v=w.p+V{q.x,q.y,q.z};
+                            auto q=*(const simd_float4*)(pts+j*geom.dataStride);V v=w.p+V{q.x,q.y,q.z};
                             gap=std::min(gap,v.y-Route::height(v));
                         }
                         planted++;shoeGap=std::max(shoeGap,gap);shoeSink=std::max(shoeSink,-gap);
@@ -1955,8 +1960,8 @@ int main(int argc,char**argv){@autoreleasepool{
         auto carry=[&](V at,V speed){hill.press();hill.step(0,0);hill.launch();hill.state=Canyon::Flying;hill.stroke=1;hill.time=2;V shift=at-hill.man.body[0];
             for(int k=0;k<11;k++){hill.man.body[k]=hill.man.body[k]+shift;hill.man.prev[k]=hill.man.body[k]-speed*dt;}};
         // Lowest point of the skinned mesh above the ground beneath it: shows floating or buried shoes.
-        auto sole=[&](int i){auto data=[locals[i].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;auto v=(const float*)data.data.bytes;double low=9;
-            for(long k=0;k<data.vectorCount;k++)low=std::min(low,double(v[8*k+1]));auto &w=hill.yard.people[i];return (w.p.y+low-Yard::ground(w.p.x,w.p.z))*1000;};
+        auto sole=[&](int i){auto data=[locals[i].geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject;auto v=(const float*)data.data.bytes;const long step=data.dataStride/4;double low=9;
+            for(long k=0;k<data.vectorCount;k++)low=std::min(low,double(v[step*k+1]));auto &w=hill.yard.people[i];return (w.p.y+low-Yard::ground(w.p.x,w.p.z))*1000;};
         if([what isEqualToString:@"yards"]){
             carry({0,12,-30},{});
             shoot(@"shop",{-1.6,3.4,-43.4},{.9,.4,-50.8},46);shoot(@"hedge",{6,3.0,-12.6},{7.6,.6,-21.4},50);shoot(@"pool",{1,3.4,-35.6},{.5,.5,-44.4},58);
@@ -2234,7 +2239,7 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
-    FaceCam::adaptive=true;
+    FaceCam::adaptive=Ink::live=true;
     saveEnabled=true;loadSaves();
     if(life.unconscious())blackout=0;
     else if(savedRoom>=0)[view enterTown];

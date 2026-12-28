@@ -78,7 +78,7 @@ static void makeStreet(){
         if(!n)n=node(stage,nil,{},0);
         return n;
     };
-    auto merge=[&](SCNNode *n){[stage addChildNode:n.flattenedClone];[n removeFromParentNode];};
+    auto merge=[&](SCNNode *n){[stage addChildNode:fused(n)];[n removeFromParentNode];};
     auto asphalt=skin(@"asphalt_02_diff_1k",@"asphalt_02_nor_gl_1k");
     repeatMap(asphalt.diffuse,surface(@"asphalt_02_diff_1k"),88,56);
     repeatMap(asphalt.normal,surface(@"asphalt_02_nor_gl_1k"),88,56);
@@ -253,7 +253,7 @@ static void makeStreet(){
             double h=1.23+.29*sin(j*7+s);
             sapling.scale=xyz({h,h,h});
         }
-        [stage addChildNode:batch.flattenedClone];[batch removeFromParentNode];
+        [stage addChildNode:fused(batch)];[batch removeFromParentNode];
     };
     // Houses wherever the tow can see them.
     for(int i=0;i<5;i++){

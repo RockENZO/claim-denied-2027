@@ -92,7 +92,7 @@ static void makeArena(){
             for(double y=top-1;y>-44;y-=3.33)box(block,{0,y,-4.16},{16,.82,.28},0xaca696);
         }
     }
-    [stage addChildNode:city.flattenedClone];[city removeFromParentNode];
+    [stage addChildNode:fused(city)];[city removeFromParentNode];
     for(int k=0;k<24;k++){
         auto n=vents[k]=node(stage,nil,Bumper::prop(k),0);
         box(n,{0,.29,0},{.73,.58,.73},0xa7a6a2,.04);

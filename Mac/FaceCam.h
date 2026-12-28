@@ -117,9 +117,10 @@ static void pose(float injury){
     Cut &c=cutFor(look);
     const FaceMap &map=independent(look)?ownBody[look].map:runnerMap;
     int keptCount=int(c.kept.size());
-    auto src=(const float*)fittedMesh(look,true).bytes;
-    NSMutableData *out=[NSMutableData dataWithLength:keptCount*32];
-    auto dst=(simd_float4*)out.mutableBytes;
+    const bool own=independent(look);NSData *shape=fittedMesh(look,true);auto src=(const float*)shape.bytes;
+    const auto *grain=grainOf(shape,own?ownBody[look].element:element,own?ownBody[look].painted:paintedEyes).data();
+    auto out=skinRoom(keptCount);
+    auto dst=(simd_float4*)out.contents;
     NSMutableData *colors=injury>0?[NSMutableData dataWithLength:keptCount*sizeof(simd_float4)]:nil;
     auto color=(simd_float4*)colors.mutableBytes;
     for(int i=0;i<keptCount;i++){
@@ -131,7 +132,8 @@ static void pose(float injury){
         p.y+=chest*.0032f*breath;p.z+=chest*std::max(0.f,v[2])*.012f*breath;
         auto q=partial[int(c.neck[i]*steps+.5f)];
         p=simd_act(q,p-pivot)+pivot;n=simd_act(q,n);
-        dst[2*i]=simd_make_float4(p,1);dst[2*i+1]=simd_make_float4(n,0);
+        const auto t=grain[c.kept[i]];
+        dst[3*i]=simd_make_float4(p,1);dst[3*i+1]=simd_make_float4(n,0);dst[3*i+2]=simd_make_float4(simd_act(q,t.xyz),t.w);
     }
     // Update the shading over the moving jaw, lids and cheeks. Retain the
     // original scan normals at UV splits and on almost stationary skin.
@@ -140,21 +142,21 @@ static void pose(float injury){
         std::vector<F3> normals(keptCount,F3{});
         auto tri=(const uint32_t*)c.triangles.data.bytes;
         for(NSInteger i=0;i<c.triangles.primitiveCount;i++,tri+=3){
-            F3 a=dst[2*tri[0]].xyz,b=dst[2*tri[1]].xyz,d=dst[2*tri[2]].xyz;
+            F3 a=dst[3*tri[0]].xyz,b=dst[3*tri[1]].xyz,d=dst[3*tri[2]].xyz;
             F3 normal=simd_cross(b-a,d-a);
             for(int j=0;j<3;j++)normals[tri[j]]+=normal;
         }
         for(int i=0;i<keptCount;i++){
-            if(simd_length_squared(normals[i])<1e-18f||dst[2*i].y<1.47f)continue;
-            F3 n=dst[2*i+1].xyz,t=simd_normalize(normals[i]);
+            if(simd_length_squared(normals[i])<1e-18f||dst[3*i].y<1.47f)continue;
+            F3 n=dst[3*i+1].xyz,t=simd_normalize(normals[i]);
             if(simd_dot(n,t)<0)t=-t;
-            dst[2*i+1]=simd_make_float4(simd_normalize(simd_mix(n,t,blend)),0);
+            dst[3*i+1]=simd_make_float4(simd_normalize(simd_mix(n,t,blend)),0);
         }
     }
-    auto input=[&](NSString *kind,int offset){
-        return [SCNGeometrySource geometrySourceWithData:out semantic:kind vectorCount:keptCount floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:offset dataStride:32];
+    auto input=[&](NSString *kind,int offset,int parts=3){
+        return skinLane(out,kind,offset,parts,keptCount);
     };
-    auto sources=[NSMutableArray arrayWithObjects:input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),c.uv,nil];
+    auto sources=[NSMutableArray arrayWithObjects:input(SCNGeometrySourceSemanticVertex,0),input(SCNGeometrySourceSemanticNormal,16),input(SCNGeometrySourceSemanticTangent,32,4),c.uv,nil];
     if(colors)[sources addObject:[SCNGeometrySource geometrySourceWithData:colors semantic:SCNGeometrySourceSemanticColor
         vectorCount:keptCount floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16]];
     auto geo=[SCNGeometry geometryWithSources:sources elements:@[c.triangles]];

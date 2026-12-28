@@ -69,7 +69,7 @@ static SCNNode *terrace(){
     node(r,[SCNCylinder cylinderWithRadius:.2 height:.03],{-3.53,.43,-3.98},0x3f342c);
     node(r,[SCNCylinder cylinderWithRadius:.02 height:.42],{-3.53,.21,-3.98},bronze);
     node(r,[SCNCylinder cylinderWithRadius:.036 height:.09],{-3.57,.49,-3.95},0xd8cdb6);
-    auto deck=r.flattenedClone;[deck addChildNode:soft.flattenedClone];
+    auto deck=fused(r);[deck addChildNode:fused(soft)];
     unmirrored(deck,true);return deck;
 }
 // Gas and water, synthesised like the shoe scrape. Seamless two second loops.

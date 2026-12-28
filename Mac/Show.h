@@ -147,7 +147,7 @@ static void drawNotes(const Canyon &h){
         auto &n=h.notes[k%4];double age=h.time-n.at;if(n.kind<0||age>3.2)continue;
         double fade=std::clamp((3.2-age)*1.6,0.,1.)*(1-.2*shown)*(shown?1:1-push);
         NSString *line=n.kind==0?injuryName(n.id,n.power,k):n.kind==4?@"road rash":n.kind==1?[NSString stringWithFormat:@"smashed %@",@(Yard::spec(std::max(0,n.id)).name)]:n.kind==3?metName(n.id):goalName(n.id);
-        auto look=[NSGraphicsContext currentContext];[look saveGraphicsState];CGContextSetAlpha(look.CGContext,fade);
+        Ink::Fresh fresh;auto look=[NSGraphicsContext currentContext];[look saveGraphicsState];CGContextSetAlpha(look.CGContext,fade);
         type(line,640,548+29*(shown-push),25,n.kind==0||n.kind==4?white:n.kind==1?0xffd75e:n.kind==3?0xff9268:lime,.5,@"HelveticaNeue-Bold");[look restoreGraphicsState];
         shown++;
     }

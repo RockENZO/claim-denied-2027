@@ -96,8 +96,8 @@ static void makeTown(){
     for(int i=0;i<4;i++)for(int k=-5;k<=5;k++)
         box(square,{k*.92,.01,-Career::blocks[i]-4},{.48,.009,2.6},0xd3d1c5);
     lampPosts(square,lit);
-    [stage addChildNode:square.flattenedClone];[square removeFromParentNode];
-    [lateLights addChildNode:lit.flattenedClone];
+    [stage addChildNode:fused(square)];[square removeFromParentNode];
+    [lateLights addChildNode:fused(lit)];
     curbLamp=roomLight(stage,{},0xffb765,0,9);
     resident=node(stage,nil,{},0);
     footShadow=node(stage,nil,{},0);

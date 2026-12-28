@@ -67,7 +67,7 @@ static void bungalow(SCNNode *parent,V site,double yaw,int variant){
     auto chimney=box(lot,{3.6,4.33,-.8},{.83,2.1,.81},white);
     repeatMap(chimney.geometry.firstMaterial.diffuse,surface(@"Brick"),.6,1.5);
     box(lot,{3.6,5.39,-.8},{.98,.13,.95},0x625b55);
-    finished[variant%4]=lot.flattenedClone;
+    finished[variant%4]=fused(lot);
     auto built=[finished[variant%4] clone];built.name=@"bungalow";
     built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];
@@ -122,7 +122,7 @@ static void walkup(SCNNode *parent,V site,double yaw,int variant){
         box(lot,{-5.0,1.2,4.12},{.7,.5,.12},0x7d7f7c,.02);
         auto dish=pipe3(lot,{-4.6,6.67,-3.0},{-4.6,7.2,-3.0},.03,0xb9bbb8);(void)dish;
         oval(lot,{-4.6,7.35,-2.85},{.38,.38,.08},0xd9dad6);
-        finished[variant%2]=lot.flattenedClone;
+        finished[variant%2]=fused(lot);
     }
     auto built=[finished[variant%2] clone];built.name=@"walkup";built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];
@@ -143,7 +143,7 @@ static void shed(SCNNode *parent,V site,double yaw,int variant){
         box(lot,{.2,.95,1.23},{1.0,1.85,.05},0x4e3b2f);box(lot,{.58,1.0,1.27},{.06,.12,.04},0xb3a47a);
         box(lot,{-.95,1.45,1.23},{.5,.4,.05},0x34424a);
         box(lot,{0,.04,1.7},{1.1,.08,1.0},0xa49d90);                 // a slab at the door
-        finished[variant%3]=lot.flattenedClone;
+        finished[variant%3]=fused(lot);
     }
     auto built=[finished[variant%3] clone];built.position=xyz(site);built.eulerAngles=xyz({0,yaw,0});
     [parent addChildNode:built];

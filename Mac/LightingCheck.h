@@ -54,7 +54,7 @@ static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tou
         }
         view.delegate=nil;return tow.won()?0:1;
     }
-    for(int pass=0;pass<(faceTest?2:1);pass++)for(int mode:{18,19,20,21,23,22})@autoreleasepool{
+    for(int pass=0;pass<(faceTest?2:1);pass++)for(int mode:{18,19,20,21,23,22,26})@autoreleasepool{
         if(faceTest&&mode!=23)continue;
         if(faceTest){liveFaces=pass;helmet=false;}
         [view selectEvent:mode];
@@ -62,18 +62,21 @@ static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tou
         if(outdoors)hill.press();
         if(street)tow.jump();
         if(bumper)matchCars.phase=Bumper::Driving;
+        if(golf)roundGolf.phase=Golf::Drive;
         for(int frame=0;frame<=150;frame++)@autoreleasepool{
             if(frame==30){[probe reset];FaceCam::reused=FaceCam::renders=0;FaceCam::renderMs=0;}
             double begin=CACurrentMediaTime();
             for(int step=0;step<2;step++){
-                if(bumper)matchCars.step(0,1);
+                if(golf)roundGolf.step(sin(frame*.03)*.4,.8);
+                else if(bumper)matchCars.step(0,1);
                 else if(street)tow.step(0);
                 else if(outdoors){
                     if(mode==21&&frame==40&&!step)hill.launch();
                     hill.step(0,0);
                 }else match.step(game,0,false);
             }
-            if(bumper)syncArena();
+            if(golf)Links::sync();
+            else if(bumper)syncArena();
             else if(street)syncTow();
             else if(outdoors)syncHill();
             else syncScene(game);
@@ -94,7 +97,9 @@ static int lightingCheck(NSApplication *app,NSWindow *window,Play *view,bool tou
     return 0;
 }
 
-// A separate presentation probe for Air Mail. SCNView does not hand out its drawable.
+// --present [event] | --present face [full]
+// A separate presentation probe. SCNView does not hand out its drawable, so this one draws on the main thread, after the
+// physics, posing and graphics. The game draws beside them, so what it shows is never slower than what is printed here.
 // Match the launch above, but own the Metal pass so that presentedTime is observable.
 #import <QuartzCore/CAMetalLayer.h>
 static void printSample(const char *name,std::vector<double> sample){
@@ -103,18 +108,14 @@ static void printSample(const char *name,std::vector<double> sample){
     printf("%s: n=%zu median %.2f ms p95 %.2f ms max %.2f ms\n",name,sample.size(),
            sample[sample.size()/2],sample[(sample.size()*95-1)/100],sample.back());
 }
-static int checkLaunch(NSApplication *app,NSWindow *window,Play *view,bool portrait=false){
-    assert(!saveEnabled);
-    [app finishLaunching];[view selectEvent:portrait?23:21];
-    if(portrait){helmet=false;tow.jump();syncTow();}else hill.press();
+static int checkLaunch(NSApplication *app,NSWindow *window,Play *view,const Pace::Take &take,bool portrait=false){
+    assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;Ink::live=true;
+    [app finishLaunching];helmet=false;Pace::open(view,take);Pace::draw(take);
     auto layer=[CAMetalLayer layer];layer.device=view.device;
     if(!layer.device){fprintf(stderr,"No device\n");return 1;}
     NSView *screen=[[NSView alloc]initWithFrame:view.bounds];
     screen.layer=layer;screen.wantsLayer=YES;window.contentView=screen;
-    if(portrait){
-        auto hud=view.hud;[hud removeFromSuperview];hud.wantsLayer=YES;
-        [screen addSubview:hud];
-    }
+    auto hud=view.hud;[hud removeFromSuperview];hud.wantsLayer=YES;[screen addSubview:hud];
     [window center];[window makeKeyAndOrderFront:nil];[app activateIgnoringOtherApps:YES];[window display];
     [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.25]];
     // runUntilDate alone does not dispatch AppKit's queued activation events.
@@ -123,16 +124,15 @@ static int checkLaunch(NSApplication *app,NSWindow *window,Play *view,bool portr
             [app sendEvent:event];
         [app updateWindows];
     };
-    if(portrait){
-        for(int i=0;i<50&&(!window.isKeyWindow||!(window.occlusionState&NSWindowOcclusionStateVisible));i++){
-            pump();[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.02]];
-        }
-        printf("Display active %d key %d visible %d screen %d\n",app.isActive,window.isKeyWindow,window.isVisible,window.screen!=nil);
+    // Without this the window never learns that it is on screen.
+    for(int i=0;i<50&&(!window.isKeyWindow||!(window.occlusionState&NSWindowOcclusionStateVisible));i++){
+        pump();[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.02]];
     }
+    printf("Display active %d key %d visible %d screen %d\n",app.isActive,window.isKeyWindow,window.isVisible,window.screen!=nil);
     CGSize size=[screen convertRectToBacking:screen.bounds].size;
     layer.drawableSize=size;
     auto renderer=[SCNRenderer rendererWithDevice:layer.device options:nil];
-    renderer.scene=portrait?avenue:valley;renderer.pointOfView=portrait?chase:lens;
+    static SCNNode *eye;eye=view.pointOfView;renderer.scene=view.scene;renderer.pointOfView=eye;view.scene=nil;filming=[]{return eye;};
     auto queue=[layer.device newCommandQueue];
     auto target=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:layer.pixelFormat
         width:size.width height:size.height mipmapped:NO];
@@ -156,18 +156,13 @@ static int checkLaunch(NSApplication *app,NSWindow *window,Play *view,bool portr
     for(int frame=0;frame<=150;frame++)@autoreleasepool{
         if(frame==30){[probe reset];FaceCam::reused=FaceCam::renders=0;FaceCam::renderMs=0;}
         double start=CACurrentMediaTime();
-        if(portrait){
-            pump();tow.step(0);tow.step(0);syncTow();
-            double before=CACurrentMediaTime();
-            view.hud.needsDisplay=YES;[view.hud displayIfNeeded];
-            if(frame>=30){
-                hudTimes.push_back((CACurrentMediaTime()-before)*1000);
-                visible+=!!(window.occlusionState&NSWindowOcclusionStateVisible);
-                front+=app.isActive&&window.isKeyWindow;
-            }
-        }else{
-            if(frame==40)hill.launch();
-            hill.step(0,0);hill.step(0,0);syncHill();
+        pump();Pace::play(take,frame);Pace::draw(take);
+        double before=CACurrentMediaTime();
+        view.hud.needsDisplay=YES;[view.hud displayIfNeeded];
+        if(frame>=30){
+            hudTimes.push_back((CACurrentMediaTime()-before)*1000);
+            visible+=!!(window.occlusionState&NSWindowOcclusionStateVisible);
+            front+=app.isActive&&window.isKeyWindow;
         }
         [SCNTransaction flush];
         double ready=CACurrentMediaTime();
@@ -197,32 +192,32 @@ static int checkLaunch(NSApplication *app,NSWindow *window,Play *view,bool portr
             }];
         }
         [buffer presentDrawable:drawable];[buffer commit];output.resolveTexture=nil;
-        double left=1./60-(CACurrentMediaTime()-start);
-        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:std::max(.001,left)]];
+        // The next drawable keeps time with the screen. A sleep of our own would drift past every few refreshes.
+        [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.0005]];
     }
     for(int i=0;i<100&&dispatch_group_wait(group,DISPATCH_TIME_NOW);i++)
         [NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.01]];
     if(dispatch_group_wait(group,DISPATCH_TIME_NOW)||gpu.size()!=121||callbacks!=121)return 1;
     printSample("physics + sync",update);printSample("drawable wait",wait);
     printSample("CPU encode",encode);printSample("GPU duration",gpu);
-    if(portrait){
-        printSample("HUD incl. portrait",hudTimes);
-        printf("Face visible %d/121 foreground %d/121 snapshots %d mean %.2f ms\n",visible,front,FaceCam::renders,FaceCam::renderMs/std::max(1,FaceCam::renders));
+    printSample("HUD incl. portrait",hudTimes);
+    {
+        printf("Window visible %d/121 foreground %d/121 snapshots %d mean %.2f ms\n",visible,front,FaceCam::renders,FaceCam::renderMs/std::max(1,FaceCam::renders));
         printf("reused %d\n",FaceCam::reused);
-        if(!FaceCam::renders)return 1;
+        if(portrait&&!FaceCam::renders)return 1;
     }
     if(times.count<3){
         fprintf(stderr,"Presentation unavailable: %lu timestamps, %lu callbacks, window visible=%d\n",
                 (unsigned long)times.count,(unsigned long)callbacks,int((window.occlusionState&NSWindowOcclusionStateVisible)!=0));
-        [probe report:portrait?23:21];return 2;
+        [probe report:take.key];return 2;
     }
     [times sortUsingSelector:@selector(compare:)];
     std::vector<double> shown;
     for(NSUInteger i=1;i<times.count;i++)shown.push_back((times[i].doubleValue-times[i-1].doubleValue)*1000);
-    printf("%s %s %.0fx%.0f MSAA4, %lu/121 presented\n",portrait?"Tow":"Air Mail",layer.device.name.UTF8String,size.width,size.height,(unsigned long)times.count);
+    printf("%s %s %.0fx%.0f MSAA4, %lu/121 presented\n",take.name,layer.device.name.UTF8String,size.width,size.height,(unsigned long)times.count);
     printSample("presentation intervals",shown);
     printf("mean %.2f fps, >25 ms %zu/%zu\n",shown.size()/(times.lastObject.doubleValue-times.firstObject.doubleValue),
         size_t(std::count_if(shown.begin(),shown.end(),[](double d){return d>25;})),shown.size());
-    if(portrait&&(visible!=121||front!=121||times.count!=121))return 2;
-    return [probe report:portrait?23:21]?0:1;
+    if((visible!=121||front!=121||times.count!=121))return 2;
+    return [probe report:take.key]?0:1;
 }

@@ -1,0 +1,132 @@
+// --pace [event] [frames] [face] | --pace stills [event] | --pace draws [event] | --pace ink | --pace window
+// Where a frame goes, off screen, with the same fixed run of play every time: physics, posing, broadcast graphics,
+// SceneKit's encoding and Metal's own clock. It needs no visible window, so it also works behind the lock screen.
+// Nothing overlaps here, so the parts add up to more than the game waits for: it draws on SceneKit's own thread.
+namespace Pace {
+struct Take {const char *name;int key;int from;};
+static const Take takes[]={{"checkout",18,0},{"duel",19,0},{"downhill",20,0},{"airmail",21,0},{"rushhour",23,0},{"riot",22,0},{"parole",26,0},{"district",0,0}};
+static double middle(std::vector<double> v,double u=.5){if(v.empty())return 0;std::sort(v.begin(),v.end());return v[size_t((v.size()-1)*u)];}
+// Two ticks of play, steered by the clock alone.
+static void play(const Take &t,int frame){
+    for(int k=0;k<2;k++){
+        if(t.key==18||t.key==19)match.step(game,0,t.key==19&&game.barGap()<3.4);
+        else if(t.key==20||t.key==21){if(t.key==21&&frame==40&&!k)hill.launch();hill.step(t.key==20?sin(-hill.time):0,0);}
+        else if(t.key==23){for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));}
+        else if(t.key==22)matchCars.step(0,1);
+        else if(t.key==26)roundGolf.step(sin(frame*.03)*.4,.8);
+        else{district.step(0,1,dt);passers.step(district,darkness()>=.5);}
+    }
+}
+static void draw(const Take &t){
+    if(t.key==18||t.key==19)syncScene(game);else if(t.key==20||t.key==21)syncHill();else if(t.key==23)syncTow();
+    else if(t.key==22)syncArena();else if(t.key==26)Links::sync();else syncTown();
+}
+static void open(Play *view,const Take &t){
+    if(!t.key){[view enterTown];return;}
+    [view selectEvent:t.key];
+    if(t.key<=19)game.phase=Game::Drive;else if(t.key<=21)hill.press();else if(t.key==23)tow.jump();
+    else if(t.key==22)matchCars.phase=Bumper::Driving;else roundGolf.phase=Golf::Drive;
+}
+// Which branches of a set hand SceneKit the most pieces. Counts everything not hidden, on screen or off.
+static int pieces(SCNNode *n){if(n.hidden)return 0;int sum=int(n.geometry.geometryElementCount);for(SCNNode *c in n.childNodes)sum+=pieces(c);return sum;}
+static void census(const Take &t,SCNNode *stage){
+    struct Row {int each,many;NSInteger at;};std::map<int,Row> rows;int total=0;NSInteger k=0;
+    for(SCNNode *n in stage.childNodes){int c=pieces(n);total+=c;auto &r=rows[-c];r.each=c;if(!r.many++)r.at=k;k++;}
+    printf("%s: %d pieces in %lu branches\n",t.name,total,(unsigned long)stage.childNodes.count);
+    std::vector<Row> top;for(auto &r:rows)top.push_back(r.second);
+    std::sort(top.begin(),top.end(),[](const Row &a,const Row &b){return a.each*a.many>b.each*b.many;});
+    for(size_t i=0;i<top.size()&&i<9;i++)printf("  %4d x %4d = %5d   first is branch %ld\n",top[i].many,top[i].each,top[i].many*top[i].each,(long)top[i].at);
+}
+// The kept lettering has to match freshly drawn lettering, on a plain screen and on a Retina one.
+static int inkCheck(Play *view){
+    liveFaces=false;Ink::rises=true;int worst=0,reused=0;
+    for(int density:{1,2})for(auto &t:takes){
+        [view.window setContentSize:NSMakeSize(1152,648)];town=false;open(view,t);Ink::forced=density;int off=0,most=0;long changed=0;double sum=0;
+        for(int f=0;f<150;f++){
+            play(t,f);if(f%50!=49)continue;draw(t);
+            auto page=[&]{
+                auto rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:1152*density pixelsHigh:648*density bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+                rep=[rep bitmapImageRepByRetaggingWithColorSpace:view.window.colorSpace]?:rep;rep.size=NSMakeSize(1152,648);
+                [view.hud cacheDisplayInRect:view.hud.bounds toBitmapImageRep:rep];return rep;
+            };
+            Ink::live=false;page();auto fresh=page();Ink::live=true;page();page();Ink::hits=0;auto kept=page();reused+=Ink::hits;off+=Ink::hits;
+            if(getenv("INK_DUMP"))for(auto r:{fresh,kept})[[r representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/ink-%d-%s-%03d-%d.png",density,t.name,f,r==kept] atomically:YES];
+            for(NSInteger y=0;y<fresh.pixelsHigh;y++){auto a=fresh.bitmapData+y*fresh.bytesPerRow,b=kept.bitmapData+y*kept.bytesPerRow;
+                for(NSInteger x=0;x<fresh.pixelsWide*4;x++)if(a[x]!=b[x]){changed++;sum+=std::abs(a[x]-b[x]);most=std::max(most,std::abs(a[x]-b[x]));}}
+        }
+        printf("%dx %-9s %3d lines kept, %6ld channel values differ, by %.2f on average and at most %d of 255\n",density,t.name,off,changed,sum/std::max(1l,changed),most);worst=std::max(worst,int(sum/1000));
+    }
+    // A glyph may land a fraction of a pixel aside; a shadow thrown the wrong way is a hundred times this.
+    return worst<=300&&reused>50?0:1;
+}
+// The real window, photographed with lettering drawn afresh and then with kept lettering. Same still moment.
+static int windowCheck(Play *view){
+    liveFaces=false;auto w=view.window;[NSApp finishLaunching];[w center];[w orderFront:nil];open(view,takes[4]);for(int f=0;f<50;f++)play(takes[4],f);draw(takes[4]);
+    auto page=[&](int n){
+        for(int i=0;i<3;i++){view.hud.needsDisplay=YES;[view.hud displayIfNeeded];[SCNTransaction flush];[CATransaction flush];[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:.4]];}
+        auto job=[NSTask launchedTaskWithLaunchPath:@"/usr/sbin/screencapture" arguments:@[@"-x",@"-o",@"-l",[NSString stringWithFormat:@"%ld",(long)w.windowNumber],[NSString stringWithFormat:@".build/window-%d.png",n]]];
+        [job waitUntilExit];return job.terminationStatus;
+    };
+    Ink::live=false;int bad=page(0);Ink::live=true;Ink::hits=0;bad|=page(1);printf("%d lines kept, capture status %d\n",Ink::hits,bad);return bad;
+}
+static int run(Play *view,int argc,char **argv){
+    if(argc>2&&!strcmp(argv[2],"window")){assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;helmet=false;return windowCheck(view);}
+    if(argc>2&&!strcmp(argv[2],"ink")){assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;helmet=false;return inkCheck(view);}
+    Ink::live=true;
+    assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;padUI=false;helmet=false;
+    const bool stills=argc>2&&!strcmp(argv[2],"stills");const bool count=argc>2&&!strcmp(argv[2],"draws");const char *only=nullptr;int frames=120;bool full=false;
+    for(int i=stills||count?3:2;i<argc;i++)if(isdigit(argv[i][0]))frames=std::max(10,atoi(argv[i]));else if(!strcmp(argv[i],"face"))full=true;else only=argv[i];
+    FaceCam::adaptive=!full&&!stills;view.rendersContinuously=NO;
+    const int wide=stills?1152:2304,high=stills?648:1296;auto device=view.device;auto queue=[device newCommandQueue];
+    auto kind=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:wide height:high mipmapped:NO];
+    kind.usage=MTLTextureUsageRenderTarget;kind.storageMode=MTLStorageModePrivate;auto flat=[device newTextureWithDescriptor:kind];
+    kind.textureType=MTLTextureType2DMultisample;kind.sampleCount=4;auto colour=[device newTextureWithDescriptor:kind];
+    kind.pixelFormat=MTLPixelFormatDepth32Float;auto depth=[device newTextureWithDescriptor:kind];
+    auto pass=[MTLRenderPassDescriptor renderPassDescriptor];auto ink=pass.colorAttachments[0];
+    ink.texture=colour;ink.resolveTexture=flat;ink.loadAction=MTLLoadActionClear;ink.storeAction=MTLStoreActionMultisampleResolve;
+    pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    auto page=[view.hud bitmapImageRepForCachingDisplayInRect:view.hud.bounds];
+    if(stills)[[NSFileManager defaultManager] createDirectoryAtPath:@".build/pace" withIntermediateDirectories:YES attributes:nil error:nil];
+    else if(!count)printf("%dx%d MSAA4, ms: median (p95)\n%-9s %14s %14s %14s %14s %14s   main+encode\n",wide,high,"","physics","posing","graphics","encode","GPU");
+    bool found=false;
+    for(auto &t:takes){
+        if(only&&strcmp(only,t.name))continue;
+        found=true;open(view,t);
+        if(count){for(int f=0;f<60;f++)play(t,f);draw(t);[SCNTransaction flush];census(t,view.scene.rootNode);continue;}
+        std::vector<double> part[5],sum;
+        // The hidden view draws on its own thread and would hold the scene's lock, so it lets go of it for the whole run.
+        SCNScene *shownScene=nil;static SCNNode *eye;
+        auto take=[&]{shownScene=view.scene;eye=view.pointOfView;view.scene=nil;};
+        draw(t);[SCNTransaction flush];take();auto before=filming;filming=[]{return eye;};
+        auto renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=shownScene;renderer.pointOfView=eye;
+        for(int f=0;f<frames+30;f++)@autoreleasepool{
+            double a=CACurrentMediaTime();play(t,f);
+            double b=CACurrentMediaTime();draw(t);[SCNTransaction flush];
+            double c=CACurrentMediaTime();if(!stills)[view.hud cacheDisplayInRect:view.hud.bounds toBitmapImageRep:page];
+            double d=CACurrentMediaTime();
+            if(stills&&f%30!=29)continue;
+            // A door can swap the scene in the middle of a run.
+            if(view.scene){take();renderer.scene=shownScene;renderer.pointOfView=eye;}
+            if(stills){
+                for(int k=0;k<2;k++)[renderer snapshotAtTime:100+f/60. withSize:CGSizeMake(wide,high) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+                auto pic=[renderer snapshotAtTime:100+f/60. withSize:CGSizeMake(wide,high) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+                auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/pace/%s-%03d.png",t.name,f] atomically:YES];
+                continue;
+            }
+            auto buffer=[queue commandBuffer];double from=CACurrentMediaTime();
+            [renderer renderAtTime:100+f/60. viewport:CGRectMake(0,0,wide,high) commandBuffer:buffer passDescriptor:pass];
+            double e=CACurrentMediaTime();[buffer commit];[buffer waitUntilCompleted];
+            if(f<30)continue;
+            const double spent[]={b-a,c-b,d-c,e-from,buffer.GPUEndTime-buffer.GPUStartTime};
+            for(int k=0;k<5;k++)part[k].push_back(spent[k]*1000);
+            sum.push_back((d-a+e-from)*1000);
+        }
+        renderer.scene=nil;view.scene=shownScene;view.pointOfView=eye;filming=before;
+        if(stills)continue;
+        printf("%-9s",t.name);for(auto &v:part)printf(" %6.2f (%5.2f)",middle(v),middle(v,.95));
+        printf("   %6.2f (%5.2f)\n",middle(sum),middle(sum,.95));fflush(stdout);
+    }
+    return found?0:1;
+}
+}
