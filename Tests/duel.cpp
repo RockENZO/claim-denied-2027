@@ -109,6 +109,24 @@ int main(){
         printf("marshal: %d late swings, stepped aside in %d | cart no closer than %.2f m, riders %.2f m | goes to %.2f m | planted slip %.4f m, joint step %.3f m, arm error %.1e | still moving at the end %d\n",
             runs,dodged,cartGap,riderGap,far,slip,jump,limb,unsettled);
         assert(cartGap>.5&&riderGap>.15&&dodged>runs/3&&far<=1.25&&slip<.012&&jump<.12&&limb<1e-6&&!unsettled);
+        // He has no collision of his own, so nobody may ever reach him: anything a hand on the controls could do, at random.
+        double body=9,cart=9;unsigned seed=20261230;auto roll=[&]{seed=seed*1664525u+1013904223u;return (seed>>8)/16777216.;};
+        for(int take=0;take<3000;take++){
+            Game g;Duel d;d.stature=.9+.2*roll();d.heft=.7+.7*roll();d.reset(g,true);d.round=1+take%3;d.setup(g);g.phase=Game::Drive;
+            const int hop=roll()<.4?int(180+roll()*300):-1,bail=roll()<.6?int(200+roll()*400):-1,flip=20+int(roll()*150),from=int(150+roll()*380);
+            const double brake=roll()<.4?1+roll()*8:-1;double axis=1;
+            for(int i=0;i<2600&&!d.settled;i++){
+                if(i%flip==0)axis=roll()<.65?1:roll()<.5?-1:0;
+                if(i==hop)g.mount();if(i==bail)g.eject(true);
+                d.step(g,i<from?0:axis,g.barGap()<brake);
+                auto &m=d.marshal;const bool near=(g.body[0]-m.w.p).len()<3,close=(g.cart-m.w.p).len()<2.5;if(!near&&!close)continue;
+                for(auto &n:People::limbs){
+                    if(near)for(auto &b:People::limbs)body=std::min(body,People::nearest(g.body[b.a],g.body[b.b],m.body[n.a],m.body[n.b]).gap-b.r*g.stature-n.r);
+                    if(close)for(double t:{0.,.5,1.}){V q=m.body[n.a]+(m.body[n.b]-m.body[n.a])*t-g.cart;cart=std::min(cart,std::hypot(std::max(0.,std::abs(q.x)-.339),std::max(0.,std::abs(q.z-.008)-.61))-n.r);}
+                }
+            }
+        }
+        printf("marshal: 3000 random takes, nobody closer than %.2f m, no cart closer than %.2f m\n",body,cart);assert(body>.10&&cart>.30);
         // A straight run leaves him where he is, but his hands still go up as the carts come past.
         Game g;Duel d;d.reset(g,true);g.phase=Game::Drive;double hands=0;
         for(int i=0;i<2600&&!d.settled;i++){d.step(g,0,false);if(g.phase==Game::Drive)hands=std::max(hands,d.marshal.shock);}

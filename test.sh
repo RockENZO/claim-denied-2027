@@ -50,3 +50,6 @@ clang++ -O2 -std=c++17 Tests/passers.cpp -o .build/passers
 
 clang++ -O2 -std=c++17 Tests/kickoff.cpp -o .build/kickoff
 .build/kickoff
+
+clang++ -O2 -std=c++17 Tests/sidestep.cpp -o .build/sidestep
+.build/sidestep

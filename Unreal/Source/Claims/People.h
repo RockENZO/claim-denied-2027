@@ -63,13 +63,21 @@ struct People {
         w.drift=w.drift+delta*std::min(1.,(speed>0?19.:15.)*dt/std::max(1e-8,delta.len()));
         return w.drift*dt;
     }
-    // apart: at least this much between the ankles, so a quick sidestep shuffles instead of crossing the legs. 0 leaves it to luck.
-    static void balance(Walker &w,Role role,V face,bool walking,double apart=0){
+    // apart: at least this much between the ankles, so a quick sidestep shuffles instead of crossing the legs. 0 leaves it to luck. stride: seconds per such step.
+    // Somebody on a stick takes small slow steps as it is, and keeps them.
+    static double shuffle(Role r){return r==Cane?0:.18;}
+    static void balance(Walker &w,Role role,V face,bool walking,double apart=0,double stride=.135){
         V right={-face.z,0,face.x},up={0,1,0};
         if(w.posed){
             double angle=std::atan2(w.side.x*right.z-w.side.z*right.x,dot(w.side,right));
             double turn=std::clamp(angle,-6*dt,6*dt);
             right=w.side*std::cos(turn)+V{-w.side.z,0,w.side.x}*std::sin(turn);
+            // The hips wait for the shoes: whoever spins round to look must bring a foot along before turning any further.
+            if(apart>0&&w.state==Walker::Dodge&&w.alarm>.3){
+                auto shoe=[&](int k){return w.progress<1&&w.foot==k?w.landing:w.body[8+2*k];};   // one in the air counts where it will land
+                const V feet=shoe(1)-shoe(0);const double open=dot(feet,right);
+                if(open<.12&&open<dot(feet,w.side))right=w.side;
+            }
             face={right.z,0,-right.x};
         }else w.gait=walking?1:0;
         w.gait+=((walking?1.:0.)-w.gait)*dt*12;
@@ -100,7 +108,8 @@ struct People {
             }
         }
         if(w.progress<1){
-            double t=w.progress=std::min(1.,w.progress+dt/(role==Cane?.235:apart>0?.12:.148));
+            w.landing.y=w.p.y+.15;   // on a slope the ground has moved since the step began
+            double t=w.progress=std::min(1.,w.progress+dt/(role==Cane?.235:apart>0?stride:.148));
             const double rise=std::sin(M_PI*t);
             feet[w.foot]=w.launch+(w.landing-w.launch)*(t*t*(3-2*t))+up*(apart>0?.08*rise*rise:.105*rise);
         }

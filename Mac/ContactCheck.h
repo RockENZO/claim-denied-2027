@@ -56,6 +56,7 @@ static void cartSolid(Part part,V p,Reading &r){
     if(p.y>.49&&p.y<.93&&p.z<gate&&p.z>-.5&&side>0)r.add(part,std::min({gate-p.z,.93-p.y,p.y-.49,side}),"basket");
     if(p.y<.231&&p.y>.19&&p.z<.41&&p.z>-.35&&std::abs(p.x)<.24)r.add(part,std::min(.231-p.y,.41-p.z),"rack");
     if(part!=Arms&&std::abs(p.y-1.012)<.03&&std::abs(p.x)<.3&&p.z<.585&&p.z>.2)r.add(part,.585-p.z,"bar");
+    for(double z:{-.456,.4})r.add(part,std::min(.0235-std::abs(std::abs(p.x)-.267),.062-std::hypot(p.y-.056,p.z-z)),"caster");
     if(p.y<0)r.add(part,-p.y,"roof");
 }
 static void lidSolid(Part part,V p,Reading &r){
@@ -159,6 +160,31 @@ static std::vector<Cast> crowd(){
     all.push_back({low,"shortest"});all.push_back({high,"tallest"});
     return all;
 }
+// The braking pose as drawn: how straight the dragged leg is, how high the braced foot sits, and how far the dragged
+// shoe is still pointing its toe down once the brake is on.
+struct Hang {
+    double knee=0,left=0,spare=0,hip=0,peel=0,high=0;int frames=0;
+    static F3 at(int j){return rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*bodySize);}
+    void take(const Game &g,int since){
+        const F3 heel=at(7),ball=at(8);
+        if(since>=0&&since<=36){
+            // Slope of the shoe against its slope on level ground.
+            static const float flat=[]{F3 d=restPos[8]-restPos[7];return std::atan2(-d.y,std::hypot(d.x,d.z));}();
+            const F3 d=ball-heel;if(since>=6)peel=std::max(peel,double(std::atan2(-d.y,std::hypot(d.x,d.z))-flat));
+            high=std::max(high,double(heel.y)-.145*bodySize);
+        }
+        if(g.hang()<.98)return;
+        const F3 thigh=simd_normalize(at(5)-at(6)),shin=simd_normalize(heel-at(6));
+        knee+=std::acos(std::clamp(simd_dot(thigh,shin),-1.f,1.f))*180/M_PI;left+=at(3).y-g.cart.y;hip+=at(0).y;
+        for(int a:{13,21})spare=std::max(spare,double(simd_distance(at(a),at(a+2))/((simd_distance(restPos[a],restPos[a+1])+simd_distance(restPos[a+1],restPos[a+2]))*bodySize)));
+        frames++;
+    }
+    void tell(const char *mode)const{
+        if(frames)printf("            %s: dragged knee %.0f degrees, braced ankle %.1f cm up, hips %.1f cm, arms %.3f of full length",mode,knee/frames,left*100/frames,hip*100/frames,spare);
+        if(high>0)printf("; first 0.3 s: shoe toe-down %.0f degrees at most, ankle lifted %.1f cm",peel*180/M_PI,high*100);
+        printf("\n");
+    }
+};
 struct Shot {const char *tag;V eye,at;double fov;};
 static void photograph(SCNScene *scene,SCNNode *space,const Shot &shot,NSString *file){
     static SCNRenderer *r=[SCNRenderer rendererWithDevice:nil options:nil];
@@ -240,7 +266,7 @@ static int run(Play *view,bool shots,const char *only,int k0=0,int n0=1){
             // push: run at full speed, weaving. skid: brake on foot. ride: hop on, coast, drag, step off.
             const char *takes[]={"cart-push","cart-skid","cart-ride"};
             for(int take=0;take<3;take++){
-                Reading r;match.reset(game,false);game.phase=Game::Drive;
+                Reading r;Hang pose;match.reset(game,false);game.phase=Game::Drive;
                 for(int i=0;i<(take==2?720:take?500:516)&&game.phase==Game::Drive;i++)@autoreleasepool{
                     double steer=take||i<120?0:i%180<60?.6:i%180<120?-.6:0;
                     if(take==2&&i==220)game.mount();
@@ -249,10 +275,11 @@ static int run(Play *view,bool shots,const char *only,int k0=0,int n0=1){
                     if(i%2&&!shot)continue;
                     timed([&]{syncScene(game);});
                     scan(actor,cart,part,cartSolid,r);
+                    if(take)pose.take(game,take==1?i-300:-1);
                     if(shot)for(auto &s:{Shot{"side",{-2.6,1.05,.75},{0,.82,.62},38},Shot{"rear",{-1.0,1.5,2.9},{0,.85,.5},36}})
                         photograph(roofScene,cart,s,[NSString stringWithFormat:@".build/contact/%s-%s-%d-%s.jpg",takes[take],c.why,i,s.tag]);
                 }
-                report(takes[take],c,r);
+                report(takes[take],c,r);if(take)pose.tell(takes[take]);
                 for(int k=0;k<PartCount;k++)sum[0].add(Part(k),r.deep[k],r.where[k]);sum[0].bad+=r.bad;sum[0].frames+=r.frames;sum[0].stretch=std::max(sum[0].stretch,r.stretch);
             }
         }

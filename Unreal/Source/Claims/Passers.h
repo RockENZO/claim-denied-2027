@@ -89,7 +89,7 @@ struct Passers {
         if(!moving)w.walk=std::max(0.,w.walk-4*dt);
         w.yaw+=std::clamp(std::remainder(want-w.yaw,2*M_PI),-3.4*dt,3.4*dt);
         w.phase+=dt*(w.walk>.05?stroll*6.2*w.walk:w.alarm>.3?4:1.6);
-        People::balance(w,People::Magenta,facing(w.yaw),w.walk>.35);
+        People::balance(w,People::Magenta,facing(w.yaw),w.walk>.35,People::shuffle(People::Magenta));
         w.v=(w.p-before)*(1/dt);w.v.y=0;
     }
 };

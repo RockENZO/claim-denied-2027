@@ -82,7 +82,7 @@ struct Kerb:People {
         V face=r.forward*w.sense;
         if(home){double across=beats[i].x-w.x,ahead=std::clamp(beats[i].s-w.s,-beats[i].range,beats[i].range)+beats[i].s-w.s;
             face=std::abs(across)>.05?unit(r.right*across+r.forward*(ahead*.3)):r.forward*(ahead>0?1.:-1.);}
-        balance(w,beats[i].role,walking?face:r.right*(w.x>0?-1.:1.),walking);
+        balance(w,beats[i].role,walking?face:r.right*(w.x>0?-1.:1.),walking,shuffle(beats[i].role));
     }
     // board: where the performer is. They only react to somebody riding toward them.
     void stroll(int i,bool coming,V board,V velocity){

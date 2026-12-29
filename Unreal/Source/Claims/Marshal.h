@@ -55,7 +55,7 @@ struct Marshal {
         // After a scare he stays on his toes: knees bent, feet where they landed.
         const double wary=moved>0?.36:0,goal=startled||w.state==People::Walker::Dodge?1:wary;
         w.alarm+=(goal-w.alarm)*std::min(1.,dt*(goal>w.alarm?11:2.2));
-        People::balance(w,People::Cap,front,false,.18);
+        People::balance(w,People::Cap,front,false,.18,.12);
         crash=wreck?crash+dt:0;
         hoarse+=dt;
         const int word=startled?1:wreck&&crash<=dt*1.5&&roaming?2:passing?0:-1;

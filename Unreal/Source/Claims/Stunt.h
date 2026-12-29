@@ -74,25 +74,27 @@ struct Game {
     V rackFoot()const{return cart+V{-.125,shelf+.145*stature,.40+.14*stature};}
     V landing()const{return cart+V{.15*stature+vel.x*.05,.145*stature,pushHip()-kickAhead*stature};}
     // Drawn sole pitch: peels toe-down behind the hips, levels out before landing.
-    double peel()const{double t=feet[1].swing;return feet[1].planted?0:-1.15*footing*ease(t/.2)*(1-ease((t-.45)/.45));}
-    // Sole of the braced shoe: toes tipped up against the upright while skidding.
-    double brace()const{return 1.05*ease(hang());}
+    double peel()const{double t=feet[1].swing;return feet[1].planted?0:-1.15*footing*ease(t/.2)*(1-ease((t-.45)/.45))*(1-skim());}
+    // Braking cuts the kick short: the shoe levels out at once and skims forward along the roof.
+    double skim()const{return ease(hang()*2.5);}
+    // Sole of the braced shoe: toes tipped up against the upright while skidding. Long feet tip further, or they reach the basket.
+    double brace()const{return (1.05+2.5*std::max(0.,stature-1))*ease(hang());}
     // Sole of the dragged shoe: up on its heel, toes clear of the roof.
     double heel()const{return .24*ease(hang());}
     // Braking is one pose however it starts, as in the original: sat right down behind the cart with the back straight,
-    // arms level and stretched, left sole up on the rear post, right heel out in front along the roof.
+    // arms level and stretched, left sole up on the rear post, right leg nearly straight with its heel dragging between the casters.
     double hang()const{return std::max(skid,ease(drag)*ease(ride));}
     static constexpr double hangLean=-.12;
     V hangHips()const{
-        const double size=stature,high=.56*size;
+        const double size=stature,high=.58*size;
         const V spine=rotate(pose[1]-pose[0],.59-hangLean)*size;
         // As far back as the arms allow, with a trace of bend left in the elbows.
-        const double arm=.885*size*((pose[3]-pose[1]).len()+(pose[4]-pose[3]).len()),rise=high+spine.y-pose[4].y;
+        const double arm=.89*size*((pose[3]-pose[1]).len()+(pose[4]-pose[3]).len()),rise=high+spine.y-pose[4].y;
         return cart+V{0,high,pose[4].z+std::sqrt(std::max(.01,arm*arm-pose[4].x*pose[4].x-rise*rise))-spine.z};
     }
     V hangFoot(int i)const{
         const double size=stature;
-        return cart+(i?V{.13*size,.13*size,.40+.19*size}:V{-.265,.33+.11*size-.6*std::max(0.,size-1),.486+.18*size});
+        return cart+(i?V{.12*size,.13*size,.30+.19*size+.2*std::max(0.,size-1)}:V{-.265,.33+.11*size-.1*std::max(0.,size-1),.486+.18*size});
     }
     // How far a point of a shoe is below the roof, or below the rack when it is over it. Drawing only.
     double below(V p)const{
@@ -233,6 +235,7 @@ struct Game {
                 ankle=ankle*(1-step)+rack*step+V{0,(i||rest>0?.11:0)*size*std::sin(3.14159265*step),0};
             }
             if(hung>0){
+                if(i&&!mounted)ankle.y-=std::max(0.,ankle.y-.16*size)*skim();
                 ankle=ankle*(1-hung)+hangFoot(i)*hung;
                 // Off the rack a shoe comes back out from under the basket before it goes anywhere else.
                 ankle.z+=(i?.22:.10)*size*on*std::sin(3.14159265*hung);

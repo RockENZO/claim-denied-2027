@@ -259,7 +259,7 @@ struct Yard {
     void place(int i){
         auto &w=people[i];
         w.p.y=std::max(0.,ground(w.p.x,w.p.z));
-        People::balance(w,posts[i].role,facing(w.yaw),w.walk>.5);
+        People::balance(w,posts[i].role,facing(w.yaw),w.walk>.5,People::shuffle(posts[i].role));
         if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock);
     }
     static constexpr double fume=2.4;                // how long they shake a fist

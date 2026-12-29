@@ -420,7 +420,7 @@ struct Golf {
     void stand(int i){
         auto &w=people[i];auto &post=posts[i];
         w.p.y=height(w.p);
-        People::balance(w,post.role,facing(w.yaw),w.walk>.5);
+        People::balance(w,post.role,facing(w.yaw),w.walk>.5,People::shuffle(post.role));
         if(w.bracing)People::halt(w,w.alarm);
         if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock,post.role==People::Cane);
     }

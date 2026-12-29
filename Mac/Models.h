@@ -11,7 +11,8 @@ static void makeModels(){
     cart=prop(root,@"Cart",finish);
     int wheel=0;
     for(double s:{-1.,1.})for(double z:{-.456,.4}){
-        auto assembly=prop(cart,@"Caster",finish,{s*.267,.056,z});
+        // The mesh was cut out of the cart 7 cm off its own middle; put back as it was, both wheels of a pair leaned to one side.
+        auto assembly=prop(cart,@"Caster",finish,{s*.267+.0696,.056,z});
         wheels[wheel++]=assembly;
         assembly.name=[NSString stringWithFormat:@"wheel%d",wheel];
     }
