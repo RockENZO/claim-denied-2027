@@ -2,8 +2,6 @@
 // a shingled pyramid, a volcano with a gorilla, a pink elephant, and cliffs, a windmill and huts behind the trees.
 // Physics for whatever breaks is in Golf::sets. Pieces that come to rest lie with their z axis up.
 namespace Links {
-struct Clump {V at;double yaw,size;SCNNode *n;double flat=1.25;bool bent=false;};
-static std::vector<Clump> clumps;
 static SCNNode *sails,*lava;static NSArray<SCNMaterial*> *wire;static SCNMaterial *molten;
 static std::vector<SCNNode*> smoke;
 static SCNMaterial *plain(int colour,double rough=.8){
@@ -50,7 +48,7 @@ static std::vector<V> curve(const std::vector<V> &pts,double step=.3){
     out.push_back(pts.back());return out;
 }
 // Long grass in a tuft: dark at the root, yellow-green at the tips.
-static SCNGeometry *tuft(int seed,bool flowers=false){
+static Painted tuft(int seed,bool flowers=false){
     Painted m;
     for(int i=0;i<150;i++){
         double a=i*2.39996+seed,r=.34*std::sqrt((i+.5)/150),h=.52+.24*std::sin(i*5.3+seed)-.5*r;V out{std::cos(a),0,std::sin(a)};
@@ -59,7 +57,7 @@ static SCNGeometry *tuft(int seed,bool flowers=false){
         m.blade(out*r,along,side,unit(out+V{0,.6,0}),0x46662a,i%4==0?0xb4c558:i%2?0x93b03f:0x7ea03a);
         if(flowers&&i%4==0)m.dome(out*r+along*1.02,V{0,1,0},.035,.02,0xf5f3e8,0xe9e6d4);
     }
-    return m.made();
+    return m;
 }
 static void placard(SCNNode *parent,V at,double yaw,double w,NSString *big,NSString *small){
     auto n=node(parent,nil,at,0);n.eulerAngles=xyz({0,yaw,0});
@@ -127,21 +125,26 @@ static SCNShape *cutout(std::initializer_list<NSPoint> pts,double thick,SCNMater
 }
 static SCNNode *standing(SCNNode *root,int k){auto n=setNodes[k]=node(root,nil,Golf::setBase(k),0);n.eulerAngles=xyz({0,-Golf::sets[k].yaw,0});return n;}
 static SCNNode *piece(SCNNode *root,int k,int j){auto n=blockNodes[k][j]=node(root,nil,{},0);n.hidden=YES;return n;}
+}
+#include "Grounds.h"
+namespace Links {
 static void firstTee(SCNNode *root){
     static NSImage *slabs=drawn(512,512,^{wash(0,0,512,512,0xe2ddd0);[surface(@"Slab") drawInRect:NSMakeRect(0,0,512,512) fromRect:NSZeroRect operation:NSCompositingOperationMultiply fraction:.35];
         for(int k:{0,1}){wash(k*256,0,3,512,0xa39e92);wash(0,k*256,512,3,0xa39e92);}});
     auto stone=[&](int tint){auto m=tiled(slabs,1,1,tint);m.lightingModelName=SCNLightingModelBlinn;return m;};
-    auto lawn=tiled(vergeTexture(),1,1,0xffffff);lawn.multiply.contents=rgb(0xe6ff9a);lawn.selfIllumination.contents=rgb(0x343434);
+    auto lawn=tiled(vergeTexture(),1,1,0xffffff);lawn.multiply.contents=rgb(0xc4ff84);lawn.diffuse.intensity=1.55;lawn.selfIllumination.contents=rgb(0x343434);
     // The pad, a bright mown path from it down to the first green, and a low kerb either side.
     std::vector<V> pad;for(double z=44;z>=37.4;z-=.3)pad.push_back({.3,0,z});
     strip(root,pad,-3.7,3.9,.010,0,stone(0xfffaf0),1.9);
+    auto bedding=[SCNNode node];   // strips of the same stone and turf end up in one mesh each
     auto path=curve({{.3,0,42.6},{.3,0,39},{.2,0,36},{.9,0,33},{3.2,0,30.3},{6.2,0,28.3},{8.2,0,26.6}});
-    strip(root,path,-1.45,1.45,.018,0,lawn,2.6);
+    strip(bedding,path,-1.45,1.45,.018,0,lawn,2.6);
     std::vector<V> lower(path.begin()+17,path.end());
-    for(double s:{-1.,1.})strip(root,lower,s*1.62-.17,s*1.62+.17,.004,.05,stone(0xf6eee0),1.9);
+    auto kerb=stone(0xf6eee0);for(double s:{-1.,1.})strip(bedding,lower,s*1.62-.17,s*1.62+.17,.004,.05,kerb,1.9);
+    ways.clear();ways.push_back(path);paths(bedding,lawn,kerb);auto laid=fused(bedding);laid.castsShadow=NO;[root addChildNode:laid];
     // Hedges of long grass down both sides, leaning away from a cart that brushes them.
-    SCNGeometry *grass[3]={tuft(0),tuft(2),tuft(5)};clumps.clear();int seed=0;
-    auto plant=[&](V at,double size){seed++;at=surfaceAt(at);double yaw=seed*2.1;auto n=node(root,nil,at,0);n.geometry=grass[seed%3];n.scale=xyz({size,size,size});n.eulerAngles=xyz({0,yaw,0});clumps.push_back({at,yaw,size,n});};
+    const Painted tufts[3]={tuft(0),tuft(2),tuft(5)};Meadow field;int seed=0;
+    auto plant=[&](V at,double size){seed++;at=surfaceAt(at);double yaw=seed*2.1;field.add(tufts[seed%3],at,yaw,{size,size,size},1.25);};
     for(double s:{-1.,1.})for(double z=37.2;z<44.2;z+=.38)plant({.3+s*4.15+.09*std::sin(z*7),0,z},(s>0?.66+.03*std::max(0.,z-40):1.0)+.13*std::sin(z*5+s));
     for(int i=0;i<26;i++){size_t k=24+i*2;if(k>=path.size())break;V d=unit(path[std::min(k+1,path.size()-1)]-path[k]);plant(path[k]+V{-d.z,0,d.x}*((i%2?1:-1)*(2.35+.2*std::sin(i*3.))),.62+.12*std::sin(i*2.));}
     // Stone planters with white flowers where the pad ends.
@@ -151,8 +154,9 @@ static void firstTee(SCNNode *root){
         for(double e:{-1.,1.}){box(n,{e*.50,.06,0},{.14,.22,1.5},0xc3bbae,.02);box(n,{0,.06,e*.72},{1.0,.22,.14},0xc3bbae,.02);}
         box(n,{0,.02,0},{.9,.16,1.35},0x4b3a2a);
         // The flowers go down under the wheels like the hedges, and further.
-        for(int i=0;i<6;i++){V q{(i%2?.22:-.22),.09,-.45+.45*(i/2)};auto c=node(n,nil,q,0);c.geometry=bloom;c.eulerAngles=xyz({0,i*1.3,0});c.scale=xyz({.8,.95,.8});clumps.push_back({surfaceAt(Golf::planters[s>0])+q,i*1.3,1,c,1.42});}
+        for(int i=0;i<6;i++){V q{(i%2?.22:-.22),.09,-.45+.45*(i/2)};field.add(bloom,surfaceAt(Golf::planters[s>0])+q,i*1.3,{.8,.95,.8},1.42);}
     }
+    banks(field);grass=field.built(root);
     // The bench: three weathered slats on two trestles.
     {
         auto wood=timber();auto n=standing(root,Golf::Bench);auto part=[&](SCNNode *to,V p,V s){auto b=box(to,p,s,0,.012);b.geometry.firstMaterial=wood;};
@@ -201,23 +205,8 @@ static void landmarks(SCNNode *root){
             else{auto r=prop(p,@"Boulder",rock);r.scale=xyz({.34,.32,.30});r.geometry=[r.geometry copy];SCNMaterial *hot=[molten copy];hot.diffuse.contentsTransform=SCNMatrix4Identity;r.geometry.firstMaterial=hot;}
         }
     }
-    {   // Elephant.
-        auto &b=Golf::sets[Golf::Elephant];auto n=standing(root,Golf::Elephant);auto hide=plain(pink,.55);
-        auto part=[&](SCNNode *to,V p,V r){auto o=oval(to,p,r,pink);o.geometry.firstMaterial=hide;return o;};
-        part(n,{0,1.98,-.15},{b.hx,1.08,1.42});part(n,{0,2.12,-.95},{.90,.92,.78});part(n,{0,2.20,.72},{.80,.86,.70});
-        for(double x:{-1.,1.})for(double z:{-1.,1.})elephantLeg(n,{x*.52,1.55,z*.98-.12},1.55);
-        elephantHead(n,{0,2.62,1.48},true);
-        pipe3(n,{0,2.3,-1.68},{0,1.35,-1.98},.045,pinkDeep);oval(n,{0,1.30,-1.99},{.07,.13,.07},0x3b2030);
-        placard(n,{-1.9,1.2,1.4},-.1,2.2,@"PRE-EXISTING",@"condition");
-        std::vector<CGPoint> bowl;for(int k=0;k<=8;k++){double a=.02+k*M_PI_2/8.6;bowl.push_back({std::sin(a),std::cos(a)});}
-        for(int j=0;j<Golf::blockCount;j++){
-            auto p=piece(root,Golf::Elephant,j);
-            if(!j)elephantHead(p,{0,.25,-.1},true);
-            else if(j<3){auto s=node(p,lathe(bowl,28),{0,0,-.35},pink);s.eulerAngles=xyz({M_PI_2,0,0});s.scale=xyz({.95,.70,1.2});s.geometry.firstMaterial.doubleSided=YES;auto in=node(p,lathe(bowl,28),{0,0,-.36},0x8c8579);in.eulerAngles=s.eulerAngles;in.scale=xyz({.92,.66,1.17});in.geometry.firstMaterial.doubleSided=YES;}
-            else if(j<7)elephantLeg(p,{0,.75,0},1.5);
-            else{auto e=node(p,[SCNShape shapeWithPath:[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(-.5,-.62,1.0,1.24)] extrusionDepth:.06],{},pink);e.geometry.firstMaterial=plain(j%2?pink:pinkDeep,.55);}
-        }
-    }
+    herd(root,Golf::Elephant);herd(root,Golf::Cousin);
+    castle(root,Golf::Fort,@"FORT NO-FAULT");castle(root,Golf::Keep,@"KEEP OF COINSURANCE");
 }
 // Chain link all the way round, as in the original: posts, a top and a bottom rail, and wire that gives where it is hit.
 static void enclosure(SCNNode *root){
@@ -290,6 +279,7 @@ static void backdrop(SCNNode *root){
             for(int j=0;j<6;j++){auto bulb=oval(arm,{0,.55+j*.55,.06},{.13,.13,.06},0xfff6da);bulb.geometry.firstMaterial.emission.contents=rgb(0xb8a878);}}
     }
     for(V at:Golf::huts)hut(root,at);
+    fortress(root);lighthouse(root);forest(root);
     enclosure(root);
 }
 static void courseMoves(const Golf &g){
@@ -301,15 +291,9 @@ static void courseMoves(const Golf &g){
         molten.diffuse.contentsTransform=SCNMatrix4MakeTranslation(0,-std::fmod(g.clock*.035,1.),0);
         for(size_t k=0;k<smoke.size();k++){double t=std::fmod(g.clock*.16+k/double(smoke.size()),1.),s=.7+1.5*t;smoke[k].position=xyz({.7*t+.25*std::sin(k*2.+g.clock*.4),2*Golf::sets[Golf::Volcano].hy+.4+3.4*t,0});smoke[k].scale=xyz({s,s,s});smoke[k].opacity=.75*std::min(1.,t*6)*(1-t);}
     }
-    // Grass gives way to the bodywork and stands up again behind it.
-    V f=g.forward(),r=g.right();
-    for(auto &c:clumps){
-        V d=c.at-g.pos;if(!c.bent&&d.x*d.x+d.z*d.z>12)continue;double x=dot(d,r),z=dot(d,f),near=std::max(std::abs(x)/1.25,std::abs(z)/1.9),press=std::abs(d.y)>1.2?0:Game::ease((1.35-near)/.5);
-        auto stand=simd_quaternion(float(c.yaw),F3{0,1,0});
-        if(press<=0){if(c.bent)c.n.simdOrientation=stand;c.bent=false;continue;}
-        c.bent=true;
-        V away=unit(r*(x<0?-1.:1.)*.8+f*(z>0?.9:-.5)),axis{away.z,0,-away.x};
-        c.n.simdOrientation=simd_mul(simd_quaternion(float(c.flat*press),point(axis)),stand);
-    }
+    // Grass gives way to the bodywork, and to whoever has fallen off it, and stands up again behind them.
+    V hip=g.man.body[0];const bool off=g.phase==Golf::Bail||(g.phase==Golf::Done&&g.age>0);
+    [grass setValue:[NSValue valueWithSCNVector4:SCNVector4Make(g.pos.x,g.pos.y,g.pos.z,g.yaw)] forKey:@"cart"];
+    [grass setValue:[NSValue valueWithSCNVector4:SCNVector4Make(hip.x,hip.y,hip.z,off?Game::ease((g.age-.2)/.3):0)] forKey:@"fallen"];
 }
 }

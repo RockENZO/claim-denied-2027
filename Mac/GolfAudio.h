@@ -41,7 +41,26 @@ static Mix mixCart(const Golf &g){
     m.gain[Water]=moving*wet*.46;
     return m;
 }
+// Chain link struck once: the posts ring low, the mesh jangles in a run of small knocks that thin out as the wire swings.
+static NSData *jangle(){
+    constexpr int rate=22050,count=rate*14/10;std::vector<float> x(count);uint32_t seed=4711;
+    auto noise=[&]{seed=seed*1664525u+1013904223u;return double(seed>>8)/8388608.-1;};
+    static constexpr double post[]={143,391,768,1270},link[]={2140,2870,3410,4290,5230,6170};
+    for(int i=0;i<count;i++){double t=double(i)/rate;for(int k=0;k<4;k++)x[i]+=.30/(k+1)*std::sin(2*M_PI*post[k]*t)*std::exp(-t*(4.5+3*k));x[i]+=.5*noise()*std::exp(-t*70);}
+    for(int hit=0;hit<46;hit++){
+        double u=hit/46.,at=.006+1.05*u*u+.012*noise(),loud=.34*std::exp(-3.1*u)*(.6+.4*std::abs(noise()));double tone=link[hit%6]*(1+.05*noise());
+        for(int i=std::max(0,int(at*rate));i<count;i++){double t=double(i)/rate-at;if(t<0)continue;if(t>.09)break;x[i]+=loud*std::exp(-t*62)*(.62*std::sin(2*M_PI*tone*t)+.38*std::sin(2*M_PI*tone*1.507*t));}
+    }
+    for(int i=0;i<count;i++)x[i]*=std::min(1.,(count-i)/(.05*rate));
+    return monoLoop(x,count,rate);
+}
+static float jangleLevel(const Golf::Dent &d){return float(.75*std::sqrt(std::min(1.,d.depth/.55)));}
 static void sound(bool active){
+    static AVAudioPlayer *wire;static double heard=-9;
+    if(active&&roundGolf.dent.time!=heard){
+        heard=roundGolf.dent.time;
+        if(heard>0&&roundGolf.clock-heard<.25){if(!wire)wire=[[AVAudioPlayer alloc]initWithData:jangle() error:nil];wire.currentTime=0;wire.volume=jangleLevel(roundGolf.dent)*(Booth::host.playing?.5:1);[wire play];}
+    }
     static AVAudioPlayer *loops[Layers];
     Mix m=active?mixCart(roundGolf):Mix{};
     for(int k=0;k<Layers;k++){

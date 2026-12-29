@@ -180,7 +180,7 @@ int main(){
     {
         double left[4]={};const char *how[]={"cruising","turning","braking","parked"};
         for(int k=0;k<4;k++)for(int lane=0;lane<5;lane++){
-            auto g=start({30,0,46});g.vel=k==3?V{}:V{0,0,-7};g.broken=1;g.smashed=127u<<3;
+            auto g=start({30,0,46});g.vel=k==3?V{}:V{0,0,-7};g.broken=1;g.smashed=((1u<<Golf::setCount)-1)<<3;
             for(auto &c:g.chips[0])c={{60,40,60},{},{},{},1};
             auto &c=g.chips[0][0];c.p=g.pos+V{(lane-2)*.3,2.07+.3,.35-.2*lane};c.v=g.vel+V{0,-.5,0};c.rest=0;
             double off=9;for(int i=0;i<1080;i++){
@@ -198,7 +198,7 @@ int main(){
         for(int x=-54;x<=54;x+=6)for(int z=-54;z<=54;z+=6)for(int s:{-1,1}){
             auto g=start({double(x),0,double(z)});if(g.pos.y<.3||!g.clear(x+4,z))continue;
             V m=Golf::normal(g.pos);double lean=std::acos(m.y);if(lean<.12)continue;
-            steep=std::max(steep,lean);n++;g.smashed=1023;g.broken=511;
+            steep=std::max(steep,lean);n++;g.smashed=~0u;g.broken=511;
             // Heading along the contour. s=1 turns uphill, so the thrown weight points down the bank.
             V level=unit(V{-m.z,0,m.x});g.yaw=g.cam=std::atan2(level.x,-level.z);
             double up=-(g.right().x*m.x+g.right().z*m.z);g.vel=g.forward()*11;g.seat();
@@ -296,7 +296,7 @@ int main(){
     {
         Golf live;live.phase=Golf::Count;GolfTape tape;
         for(int i=0;i<11200&&live.phase!=Golf::Done;i++)
-            tape.step(live,sin(i*.004),.67);
+            tape.step(live,sin(i*.0043),.67);
         assert(live.ticks==10800&&live.phase==Golf::Done&&!live.ejected);
         tape.rewind();while(tape.advance()){}
         assert(tape.shown.phase==Golf::Done&&tape.shown.ticks==10800&&tape.shown.score()==live.score());
@@ -350,6 +350,22 @@ int main(){
             if(side==3)assert(g.man.body[0].x>-Golf::cliff);
         }
         assert(in>0&&away>0);
+        // Over the top and into the trees: the undergrowth takes the speed off, stone does not. Nobody gets through either.
+        {
+            double deepest=0;int landed=0,brush=0;
+            for(int side=0;side<4;side++)for(double u:{-45.,-8.,6.,40.})for(double v:{12.,18.}){
+                V out=Golf::facing(side*M_PI_2),along{-out.z,0,out.x};auto g=start(out*66+along*u);clearPath(g);g.vel=out*v+V{0,9,0};g.bail();
+                while(g.phase!=Golf::Done){g.step(0,0);for(V p:g.man.body){bool stone;double far=dot(p,out),lim=Golf::outer(p,!(side&1),dot(out,V{1,0,1}),stone);deepest=std::max(deepest,far-lim);brush+=!stone&&far>lim-.25;}}
+                landed+=dot(g.man.body[0],out)>Golf::fence;
+            }
+            printf("Woods: %d of 32 throws come down behind the fence, %d body ticks held by brush, deepest past it %.3f\n",landed,brush,std::max(0.,deepest));
+            assert(landed>8&&brush>0&&deepest<.02);
+        }
+        // The wire hurts, but less than a trunk at the same speed.
+        {
+            auto g=start({20,0,64});clearPath(g);g.yaw=g.cam=M_PI;g.vel={0,0,9};g.seat();for(int i=0;i<60;i++)g.step(0,.4);
+            assert(g.peak>1.5&&g.peak<6&&g.dent.depth>.2);
+        }
         // Huts and the windmill are solid; no trunk stands inside either.
         for(V h:Golf::huts){auto g=start(h+V{0,0,9});clearPath(g);g.vel={0,0,-9};double close=99;for(int i=0;i<400;i++){g.step(0,1);V d=g.pos-h;d.y=0;close=std::min(close,d.len());}assert(close>Golf::hutRadius+1.2&&g.peak>3);
             for(V t:Golf::trees)assert(std::hypot(t.x-h.x,t.z-h.z)>4);for(V t:Golf::holes)assert(std::hypot(t.x-h.x,t.z-h.z)>4);}

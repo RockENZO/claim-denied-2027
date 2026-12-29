@@ -790,6 +790,7 @@ int main(int argc,char**argv){@autoreleasepool{
     }
     if(argc>1&&!strcmp(argv[1],"--golf")){
         assert(!saveEnabled);motion.enabled=false;motion.reveal=0;
+        if(argc>3&&!strcmp(argv[2],"wood"))return Links::bakeWood(@(argv[3]))?0:1;   // draws Assets/Scenery/woods_*.jpg again
         auto controller=[GCController controllerWithExtendedGamepad];auto g=controller.extendedGamepad;
         [view poll:g];
         auto tap=[&](GCControllerButtonInput *key){[key setValue:1];[view poll:g];[key setValue:0];[view poll:g];};
@@ -801,6 +802,10 @@ int main(int argc,char**argv){@autoreleasepool{
             assert(player&&fabs(player.duration-2)<.001);
             [wave writeToFile:[NSString stringWithFormat:@".build/golf-loop-%d.wav",k] atomically:YES];
         }
+        {
+            auto wire=Links::jangle();auto player=[[AVAudioPlayer alloc] initWithData:wire error:nil];assert(player&&fabs(player.duration-1.4)<.001);
+            [wire writeToFile:@".build/golf-wire.wav" atomically:YES];assert(Links::jangleLevel({{},1,.5})>1.5*Links::jangleLevel({{},1,.1}));
+        }
         Golf probe;probe.phase=Golf::Drive;probe.vel={0,0,-9};
         auto turf=Links::mixCart(probe);assert(turf.gain[Links::Tyres]>0&&turf.gain[Links::Motor]>0);
         probe.air=.5;assert(!Links::mixCart(probe).gain[Links::Tyres]);
@@ -808,7 +813,7 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(!creek.gain[Links::Tyres]&&creek.gain[Links::Water]>0);
         probe.phase=Golf::Bail;probe.age=2;assert(Links::mixCart(probe).gain[Links::Motor]<.05*turf.gain[Links::Motor]);
         probe.phase=Golf::Done;for(double v:Links::mixCart(probe).gain)assert(v==0);
-        auto setMode=[](const char *name){const char *all[]={"fort","shark","pyramid","volcano","elephant"};for(int k=0;k<5;k++)if(!strcmp(name,all[k]))return k;return -1;};
+        auto setMode=[](const char *name){const char *all[]={"fort","shark","pyramid","volcano","elephant","keep","cousin"};for(int k=0;k<7;k++)if(!strcmp(name,all[k]))return k;return -1;};
         auto shot=[&](int frame,bool clean=false){
             [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
             if(!clean){[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];}
@@ -849,7 +854,7 @@ int main(int argc,char**argv){@autoreleasepool{
             // dense: small frames every tenth of a second, on past the rollover, to look for anything crossing the lens.
             bool dense=argc>3&&!strcmp(argv[3],"dense");
             for(int i=0;i<5400&&(roundGolf.phase==Golf::Drive||(dense&&roundGolf.phase==Golf::Bail));i++)@autoreleasepool{
-                pad.x=sin(stress?roundGolf.clock*.48:i*.0065);pad.y=stress?.67:.55;
+                pad.x=sin(stress?roundGolf.clock*.48:i*.0062);pad.y=stress?.67:.55;
                 [view simulate:2*dt];
                 auto q=Links::lens.position;V eye={q.x,q.y,q.z};
                 if(i)jump=std::max(jump,(eye-prev).len());
@@ -878,7 +883,7 @@ int main(int argc,char**argv){@autoreleasepool{
             else if(wire){V t={16,0,-Golf::fence};place(t+V{0,0,9},{0,0,-9});look=t+V{0,1,0};Links::fixedEye=t+V{5.6,1.5,3.4};}
             else if(hut){V t=Golf::huts[0];place(t+V{-.4,0,11},{0,0,-8});look=t+V{0,1.2,0};Links::fixedEye=t+V{-7.5,2.0,6};}
             else if(set>=0){
-                const int k=set;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+9)}),t=Golf::setBase(k),to=t-far;to.y=0;
+                const int k=set;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+(k==Golf::Keep?7:9))}),t=Golf::setBase(k),to=t-far;to.y=0;
                 place(far,unit(to)*9);roundGolf.yaw=roundGolf.cam=std::atan2(to.x,-to.z);roundGolf.seat();
                 look=t+V{0,1.2,0};Links::fixedEye=Golf::setWorld(k,{b.hx+9,0,-2})+V{0,3.4,0};Links::fixedEye.y-=t.y;
             }

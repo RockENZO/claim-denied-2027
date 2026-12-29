@@ -20,13 +20,16 @@ struct Golf {
     // The bench and the notice at the first tee are matchwood: they break at a touch and nobody is paid for them.
     // Boxes for physics: centre on the ground (or the water), yaw, half sizes. taper: how far the walls have closed in at the top.
     struct Set {double x,z,yaw,hx,hy,hz,sink,taper;};
-    enum {Fort,Shark,Pyramid,Volcano,Elephant,Bench,Notice};
-    static constexpr int setCount=7,paidSets=5,blockCount=10;
+    // Keep and Cousin: the original has its castles and its elephants in pairs.
+    enum {Fort,Shark,Pyramid,Volcano,Elephant,Keep,Cousin,Bench,Notice};
+    static constexpr int setCount=9,paidSets=7,blockCount=10;
     static constexpr Set sets[setCount]={{-31,28,.35,2.3,1.9,2.3,0,0},{26,-3.92,M_PI_2,.75,1.25,2.35,.5,0},
         {-16,-40,-.3,3.4,2.4,3.4,.4,1},{-50,-50,-.6,3.7,2.5,3.7,.15,.76},{-24,-28,.45,1.05,1.65,1.9,.05,0},
+        {48,-18,-.55,2.3,1.9,2.3,0,0},{-33,-26,.8,.95,1.49,1.71,.05,0},
         {6.5,39.7,.12,.80,.23,.21,0,0},{3.7,43.0,.2,.34,.60,.05,0,0}};
     // Half the thickness of a piece as it lies: thin slabs and beams, a gorilla or an elephant's head whole.
-    static double bulk(int k,int j){return k<Pyramid?.072:k==Volcano&&!j?.42:k==Elephant?(!j?.45:j<3?.34:j<7?.20:.07):k==Volcano?.24:k>=paidSets?.035:.07;}
+    static bool trunked(int k){return k==Elephant||k==Cousin;}
+    static double bulk(int k,int j){return k==Fort||k==Keep?.24:k<Pyramid?.072:k==Volcano&&!j?.42:trunked(k)?(!j?.45:j<3?.34:j<7?.20:.07):k==Volcano?.24:k>=paidSets?.035:.07;}
     static V setBase(int k){V c={sets[k].x,0,sets[k].z};c.y=std::max(height(c),-.03)-sets[k].sink;return c;}
     // Where p sits in a set's own frame: x across, z along, y up from its base.
     static V setLocal(int k,V p){V d=p-setBase(k);double c=std::cos(sets[k].yaw),s=std::sin(sets[k].yaw);return {d.x*c+d.z*s,d.y,-d.x*s+d.z*c};}
@@ -83,13 +86,21 @@ struct Golf {
     // A chain-link fence shuts the course in, as in the original. Whoever clears it meets the trees, the windmill
     // or the cliffs behind it.
     static constexpr double fence=68.35,fenceTop=1.8,cliff=74.8;
+    // Everywhere the cliffs do not stand a wood closes the view, as in the original, with undergrowth too thick to fly through.
+    // At the far end it opens for the walls of the blue-roofed castle, which nobody gets into.
+    static constexpr double thicket=73.7,wallFrom=19,wallTo=59;
+    static bool walled(double x){return x>wallFrom&&x<wallTo;}
+    // How far out a body gets on the side it is on, and whether what stops it is stone. far: the z axis; side: which way.
+    static double outer(V p,bool far,double side,bool &stone){
+        stone=side<0&&(far?p.x<=-23||walled(p.x):p.z<=13);return stone?cliff:thicket;
+    }
     static constexpr int beltCount=64;
     static constexpr V windmill={12,0,-71.4};
     // The two shingled huts stand inside the fence, as in the original, and do not give way.
     static constexpr V huts[]={{36,0,-61.5},{61.5,0,-40}};
     static constexpr double hutRadius=1.95;
     static V belt(int i){double a=i*2.4;V p={cos(a),0,sin(a)};return p*((71.6+1.3*sin(i))/std::max(std::abs(p.x),std::abs(p.z)));}
-    static bool beltStands(int i){V p=belt(i);return std::hypot(p.x-windmill.x,p.z-windmill.z)>=4;}
+    static bool beltStands(int i){V p=belt(i);return !(p.z<-fence&&walled(p.x))&&std::hypot(p.x-windmill.x,p.z-windmill.z)>=4;}
     static V facing(double yaw){return {std::sin(yaw),0,-std::cos(yaw)};}
     static V ballCentre(int i){V c=statues[i];c.y=height(c)+teeHeight+ballRadius;return c;}
     V pos={0,0,48},vel{};
@@ -308,10 +319,10 @@ struct Golf {
             if(std::max(std::abs(p.x),std::abs(p.z))>fence){
                 post(windmill,1.25,6.4);
                 for(int i=0;i<beltCount;i++)if(beltStands(i))post(belt(i),.2,3);
-                // Cliffs down the left side and half way along the far end.
+                // Cliffs down the left side and half way along the far end, castle walls beyond them, brush everywhere else.
                 for(int k=0;k<2;k++){
-                    double &a=k?p.z:p.x;if(a>-cliff+r||(k?p.x>-23:p.z>13))continue;
-                    V n{};(k?n.z:n.x)=1;V v=(p-old)*(1/dt);worst=std::max(worst,-dot(v,n));a=r-cliff;old=p-groundImpact(v,n,.15,.5)*dt;
+                    double &a=k?p.z:p.x;double side=a<0?-1:1;bool stone;double reach=outer(p,k,side,stone)-r;if(std::abs(a)<reach)continue;
+                    V n{};(k?n.z:n.x)=-side;V v=(p-old)*(1/dt);worst=std::max(worst,-dot(v,n)*(stone?1:.35));a=side*reach;old=p-groundImpact(v,n,stone?.15:0,stone?.5:.9)*dt;
                 }
             }
         }
@@ -777,7 +788,7 @@ struct Golf {
             if(std::abs(*axis)<=fence-reach)continue;
             auto &v=across?vel.z:vel.x;double side=std::copysign(1.,*axis),into=v*side;
             *axis=side*(fence-reach);
-            if(into>0){V at=pos;(across?at.z:at.x)=side*fence;rattle(at,into);v*=-.34;hit=clock;}
+            if(into>0){V at=pos;(across?at.z:at.x)=side*fence;rattle(at,into);v*=-.34;hit=clock;if(driving)peak=std::max(peak,into*.4);}
         }
         auto obstacle=[&](V tree,double radius){
             V d=pos-tree;d.y=0;double gap=d.len();

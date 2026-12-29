@@ -65,7 +65,8 @@ static void landscape(SCNNode *root){
         auto tint=[&](double grass,double road,double beach){
             return float((grass*t*(1-track)+road*track)*(1-sand)+beach*sand);
         };
-        rgba.insert(rgba.end(),{tint(.75,1.63,2.1),tint(1.18,1.29,1.63),tint(.72,1.89,2.3),1.f});
+        // Putting greens are lime, as in the original, against the darker rough.
+        rgba.insert(rgba.end(),{tint(.75+.40*green,1.63,2.1),tint(1.18+.36*green,1.29,1.63),tint(.72-.14*green,1.89,2.3),1.f});
         if(i&&j){
             unsigned a=j*(cells+1)+i,b=a-cells-1;
             faces.insert(faces.end(),{b-1,a-1,a,b-1,a,b});
@@ -104,28 +105,25 @@ static void landscape(SCNNode *root){
     auto leaves=skin(@"tree_small_02_leaves_diff_1k",nil,@"tree_small_02_opacity");
     leaves.multiply.contents=rgb(0xe3f6ca);leaves.selfIllumination.contents=rgb(0x485e34);
     prop(tree,@"Tree1",leaves);prop(tree,@"Tree2",skin(@"tree_small_02_diff_1k"));
+    // The trees behind the fence never change: a mesh for each eighth of the way round instead of three draws a tree.
+    SCNNode *copse[8];for(auto &c:copse)c=[SCNNode node];
     for(int i=0;i<Golf::beltCount;i++){
-        auto t=[tree clone];[root addChildNode:t];double a=i*2.4,h=1.2+.55*sin(i*4.1);
-        V p=Golf::belt(i);t.hidden=!Golf::beltStands(i);
+        V p=Golf::belt(i);if(!Golf::beltStands(i))continue;double a=i*2.4,h=1.2+.55*sin(i*4.1);
+        auto t=[tree clone];[copse[int(std::floor((std::atan2(p.z,p.x)+M_PI)/M_PI_4))&7] addChildNode:t];
         t.position=xyz(surfaceAt(p));t.scale=xyz({h,h,h});t.eulerAngles=xyz({0,a,0});
     }
+    for(auto c:copse)[root addChildNode:c.flattenedClone];
     int number=0;
     for(auto p:Golf::trees){
         auto t=[tree clone];grove[number]=t;[root addChildNode:t];
         double size=1.6+.49*sin(number*4.2);
         t.position=xyz(surfaceAt(p));t.scale=xyz({size,size,size});t.eulerAngles=xyz({0,number++*2.39,0});
     }
-    for(int i=0;i<44;i++){
-        double x=-63+i*2.9;
-        if(std::abs(x)<7)continue;
-        V p=surfaceAt({x,0,Golf::creek(x)+(i%2?1:-1)*4.7});
-        for(int k=-3;k<4;k++)pipe3(root,p+V{k*.068,0,0},p+V{k*.098,.52+.21*sin(k+i),.04},.023,0x899547);
-    }
 }
 static void make(){
     scene=[SCNScene scene];auto root=scene.rootNode;
     scene.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;scene.lightingEnvironment.intensity=.6;
-    scene.fogColor=rgb(0xd4dfda);scene.fogStartDistance=72;scene.fogEndDistance=182;
+    scene.fogColor=rgb(0xd4dfda);scene.fogStartDistance=96;scene.fogEndDistance=300;   // clear air, as in the original: the wood has to read as dark
     lens=node(root,nil,{},0);lens.camera=showLens();lens.camera.zFar=190;
     // At the default the far hills break up into black dots.
     lens.camera.screenSpaceAmbientOcclusionDepthThreshold=1;
@@ -172,27 +170,6 @@ static void make(){
         for(int j=0;j<8;j++){
             auto piece=shellNodes[k][j]=node(root,[SCNSphere sphereWithRadius:.5],{},0xf4f1ea);
             piece.scale=xyz({.95+.25*sin(j*2.1),.16,.75+.2*cos(j*1.3)});piece.hidden=YES;
-        }
-    }
-    // The toy fort: sandstone walls, four turrets with red caps, battlements and a dark gate facing the fairway.
-    {
-        int stone=0xd9c39a,cap=0xb8323a,dark=0x2a2224;
-        auto &b=Golf::sets[0];auto n=setNodes[0]=node(root,nil,Golf::setBase(0),0);n.eulerAngles=xyz({0,-b.yaw,0});
-        box(n,{0,b.hy*.8,0},{b.hx*1.7,b.hy*1.6,b.hz*1.7},stone,.04);
-        for(int x:{-1,1})for(int z:{-1,1}){
-            V c={x*b.hx*.86,0,z*b.hz*.86};
-            node(n,[SCNCylinder cylinderWithRadius:.55 height:b.hy*2.05],c+V{0,b.hy*1.02,0},stone);
-            node(n,[SCNCone coneWithTopRadius:0 bottomRadius:.72 height:1.1],c+V{0,b.hy*2.05+.55,0},cap);
-        }
-        for(int i=-3;i<=3;i++)for(int side=0;side<4;side++){
-            double a=side*M_PI_2,u=i*.5;V q={std::cos(a)*u-std::sin(a)*b.hz*.85,b.hy*1.6+.16,std::sin(a)*u+std::cos(a)*b.hz*.85};
-            if(i%2==0)box(n,q,{.3,.32,.3},stone,.02);
-        }
-        box(n,{0,.75,-b.hz*.86},{1.3,1.5,.06},dark,.3);
-        auto board=node(n,[SCNPlane planeWithWidth:2.6 height:.62],{0,2.05,-b.hz*.86-.04},white);board.eulerAngles=xyz({0,M_PI,0});
-        board.geometry.firstMaterial.diffuse.contents=drawn(520,124,^{wash(0,0,520,124,0xf4e6c4);print(@"FORT NO-FAULT",260,14,80,0x8d1f2b);});
-        for(int j=0;j<Golf::blockCount;j++){
-            auto blk=blockNodes[0][j]=box(root,{},{.78+.2*std::sin(j*1.3),.5+.12*std::cos(j*2.1),.62},j%4?stone:cap,.03);blk.hidden=YES;
         }
     }
     // A fibreglass shark breaching the creek, mouth open at the fairway.

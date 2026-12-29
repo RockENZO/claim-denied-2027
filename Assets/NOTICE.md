@@ -37,6 +37,7 @@ The offline meshes and JPEG maps in Scenery are derived from CC0 assets.
 
 - Grab3D — [Shopping Cart](https://grab3d.com/models/props/shopping-cart/). Converted to indexed position, normal and UV buffers. Cart wheels use a separate mesh. The numbered maps contain normals, base color and packed roughness/metallic data respectively.
 - Poly Haven — [Tree Small 02](https://polyhaven.com/a/tree_small_02), [Wild Rooibos Bush](https://polyhaven.com/a/wild_rooibos_bush), [Rock Face 01](https://polyhaven.com/a/rock_face_01), [Namaqualand Boulder 03](https://polyhaven.com/a/namaqualand_boulder_03) and [Asphalt 02](https://polyhaven.com/a/asphalt_02). Reduced geometry, sampled foliage cards and 1K maps for real-time use.
+- Scenery/woods_diff.jpg and Scenery/woods_mask.jpg are pictures of a row of trees rendered by this project (`--golf wood`) from the same CC0 Tree Small 02 mesh and maps.
 
 ### Vehicles
 
