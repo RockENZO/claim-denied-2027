@@ -51,7 +51,7 @@ static int cutawayCheck(Play *view,const char *only,double leave){
     setvbuf(stdout,nullptr,_IOLBF,0);
     for(auto &k:takes)@autoreleasepool{
         if(only&&strcmp(only,k.name))continue;
-        life=fresh;memset(keys,0,sizeof keys);[view selectEvent:k.key];motion.reveal=0;Booth::slate=4;
+        life=fresh;Lead::tender=!getenv("CLAIMS_PLAIN");for(auto &l:leads)l->knocks=0;memset(keys,0,sizeof keys);[view selectEvent:k.key];motion.reveal=0;Booth::slate=4;
         auto over=[&]{return golf?roundGolf.phase==Golf::Done:bumper?matchCars.phase==Bumper::Done:street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game);};
         [view action:49];
         if(k.key==21){for(int i=0;i<80;i++)[view simulate:dt];[view releaseKey:49];}
@@ -61,10 +61,12 @@ static int cutawayCheck(Play *view,const char *only,double leave){
             [view simulate:4*dt];
         }
         if(!over()||Cutaway::on)printf("%s: over %d after %.1f s, cut %d\n",k.name,over(),n*dt,Cutaway::on);
-        assert(over()&&!Cutaway::on);life=fresh;life.injury=45;
+        // CLAIMS_PLAIN=1 leaves the small knocks out, for comparison.
+        assert(over()&&!Cutaway::on);life=fresh;life.injury=45;int felt=0;for(auto &l:leads)if(l->target&&!l->guest)felt=std::max(felt,l->knocks);
+        printf("%s: %d knocks showed on the face\n",k.name,felt);
         SCNNode *lens=view.pointOfView;[SCNTransaction flush];
         const double near=lens.camera.zNear;const auto balance=life.cash;
-        int before=Cutaway::shots,held=0,frames=0;std::string lengths;double worst=0,sum=0;
+        int before=Cutaway::shots,lowBefore=Cutaway::lows,held=0,frames=0;std::string lengths;double worst=0,sum=0;
         [view action:35];keys[35]=false;assert(replay);
         while(replay&&frames<40000)@autoreleasepool{
             double from=CACurrentMediaTime();[view simulate:2*dt];double ms=(CACurrentMediaTime()-from)*1e3;
@@ -79,7 +81,7 @@ static int cutawayCheck(Play *view,const char *only,double leave){
             }
         }
         assert(!replay&&!Cutaway::on&&std::abs(lens.camera.zNear-near)<1e-6&&life.cash==balance);
-        printf("%s: take %.1f s, %d face shots (ms:%s), replay step mean %.2f worst %.2f ms\n",k.name,n*dt,Cutaway::shots-before,lengths.c_str(),sum/std::max(1,frames),worst);total+=Cutaway::shots-before;
+        printf("%s: take %.1f s, %d face shots, %d from the ground (ms:%s), replay step mean %.2f worst %.2f ms\n",k.name,n*dt,Cutaway::shots-before,Cutaway::lows-lowBefore,lengths.c_str(),sum/std::max(1,frames),worst);total+=Cutaway::shots-before;
     }
     printf("%d face shots; every lens restored\n",total);return 0;
 }

@@ -401,7 +401,7 @@ static void wireCourse(Rig &r){
         bulb(n,{s*.40,.55,1.30},{.13,.07,.04},0xff2a1c);}
     g.hang(n);w.finish();
     beams=node(Links::scene.rootNode,nil,{},0);beams.hidden=YES;[r.carried addObject:beams];
-    r.dimmers.push_back({Buggy::canopy.diffuse,1,.62});
+    r.dimmers.push_back({Buggy::canopy.diffuse,1,.62});r.dimmers.push_back({Buggy::liner.emission,1,.16});
 }
 // Where the cart's headlamps land. They follow the turf and fade as the nose leaves it: light does not hang in the air.
 static void shineBeams(Rig &r){

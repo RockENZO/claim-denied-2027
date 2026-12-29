@@ -4,7 +4,7 @@ namespace Buggy {
 constexpr double floorY=.34,bench=.73,restY=1.0,backZ=.30,recline=.12,seatX=-.29;
 constexpr V hub{seatX,1.145,-.36};            // steering wheel
 constexpr double rimRadius=.18,rake=.80,wind=.8;    // wind: how far full lock turns the wheel
-static SCNNode *wheels[4],*steering,*binders[3];static SCNMaterial *canopy;
+static SCNNode *wheels[4],*steering,*binders[3];static SCNMaterial *canopy,*liner;
 static SCNMaterial *gloss(int colour,double rough=.28,double metal=.12){return Dodgem::finish(colour,metal,rough);}
 // A side profile, drawn as (z, y), given a width across the cart.
 static SCNNode *profile(SCNNode *car,NSBezierPath *path,double width,double x,SCNMaterial *m,double round=.02){
@@ -88,6 +88,14 @@ static void build(SCNNode *car){
     })];
     // Vinyl a shade under white: anything paler burns out in the sun and under the night lamp.
     canopy=top.geometry.firstMaterial=gloss(0xdedbd2,.62,0);[car addChildNode:top];
+    // From the seats it is a stretched headliner over three bows. The sky picture is black underneath, so what the grass
+    // throws back up has to be painted in.
+    auto under=[SCNNode nodeWithGeometry:Dodgem::surfaceOf(9,97,true,^V(double u,double v){
+        double a=v*2*M_PI,in=std::max(.004,.945*(1-u)),r=edge(a);V p{r*in*sin(a),1.9505+.002*(1-in*in),-r*in*cos(a)};if(p.z<0)p.x*=1+p.z*.07;return p;
+    })];
+    liner=under.geometry.firstMaterial=gloss(0x9c988a,.95,0);liner.emission.contents=rgb(0x4b4d42);under.castsShadow=NO;[car addChildNode:under];
+    auto bow=gloss(0x55534b,.7,0);bow.emission.contents=rgb(0x1a1b17);
+    for(double z:{-.62,.0,.62})tube({-.80*(z<0?1+z*.07:1),1.944,z},{.80*(z<0?1+z*.07:1),1.944,z},.011,bow).castsShadow=NO;
     for(int side:{-1,1})for(int j=0;j<2;j++){
         auto w=wheels[2*j+(side>0)]=node(car,nil,{side*.66,.278,j?.81:-.84},0);
         auto tyre=node(w,[SCNTube tubeWithInnerRadius:.150 outerRadius:.262 height:.205],{},0x17171a);tyre.eulerAngles=xyz({0,0,M_PI_2});tyre.geometry.firstMaterial.shininess=.1;

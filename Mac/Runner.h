@@ -406,6 +406,24 @@ struct Lead {
     __weak SCNNode *target=nil;Claims::Face face;Head::Parts parts;double clock=-1;int style=-1;float bruise=-1;SCNGeometrySource *marks=nil;NSInteger count=0;bool close=false,guest=false,filmed=false;double wall=0;
     Momentum momentum;
     double felt=0;                        // hardest blow the body has reported so far
+    // The trunk as physics last had it: a sudden change of speed is a knock, however small beside the worst one.
+    struct Trunk {V at[3],v[3];int known=0;} trunk;
+    static inline bool tender=true;       // tests: false reacts to the worst blow so far and nothing else
+    int knocks=0;
+    void jostle(const Game &g,bool loose,double h){
+        if(!loose||h>.05){trunk.known=0;return;}
+        if(h<1e-6)return;
+        double most=0;bool leapt=false;
+        for(int i=0;i<3;i++){
+            V v=(g.body[i]-trunk.at[i])*(1/h);
+            if(trunk.known>0&&v.len()*h>.8)leapt=true;            // moved, not thrown
+            // Being thrown is no knock, being stopped or turned aside is.
+            if(trunk.known>4&&v.len()<trunk.v[i].len()+.4)most=std::max(most,(v-trunk.v[i]).len());
+            trunk.at[i]=g.body[i];trunk.v[i]=v;
+        }
+        trunk.known=leapt?1:std::min(trunk.known+1,5);
+        if(tender&&!leapt&&most>2.2&&face.joltAge>.3)face.knock(std::min(.5,most*.06));
+    }
     F3 head={},front={0,0,-1};            // in the figure's own space, middle of the face and the way it looks
     F3 joints[24]={};simd_quatf turns[24]={};   // the rest of the body
     simd_quatf chest=simd_quaternion(0.f,F3{0,1,0});F3 chestAt={};   // rib cage, as rig[11]
@@ -420,6 +438,15 @@ struct Lead {
     }
 };
 static std::vector<std::unique_ptr<Lead>> leads;
+// Everybody drawn as a skinned body, by their joints: what stands in the way of a lens is worked out from these.
+struct Figure {__weak SCNNode *node;F3 at[24];};
+static std::vector<Figure> figures;
+static void noteJoints(SCNNode *target,float size){
+    Figure *f=nullptr;for(auto &k:figures)if(k.node==target){f=&k;break;}
+    if(!f){figures.erase(std::remove_if(figures.begin(),figures.end(),[](auto &k){return !k.node;}),figures.end());figures.push_back({target,{}});f=&figures.back();}
+    for(int i=0;i<24;i++)f->at[i]=rig[i].simdPosition+simd_act(rig[i].simdOrientation,restPos[i]*size);
+    if(target.categoryBitMask!=Head::figureBit)target.categoryBitMask=Head::figureBit;
+}
 static Lead& leadOf(SCNNode *target){
     for(auto &l:leads)if(l->target==target)return *l;
     leads.erase(std::remove_if(leads.begin(),leads.end(),[](auto &l){return !l->target;}),leads.end());
@@ -443,6 +470,7 @@ static int closeUp=-1;                // tests: 1 always draws the working face,
 // hem: how much of a trouser leg may crumple on the floor instead of lifting the shoe, metres.
 // rug: how far a point is above the floor somebody stands or sits on, in the figure's space. Trouser cloth folds on it, and whatever
 // lies against a planted sole stays with the shoe. planted: how much of that second part applies to each foot.
+// strapped: something is still throwing them, which is not a blow.
 // from, keep: ease out of another figure's joints, `keep` of the way still in them. still: pose the joints, draw nothing.
 // A round bar in one hand. In its own frame the bar runs along x, the palm comes down on it from +y and the fingers point
 // along -z. turn: how far the hand has settled onto it. close: how far the fingers are round it.
@@ -452,7 +480,7 @@ struct Clasp {float turn=0,close=0,radius=.022f;simd_quatf frame=simd_quaternion
 struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0,planted[2]={0,0};std::function<float(F3)> rug;float toe[2]={0,0};
     Clasp hold[2];std::function<float(F3)> ground;float settle=1;
     float armStep=0; // max arm turn per drawing when skipping physics ticks, radians (zero disables)
-    float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false,whole=false;
+    float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false,whole=false,strapped=false;
     const struct Stance *from=nullptr;float keep=0;bool still=false;NSData *shape=nil;   // shape: this passer-by's own cut of the shared scan
     void grab(float turn,float close){for(auto &h:hold){h=Clasp{};h.turn=turn;h.close=close;}}};
 static Extra extra;
@@ -716,7 +744,7 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         p.root.hidden=!working;
     }
     auto geo=[SCNGeometry geometryWithSources:sources elements:shown];
-    geo.firstMaterial=material;target.geometry=geo;
+    geo.firstMaterial=material;target.geometry=geo;noteJoints(target,size);
 }
 static F3 point(V p){return F3{float(p.x),float(p.y),float(p.z)};}
 static SCNMaterial *scanMaterial(NSData *diffuse,NSData *normal,NSData *packed){
@@ -1042,7 +1070,7 @@ static F3 inHand(int side,float radius,float size=1){
 }
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
-    static bool settling=false;static Game lifted;
+    static bool settling=false;static Game lifted;static const Game *bare=nullptr;   // bare: as physics has it, before the lift
     if(extra.ground&&!settling&&extra.settle>0&&given.phase!=Game::Drive&&given.phase!=Game::Ready){
         // The physics carries the trunk on a hip and a neck of one size for everybody. Lift the drawn trunk until this
         // body's own back, belly, head and rucksack lie on the ground, not in it. A function of the pose alone.
@@ -1068,7 +1096,7 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
             for(int i=3;i<=9;i++)lifted.body[i].y+=up[i];
             low*=ease;high*=ease;lifted.body[0].y+=low;for(int i:{1,2})lifted.body[i].y+=high;
         }
-        extra.still=quiet;animateRunner(lifted,target,material,shoe,stress,cast);settling=false;return;
+        extra.still=quiet;bare=&given;animateRunner(lifted,target,material,shoe,stress,cast);bare=nullptr;settling=false;return;
     }
     const Game &g=given;
     const F3 up={0,1,0};
@@ -1392,7 +1420,10 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
     Lead *lead=nullptr;
     if(performer&&!stranger&&Head::anatomies[independent(style)?style:0].made){
         lead=&leadOf(target);lead->guest=material!=fabric;
+        const double since=lead->clock<0||g.time<lead->clock?1:g.time-lead->clock;
         lead->step(g.time,std::clamp(strain*(lead->guest?1.f:jitters),0.f,1.f),style,calm||NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion,g.impact);
+        lead->jostle(bare?*bare:g,loose&&!extra.strapped&&!extra.seated&&(extra.from==nullptr||extra.keep<=0),since);
+        lead->knocks+=lead->face.joltAge<1e-9;
         // Eyeballs are worth drawing only when the face covers more than a few pixels.
         SCNNode *view=filming?filming():nil;float away=0;
         if(view){F3 at=simd_mul(target.simdWorldTransform,simd_make_float4(rig[17].simdPosition+simd_act(rig[17].simdOrientation,restPos[17]*size),1)).xyz;

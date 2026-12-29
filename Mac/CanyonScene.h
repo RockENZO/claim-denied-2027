@@ -182,6 +182,7 @@ static void syncHill(){
         crouched=Stance::between(float(c.man.stature),[&]{Ledge::squat(last);animateRunner(last.man,hero,fabric);},[&]{extra.limp=-1;for(int k=0;k<2;k++)extra.flat[k]=extra.toe[k]=0;held={};animateRunner(last.man,hero,fabric);});
         extra.ground=toGround;extra.from=&crouched;extra.keep=float(leaving);
     }
+    extra.strapped=c.cradled();
     animateRunner(pose,hero,fabric,nullptr,c.perched()?Ledge::dread(c):strain);extra=Extra{};held={};
     if(!c.sling)Ledge::sync(c);
     V hip=c.man.body[0],p=hip;
