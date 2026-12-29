@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 CART-09。前台帧率余项见 PERF-02。
-- 最新实现 `a2e7479`（Claude，TOW-11）。看 [Granny.jpg](Granny.jpg)，每组左旧右新。老太太的头、头发、头巾和表情全在 Mac/Elder.h：Look 表按街坊编号选发型和五官，portrait() 按走路、受惊、倒地、起身、生气给表情，街边和高尔夫共用；身体仍在 Lady.h。裙子在 Drape.h：folded 管髋部弯折，crease 管裙口往小腿下折多少，lift() 把布从腿里推出来。--street lady 的露出比例把裙口当成封住的，数字变好时正面可能反而走光，改裙子必须同时看正面截图。余项见 TOW-12。
+- 下一条 READY 为 LIGHT-07。前台帧率余项见 PERF-02。
+- 最新实现 `ee4be3d`（Claude，CART-09）。看 [Heel.jpg](Heel.jpg)，每两列左旧右新。急刹姿势仍全在 Stunt.h 的 hang() 一组函数，拖地脚现在伸到两个后轮之间，鞋尖离底架只有一两厘米；skim() 让收脚时鞋底放平。--contact cart 会打印拖地膝角、蹬脚高度和手臂余量，改姿势先看这三个数。路人侧步都走 People::balance 的 apart 和 stride：People::shuffle() 给间距，拄杖的为 0；场务单独用 0.12 秒一步，其他人 0.135 秒，改动会影响高尔夫固定路线。改后跑 Tests/sidestep.cpp、passers.cpp、golf.cpp 和 --contact crew。场务没有碰撞，靠 Tests/duel.cpp 的 3,000 局随机操作保证没人碰得到他。余项见 CART-10。
+- 较早实现 `a2e7479`（Claude，TOW-11）。看 [Granny.jpg](Granny.jpg)，每组左旧右新。老太太的头、头发、头巾和表情全在 Mac/Elder.h：Look 表按街坊编号选发型和五官，portrait() 按走路、受惊、倒地、起身、生气给表情，街边和高尔夫共用；身体仍在 Lady.h。裙子在 Drape.h：folded 管髋部弯折，crease 管裙口往小腿下折多少，lift() 把布从腿里推出来。--street lady 的露出比例把裙口当成封住的，数字变好时正面可能反而走光，改裙子必须同时看正面截图。余项见 TOW-12。
 - 较早实现 `315ae6c`（Claude，GOLF-10）。看 [Woods.jpg](Woods.jpg)，左旧右新，同一机位。城堡、大象、堡垒、灯塔、密林、草和小路都在 Mac/Grounds.h。可撞碎布景的顺序由 Golf.h 的枚举决定，计酬的在前（paidSets 为 7），新增时 NightSets.h 的 washes 要一起加。嵌套的组合先用 baked() 再合并，直接 flattenedClone 会丢掉内层位移。密林贴图由 --golf wood 烘出，透明度强制为 1 并最先画，否则树边会留一圈浅色天空。人能飞到的最远处由 Golf.h 的 outer() 限定。改布景后固定路线会变，--golf long 或整局录像不过时，先比较多条路线的统计，再换路线，不要降门槛。
 - 较早实现 `73651bc`（Claude，BODY-08）。看 [Parapet.jpg](Parapet.jpg)，左旧右新，同一拍同一机位。坠楼边缘在 Stunt.h 的 freeFall(edge)，屋顶是实心方块加圆角墙沿，身体只能在上面、墙沿或外墙面，不能钻进楼里；目前只有碰碰车调用。Bumper.h 的 runOver() 从车顶或车侧里较近的一边把人推出去。背包手臂的顺序是：Stance::unload() 加 unfold()，再 carry()，最后 nudged() 按每秒 9 弧度限速补一次。overhead() 不让上臂从肩顶正上方翻过去，否则表皮会翻面；只有背包角色的惯性手臂受新限制（laden、slack）。不要单独移动肘部而不管腕部，那样骨头会缩短一拍。改动后跑 Tests/bumper.cpp、--contact tumble 0/20 到 19/20（加 kit，再加 frames）、--contact fall hikers、--contact folk。余项见 BODY-09。
 - 较早实现 `f4016dc`（Claude，FACE-07）。看 [LowAngle.jpg](LowAngle.jpg)，左旧右新，同一帧回放。所有蒙皮人物都归到 Head::figureBit 分类，场景射线必须排除它：人物网格每帧都是新的，SceneKit 第一次对它做射线要几十到上百毫秒。人挡不挡镜头用 Runner.h 的 figures（每人 24 个关节）判断，新的射线也照此办理。贴地机位在 Cutaway.h 的 low，只有普通机位都不行、脸朝下时才用，机位高度由 under() 量地面。小碰撞由 Lead::jostle() 从躯干三点的速度突变得出，被弹射加速时要设 extra.strapped，否则起飞会被当成撞击。特写期间环境遮蔽的深度阈值压到 0.2，结束时还原。血滴存在 Parts::drops，用世界坐标。改动后跑 --cutaway 各玩法（可加 CLAIMS_PLAIN=1 对比小碰撞）、--reaction macro 80、--acting。余项见 FACE-08。
