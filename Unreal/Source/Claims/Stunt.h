@@ -392,11 +392,18 @@ struct Game {
             for(auto j:braces)constrain(j,.2);
             jointLimits();torsoContacts();
             for(int i=0;i<11;i++){
-                V &p=body[i];double floor=stature*(i==2?.21:i<2?.16:.105);
-                if(std::max(std::abs(p.x),std::abs(p.z))>edge||p.y>=floor||p.y<-.25)continue;
+                // The roof is a solid block with a worn edge: rest on top, roll over the rim, hang down the outside wall.
+                // Swinging in under the deck used to end with the whole body snatched back up through it.
+                V &p=body[i];const double floor=stature*(i==2?.21:i<2?.16:.105),past=std::max(std::abs(p.x),std::abs(p.z))-edge;
+                if(p.y>=floor||past>=floor)continue;
+                const V side=std::abs(p.x)>std::abs(p.z)?V{std::copysign(1.,p.x),0,0}:V{0,0,std::copysign(1.,p.z)};
+                V n{0,1,0};double gap=p.y;
+                if(past>0&&p.y>0){gap=std::hypot(past,p.y);n=(side*past+V{0,p.y,0})*(1/gap);}
+                else if(p.y<=0&&past>p.y){gap=past;n=side;}
+                if(gap>=floor)continue;
                 V v=(p-prev[i])*(1./dt);
-                if(-v.y>impact){impact=-v.y;worst=i;}
-                p.y=floor;prev[i]=p-groundImpact(v,{0,1,0},.19,.43)*dt;
+                if(n.y>.7&&-v.y>impact){impact=-v.y;worst=i;}
+                p=p+n*(floor-gap);prev[i]=p-groundImpact(v,n,.19,.43)*dt;
             }
         }
         trackRoll();

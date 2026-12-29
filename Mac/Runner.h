@@ -405,6 +405,8 @@ struct Momentum {
 struct Lead {
     __weak SCNNode *target=nil;Claims::Face face;Head::Parts parts;double clock=-1;int style=-1;float bruise=-1;SCNGeometrySource *marks=nil;NSInteger count=0;bool close=false,guest=false,filmed=false;double wall=0;
     Momentum momentum;
+    // How far each arm joint is turned aside for a rucksack after everything else, so that it comes and goes gradually.
+    struct Nudge {simd_quatf by[6];double clock=-1;bool on=false;} nudge;
     double felt=0;                        // hardest blow the body has reported so far
     // The trunk as physics last had it: a sudden change of speed is a knock, however small beside the worst one.
     struct Trunk {V at[3],v[3];int known=0;} trunk;
@@ -877,13 +879,14 @@ static F3 hinge(F3 root,F3 &end,float upper,float lower,F3 pole){
 // The same for a slack limb, whose hand or foot may end up right beside the shoulder or hip. Aiming at a point that
 // close throws the whole limb round in one tick, so a folded limb is laid out bone by bone from the physics' own two
 // directions, and no joint folds further than flesh allows. `pole` still says which way a straight limb gives.
-static F3 slung(F3 root,F3 joint,F3 &end,float upper,float lower,F3 pole){
+// loose: the way a limb folded flat opens, where the two directions alone would let it hop from side to side.
+static F3 slung(F3 root,F3 joint,F3 &end,float upper,float lower,F3 pole,F3 loose={}){
     F3 u=joint-root,f=end-joint;
     if(simd_length_squared(u)<1e-8f||simd_length_squared(f)<1e-8f)return hinge(root,end,upper,lower,joint-(root+end)*.5f+pole);
     u=simd_normalize(u);f=simd_normalize(f);
     constexpr float tight=-.77f;                     // cosine of 140 degrees between the two bones
     if(float c=simd_dot(u,f);c<tight){
-        F3 aside=f-u*c;if(simd_length(aside)<1e-4f)aside=pole-u*simd_dot(pole,u);
+        F3 aside=f-u*c+(loose-u*simd_dot(loose,u))*(.5f*std::min(1.f,(tight-c)/.15f));if(simd_length(aside)<1e-4f)aside=pole-u*simd_dot(pole,u);
         if(simd_length(aside)>1e-6f)f=u*tight+simd_normalize(aside)*std::sqrt(1-tight*tight);
     }
     const float open=std::clamp((simd_distance(root,end)/(upper+lower)-.42f)/.34f,0.f,1.f),aimed=open*open*(3-2*open);
@@ -951,13 +954,20 @@ struct Stance {
     }
     // Softens whatever the pose asks of a joint too suddenly. The hip stays put, bones keep their length.
     // under: depth of a point below the ground. A limb still swinging back is held up by it instead of passing through.
-    static void carry(Momentum &m,double clock,simd_quatf space,float size,bool loose,float armStep,bool leaving,const std::function<float(F3)> &under){
+    static void carry(Momentum &m,double clock,simd_quatf space,float size,bool loose,float slack,float armStep,bool leaving,const std::function<float(F3)> &under){
         simd_quatf q[24],turn[24];F3 bone[24],at[24];
         for(int i=0;i<24;i++)q[i]=simd_normalize(simd_mul(i?simd_conjugate(rig[parent[i]].simdOrientation):space,rig[i].simdOrientation));
         m.step(clock,q,loose,armStep,leaving);if(!m.busy)return;
         for(int i=1;i<24;i++)bone[i]=limb(i,size);
         at[0]=joint(0,size);turn[0]=simd_mul(simd_conjugate(space),q[0]);
         for(int i=1;i<24;i++){turn[i]=simd_mul(turn[parent[i]],q[i]);at[i]=at[parent[i]]+simd_act(turn[parent[i]],bone[i]);}
+        // An arm that lags behind its pose cuts corners: keep it off the top of the shoulder too, as firmly as the pose does.
+        if(slack>0)for(int s=0;s<2;s++){
+            const int a=13+8*s;const F3 d=simd_normalize(at[a+1]-at[a]),to=overhead(turn[11],s,d,slack);
+            if(simd_dot(d,to)>.999999f)continue;
+            const auto q=simd_quaternion(d,to);
+            for(int i=a;i<a+3;i++){turn[i]=simd_mul(q,turn[i]);at[i]=at[a]+simd_act(q,at[i]-at[a]);}
+        }
         if(under)for(int a:{1,5,13,21}){
             const bool leg=a<13;float astray=0;
             for(int i=0;i<24;i++)if(i==a||i==a+1||i==a+2||(!leg&&i==a-1)||i==0||(!leg&&i>=9&&i<=11))astray+=Momentum::angle(m.off[i]);
@@ -982,6 +992,46 @@ struct Stance {
         }
         for(int i=0;i<24;i++){rig[i].simdOrientation=turn[i];rig[i].simdPosition=at[i]-simd_act(turn[i],restPos[i]*size);}
     }
+    // Where an upper arm may point. Seen from straight overhead, `u` is how far it leans outward and `v` how far forward:
+    // the arm keeps to the outer side of a parabola, so one swinging from behind the back to the front goes round by the
+    // side. Straight over the top its skin would turn inside out in a single tick.
+    // aside: without it the arm only stops short of the top, for people getting up, whose arms are half posed.
+    static F3 overhead(simd_quatf chest,int side,F3 d,float weight,bool aside=true){
+        const int b=13+8*side;const F3 top=-simd_normalize(restPos[b+1]-restPos[b]);F3 out=F3{restPos[b].x<0?-1.f:1.f,0,0};
+        out=simd_normalize(out-top*simd_dot(out,top));const F3 front=simd_cross(top,out);
+        const F3 q=simd_act(simd_conjugate(chest),d);const float gap=std::acos(std::clamp(simd_dot(q,top),-1.f,1.f));
+        if(gap>2.3f||weight<=0)return d;
+        const float x=simd_dot(q,out),z=simd_dot(q,front),n=std::hypot(x,z);
+        float u=n>1e-5f?gap*x/n:0,v=n>1e-5f?gap*z/n:0;const float need=.60f-1.4f*v*v-u;
+        float fade=std::clamp((2.3f-gap)/.7f,0.f,1.f);fade*=fade*(3-2*fade);
+        const float near=aside?.5f:.6f,from=aside?.9f:1.05f;
+        if(aside&&need>0)u+=need*fade*weight;else if(gap>=from)return d;
+        // One brought only part of the way round still stops short of the top itself.
+        const float at=std::hypot(u,v);if(at<1e-5f)return d;
+        const float far=at<from?at+(near+at*(from-near)/from-at)*weight:at;u*=far/at;v*=far/at;
+        return simd_act(chest,top*std::cos(far)+(out*(u/far)+front*(v/far))*std::sin(far));
+    }
+    // An elbow folds until flesh meets flesh, about 145 degrees. Folded flat it could open again on any side, and would.
+    // Returns what the forearm has to be turned by.
+    static simd_quatf unfolded(F3 shoulder,F3 elbow,F3 wrist){
+        const F3 back=simd_normalize(shoulder-elbow),d=simd_normalize(wrist-elbow);
+        constexpr float near=.60f,from=.80f;const float gap=std::acos(std::clamp(simd_dot(back,d),-1.f,1.f));
+        const F3 axis=simd_cross(back,d);const float n=simd_length(axis);
+        if(gap>=from||n<1e-5f)return simd_quaternion(0.f,F3{0,1,0});
+        return simd_quaternion(near+gap*(from-near)/from-gap,axis/n);
+    }
+    // The drawn arms, after anything that turns them joint by joint.
+    static void unfold(float size){
+        for(int b:{13,21}){
+            const F3 pivot=joint(b+1,size);const auto q=unfolded(joint(b,size),pivot,joint(b+2,size));
+            if(simd_length_squared(q.vector.xyz)>1e-12f)for(int j=b+1;j<b+3;j++){rig[j].simdPosition=pivot+simd_act(q,rig[j].simdPosition-pivot);rig[j].simdOrientation=simd_mul(q,rig[j].simdOrientation);}
+            // A wrist stops short of a right angle.
+            const auto bent=Momentum::shortest(simd_mul(rig[b+2].simdOrientation,simd_conjugate(rig[b+1].simdOrientation)));const float a=Momentum::angle(bent);
+            constexpr float free=.95f,give=.45f;if(a<=free)continue;
+            const F3 wrist=joint(b+2,size);const auto kept=simd_mul(Momentum::by(Momentum::turnOf(bent)*((free+give*(1-std::exp(-(a-free)/give)))/a)),rig[b+1].simdOrientation);
+            rig[b+2].simdOrientation=kept;rig[b+2].simdPosition=wrist-simd_act(kept,restPos[b+2]*size);
+        }
+    }
     // Skin of one of Kit's arms: rings of the outermost points down the upper arm, the forearm and the hand.
     struct Rub {F3 p;int bone[4];float share[4];int part;};
     static const std::vector<Rub>& sleeve(int side,float girth){
@@ -1003,8 +1053,8 @@ struct Stance {
         return out;
     }
     // The last word on a rucksack: whatever skin of the arms is still inside it, the shoulder, elbow and wrist give until
-    // it lies beside the pack. Bones keep their length, and an arm that is clear is not touched. most: how far one pass may push.
-    static void unload(float size,float girth,float weight,int passes=4,float most=1){
+    // it lies beside the pack. Bones keep their length, and an arm that is clear is not touched.
+    static void unload(float size,float girth,float weight,int passes){
         const F3 at=rig[11].simdPosition;const auto chest=rig[11].simdOrientation,back=simd_conjugate(chest);
         auto soft=[](float x){x=std::clamp(x/.022f,0.f,1.f);return x*x*(3-2*x);};
         for(int s=0;s<2;s++){
@@ -1016,7 +1066,7 @@ struct Stance {
                     if(k==0?q.part!=0:k==1?q.part<1:q.part!=2)continue;
                     F3 p={};for(int j=0;j<4;j++)if(q.share[j]>0)p+=q.share[j]*(rig[q.bone[j]].simdPosition+simd_act(rig[q.bone[j]].simdOrientation,q.p*size));
                     const F3 in=simd_act(back,p-at)/size;const float deep=edge-in.x*outward;if(deep<=0)continue;
-                    const float need=std::min(deep*size,most)*soft(sackHigh.z-in.z)*soft(in.z-sackLow.z)*soft(in.y-sackLow.y)*soft(sackHigh.y-in.y);if(need<1e-5f)continue;
+                    const float need=deep*size*soft(sackHigh.z-in.z)*soft(in.z-sackLow.z)*soft(in.y-sackLow.y)*soft(sackHigh.y-in.y);if(need<1e-5f)continue;
                     const F3 arc=simd_cross(p-pivot,aside);const float reach=std::max(simd_length(arc),.07f*size);
                     // The deepest points decide, but not one alone, or the answer would hop as they change places.
                     const F3 swing=arc*(need*(k==1&&q.part==2?.7f:1.f)/(reach*reach));float w=simd_length_squared(swing);w*=w;sum+=swing*w;total+=w;
@@ -1025,6 +1075,36 @@ struct Stance {
                 F3 swing=sum/total;float a=simd_length(swing);if(a<1e-6f)continue;
                 const auto q=simd_quaternion(std::min(a,.5f)*weight,swing/a);
                 for(int j=b+k;j<b+3;j++){rig[j].simdPosition=pivot+simd_act(q,rig[j].simdPosition-pivot);rig[j].simdOrientation=simd_mul(q,rig[j].simdOrientation);}
+            }
+        }
+    }
+    // Lets `apply` turn the arms, but each joint may change how far it gives way by only so much a tick.
+    template<class F> static void nudged(Lead::Nudge &n,double clock,float size,F apply){
+        const float h=float(clock-n.clock);const bool fresh=n.clock<0||h<-1e-6f||h>Momentum::longest;n.clock=clock;
+        const auto none=simd_quaternion(0.f,F3{0,1,0});if(fresh){n.on=false;for(auto &q:n.by)q=none;}
+        simd_quatf was[6];for(int i=0;i<6;i++){const int j=i/3*8+13+i%3;was[i]=simd_mul(simd_conjugate(rig[parent[j]].simdOrientation),rig[j].simdOrientation);}
+        apply();
+        simd_quatf by[6];float most=0;
+        for(int i=0;i<6;i++){
+            const int j=i/3*8+13+i%3;by[i]=Momentum::shortest(simd_mul(simd_mul(simd_conjugate(rig[parent[j]].simdOrientation),rig[j].simdOrientation),simd_conjugate(was[i])));
+            most=std::max(most,Momentum::angle(by[i]));
+        }
+        if(!n.on&&most<1e-4f)return;
+        if(!fresh){
+            const float step=9*std::max(h,0.f);n.on=false;   // radians a second
+            for(int i=0;i<6;i++){
+                const F3 off=Momentum::turnOf(Momentum::shortest(simd_mul(by[i],simd_conjugate(n.by[i]))));const float a=simd_length(off);
+                if(a>step)by[i]=simd_mul(Momentum::by(off*(step/a)),n.by[i]);
+                n.by[i]=by[i];n.on|=Momentum::angle(by[i])>1e-4f;
+            }
+        }else{for(int i=0;i<6;i++)n.by[i]=by[i];n.on=true;return;}
+        for(int s=0;s<2;s++){
+            const int b=13+8*s;F3 at[3];for(int k=0;k<3;k++)at[k]=joint(b+k,size);
+            const F3 bone[2]={simd_act(simd_conjugate(rig[b].simdOrientation),at[1]-at[0]),simd_act(simd_conjugate(rig[b+1].simdOrientation),at[2]-at[1])};
+            for(int k=0;k<3;k++){
+                if(k)at[k]=at[k-1]+simd_act(rig[b+k-1].simdOrientation,bone[k-1]);
+                const auto q=simd_normalize(simd_mul(rig[parent[b+k]].simdOrientation,simd_mul(by[s*3+k],was[s*3+k])));
+                rig[b+k].simdOrientation=q;rig[b+k].simdPosition=at[k]-simd_act(q,restPos[b+k]*size);
             }
         }
     }
@@ -1360,18 +1440,14 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
             const float slack=whole;
             for(int k=0;k<(laden?3:1);k++){
                 if(laden){elbow=past(elbow,.072f+.02f*std::max(0.f,bulk));wrist=past(wrist,.055f);}
-                F3 end=wrist,mid=slung(shoulder,elbow,end,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),-simd_act(chest,F3{0,0,.05f*size}));
+                F3 end=wrist,mid=slung(shoulder,elbow,end,simd_distance(rest[b],rest[b+1]),simd_distance(rest[b+1],rest[b+2]),-simd_act(chest,F3{0,0,.05f*size}),laden?-simd_act(chest,up):F3{});
                 elbow=simd_mix(elbow,mid,slack);wrist=simd_mix(wrist,end,slack);
             }
-            // An upper arm goes overhead, not on across the neck: past that the shoulder's skin would turn inside out.
-            const float upper=simd_distance(rest[b],rest[b+1]);F3 d=simd_normalize(elbow-shoulder),last=-simd_act(chest,simd_normalize(rest[b+1]-rest[b]));
-            constexpr float near=.60f,from=1.05f;    // how close to straight against its rest the arm may come, and where it starts to resist
-            if(const float gap=std::acos(std::clamp(simd_dot(d,last),-1.f,1.f));gap<from){
-                F3 axis=simd_cross(last,d);if(simd_length(axis)<1e-4f)axis=simd_act(chest,F3{1,0,0});
-                F3 held=shoulder+simd_act(simd_quaternion((near+gap*(from-near)/from-gap)*slack,simd_normalize(axis)),d)*upper;
-                wrist+=held-elbow;elbow=held;
-            }
-            if(laden)elbow=past(elbow,.066f);
+            // An upper arm goes overhead past the outside of the head, never straight over the shoulder or across the neck.
+            const float upper=simd_distance(rest[b],rest[b+1]);
+            auto aim=[&](F3 to){F3 d=simd_normalize(to-shoulder),held=simd_mix(elbow,shoulder+Stance::overhead(chest,s,d,slack,!stranger)*upper,slack);wrist+=held-elbow;elbow=held;};
+            aim(elbow);
+            if(laden)aim(past(elbow,.066f));
         }
         if(!loose)gripStretch=std::max(gripStretch,double(simd_distance(shoulder,wrist)/(simd_distance(rest[b],rest[b+1])+simd_distance(rest[b+1],rest[b+2]))));
         const auto sleeve=spine.on?simd_slerp(turn,chest,loose?go:0):trunk;
@@ -1411,12 +1487,14 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
     if(extra.still)return;
     // Asked for before the joints' inertia, so an arm swung round the pack takes its time over it.
     const float worn=loose&&performer&&style==1&&independent(1)&&limp>0?limp*(1-extra.keep)*(g.released?float(Game::ease(g.fall/.16)):1):0;
-    if(worn>0)Stance::unload(size,material==fabric?bulk:0,worn);
-    if(momentous)Stance::carry(leadOf(target).momentum,g.time,target.simdWorldOrientation,size,loose&&(limp>0||extra.turf||extra.from||g.released),
+    // The joints' own limits may push an arm back in, so the two take turns.
+    auto clear=[&]{if(worn>0)for(int k=0;k<3;k++){Stance::unload(size,material==fabric?bulk:0,worn,2);Stance::unfold(size);}};
+    clear();
+    if(momentous)Stance::carry(leadOf(target).momentum,g.time,target.simdWorldOrientation,size,loose&&(limp>0||extra.turf||extra.from||g.released),loose&&!stranger?whole:0,
         extra.armStep,letting||extra.seated>0,
         extra.ground?extra.ground:stranger?std::function<float(F3)>([](F3 p){return -p.y;}):nullptr);
-    // What is left of it is a few ticks of an arm still on its way: ease the pack's edge off it, by too little to be a jump.
-    if(worn>0&&momentous)Stance::unload(size,material==fabric?bulk:0,worn,1,.03f);
+    // What is left of it is a few ticks of an arm still on its way: ease it off the pack, by too little a tick to be a jump.
+    if(momentous)Stance::nudged(leadOf(target).nudge,g.time,size,clear);
     Lead *lead=nullptr;
     if(performer&&!stranger&&Head::anatomies[independent(style)?style:0].made){
         lead=&leadOf(target);lead->guest=material!=fabric;

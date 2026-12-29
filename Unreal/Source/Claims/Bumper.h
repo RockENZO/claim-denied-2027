@@ -167,9 +167,11 @@ struct Bumper {
                 V &p=rider.body[i],d=p-c.p;double up=d.y;d.y=0;
                 double gap=d.len();
                 if(gap>=1.14||up>.85||up<-.3)continue;
-                V v=(p-rider.prev[i])*(1/dt),n=up>.6?V{0,1,0}:gap>1e-6?unit(d):V{1,0,0};
+                // Out by the nearer way, over the top or off the side: somebody leaning on the shell is not hoisted onto it.
+                const bool top=up>.3&&.85-up<1.14-gap;
+                V v=(p-rider.prev[i])*(1/dt),n=top?V{0,1,0}:gap>1e-6?unit(d):V{1,0,0};
                 double closing=dot(c.v-v,n);
-                V shift=n*(up>.6?.85-up:1.14-gap);
+                V shift=n*(top?.85-up:1.14-gap);
                 p=p+shift;rider.prev[i]=rider.prev[i]+shift;
                 if(closing<=0)continue;
                 rider.prev[i]=rider.prev[i]-n*(closing*1.1*dt);

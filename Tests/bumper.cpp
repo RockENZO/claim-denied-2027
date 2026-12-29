@@ -67,6 +67,26 @@ int main(){
         bool late=false;for(int i=0;i<30;i++){q.step(0,0);late|=q.cars[0].drop>0&&q.aboard();}
         assert(q.cars[0].drop>0&&!late);
     }
+    // Nobody is snatched about: hung over the parapet a body used to be pulled back up through the deck in one tick, and
+    // leaning on a car could hoist a chest on to its roof. Only blows may change a joint's speed, and never by this much.
+    {
+        double worst=0;int bails=0,down=0,sunk=0;
+        for(double size:{.899,.96,1.,1.04,1.107})for(int at=200;at<=900;at+=20)for(int way=-1;way<=1;way++){
+            Bumper r;r.rider.stature=size;r.phase=Bumper::Driving;std::array<V,11> a{},b{};int seen=0;
+            for(int i=0;i<at+720&&r.phase!=Bumper::Done;i++){
+                if(i==at)r.bail();
+                r.step(.4*way*std::sin(i*.013),1);if(!r.bailed)continue;
+                for(int k=0;k<11;k++){
+                    V p=r.rider.body[k];if(seen>1)worst=std::max(worst,(p-b[k]*2+a[k]).len());
+                    sunk+=p.y<-.02&&Bumper::edge-Bumper::reach(p)>.02;
+                }
+                a=b;b=r.rider.body;seen++;
+            }
+            bails+=r.bailed;down+=r.bailed&&r.fell();
+        }
+        printf("Bail-outs: %d, %d over the side, sharpest joint %.1f cm a tick, %d joints inside the building\n",bails,down,worst*100,sunk);
+        assert(bails>200&&worst<.25&&!sunk);
+    }
     // On the rim a car tips before it falls, and prompt reverse can still save it.
     int tipped=0,saved=0;double drift=0;
     for(double speed=8;speed<=20;speed+=1)for(int reverse=20;reverse<=160;reverse+=4){
