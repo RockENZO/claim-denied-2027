@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 BODY-08。前台帧率余项见 PERF-02。
-- 最新实现 `f4016dc`（Claude，FACE-07）。看 [LowAngle.jpg](LowAngle.jpg)，左旧右新，同一帧回放。所有蒙皮人物都归到 Head::figureBit 分类，场景射线必须排除它：人物网格每帧都是新的，SceneKit 第一次对它做射线要几十到上百毫秒。人挡不挡镜头用 Runner.h 的 figures（每人 24 个关节）判断，新的射线也照此办理。贴地机位在 Cutaway.h 的 low，只有普通机位都不行、脸朝下时才用，机位高度由 under() 量地面。小碰撞由 Lead::jostle() 从躯干三点的速度突变得出，被弹射加速时要设 extra.strapped，否则起飞会被当成撞击。特写期间环境遮蔽的深度阈值压到 0.2，结束时还原。血滴存在 Parts::drops，用世界坐标。改动后跑 --cutaway 各玩法（可加 CLAIMS_PLAIN=1 对比小碰撞）、--reaction macro 80、--acting。余项见 FACE-08。
+- 下一条 READY 为 GOLF-10。前台帧率余项见 PERF-02。
+- 最新实现 `73651bc`（Claude，BODY-08）。看 [Parapet.jpg](Parapet.jpg)，左旧右新，同一拍同一机位。坠楼边缘在 Stunt.h 的 freeFall(edge)，屋顶是实心方块加圆角墙沿，身体只能在上面、墙沿或外墙面，不能钻进楼里；目前只有碰碰车调用。Bumper.h 的 runOver() 从车顶或车侧里较近的一边把人推出去。背包手臂的顺序是：Stance::unload() 加 unfold()，再 carry()，最后 nudged() 按每秒 9 弧度限速补一次。overhead() 不让上臂从肩顶正上方翻过去，否则表皮会翻面；只有背包角色的惯性手臂受新限制（laden、slack）。不要单独移动肘部而不管腕部，那样骨头会缩短一拍。改动后跑 Tests/bumper.cpp、--contact tumble 0/20 到 19/20（加 kit，再加 frames）、--contact fall hikers、--contact folk。余项见 BODY-09。
+- 较早实现 `f4016dc`（Claude，FACE-07）。看 [LowAngle.jpg](LowAngle.jpg)，左旧右新，同一帧回放。所有蒙皮人物都归到 Head::figureBit 分类，场景射线必须排除它：人物网格每帧都是新的，SceneKit 第一次对它做射线要几十到上百毫秒。人挡不挡镜头用 Runner.h 的 figures（每人 24 个关节）判断，新的射线也照此办理。贴地机位在 Cutaway.h 的 low，只有普通机位都不行、脸朝下时才用，机位高度由 under() 量地面。小碰撞由 Lead::jostle() 从躯干三点的速度突变得出，被弹射加速时要设 extra.strapped，否则起飞会被当成撞击。特写期间环境遮蔽的深度阈值压到 0.2，结束时还原。血滴存在 Parts::drops，用世界坐标。改动后跑 --cutaway 各玩法（可加 CLAIMS_PLAIN=1 对比小碰撞）、--reaction macro 80、--acting。余项见 FACE-08。
 - 较早实现 `0e950a0`（Claude，PERF-01）。看 [FrameRate.jpg](FrameRate.jpg)，左旧右新。新场景烘焙请用 fused(set)，不要直接 flattenedClone，否则每个 box() 都是单独一次绘制；要在烘焙后单独改颜色的材质别放进去。人物网格现在是 48 字节一个顶点（位置、法线、切线），读取时用 source.dataStride，别写死 32。界面带描边的文字走 Ink::line 缓存，逐行淡入淡出的文字要放 Ink::Fresh，否则描边会透出来。改动后跑 --pace（锁屏也能用）、--pace draws、--pace ink，桌面解锁时再跑 --present <场景>。余项见 PERF-02。
 - 较早实现 `793032f`（Codex，TOW-10）。[Elder.jpg](Elder.jpg) 每两列左旧右新，[Neighbours.jpg](Neighbours.jpg) 六位街坊。Lady::portrait 跟随 rig[17]，街边和高尔夫共用，腰线下保留原网格。来源与派生方法见 Assets/NOTICE.md、scripts/elder.py。勿提交源 GLB。
 - 较早实现 `6cf372b`（Claude，HILL-05）。看 [Stagehand.jpg](Stagehand.jpg)，每两列左旧右新。场务的脸和衣服全在 Mac/Stagehand.h：figure(true) 是下山踹人的，figure(false) 是屋顶挡杆旁的。改形和重画贴图的工具在 Mac/Sculpt.h，老太太（Lady.h）也用它，改动后两边都要看。开场声音在 Booth.h 的 roll()（倒数）和 ledge()（踹中、大叫、落地、Next!），按 Canyon 的时间触发，只在实拍时出声；加新声音要走 effect() 或 cue()，--booth 才能核对。台词放在 Commentary.h 表尾，上限 96 句。手臂由 Canyon.h 的 freeArms() 拉出来，改力度先跑 Tests/kickoff.cpp。峡谷的环境遮蔽偏移 0.06 不要调小，否则远墙会再出条纹。改动后跑 --hill-take portrait、--hill-take opening、--contact crew shots、--booth。余项见 HILL-06。
@@ -81,7 +82,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 动作余项见 MOTION-06，服装余项见 BODY-08，下山余项见 HILL-06，推车剩余见 CART-04（待真人）、CART-09，高尔夫余项见 GOLF-07、GOLF-10。牵引滑板余项见 TOW-11。面部与性能余项见 PERF-02、FACE-08，住房见 LIFE-07（待真人），夜景余项见 LIGHT-07。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 动作余项见 MOTION-06，服装余项见 BODY-09，下山余项见 HILL-06，推车剩余见 CART-04（待真人）、CART-09，高尔夫余项见 GOLF-07、GOLF-10。牵引滑板余项见 TOW-11。面部与性能余项见 PERF-02、FACE-08，住房见 LIFE-07（待真人），夜景余项见 LIGHT-07。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
