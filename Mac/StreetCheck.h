@@ -66,7 +66,7 @@ static int check(Play *view,bool shots,int who,Bars bar){
     // Fixed short-skirt take only. Check both the average and single-frame
     // peaks so a few badly folded frames cannot hide behind a long walk.
     if(!shots&&who==2){
-        constexpr double mean[]={.001,.002,.060,.092},peak[]={.01,.01,.105,.255};
+        constexpr double mean[]={.001,.002,.055,.025},peak[]={.01,.01,.090,.130};
         for(int k=0;k<4;k++){
             auto &t=all[k];
             if(!t.n||t.bare>mean[k]*t.n||t.worst>peak[k]){

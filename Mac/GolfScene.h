@@ -354,7 +354,7 @@ static void sync(){
         if(lady){extra.shape=Lady::figure().mesh;holdStick(w,g.stick.tip,w.grudge);}
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(lady){
-            Lady::portrait(n,2,false);
+            Elder::portrait(n,2,false,w,w.grudge,g.clock,away<14);
             drape(ladySkirt,cameo,true);
             // The grip sits in the drawn fist, the ferrule where the physics has it.
             F3 q=inHand(1,stickRadius),fore=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});

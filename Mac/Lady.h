@@ -1,26 +1,6 @@
-// Grab3D Elderly Woman head on the shared stunt skeleton. Keep the glove,
+// The body under the head in Elder.h, on the shared stunt skeleton. Keep the glove,
 // skirt anchors and boot weights in the same bind space as the street cast.
-static SCNGeometry *geometry(NSString *);
-static NSImage *surface(NSString *);
 namespace Lady {
-// The neck is part of the head mesh. Place its bottom ring inside the
-// jumper and scale around the jaw, not around the feet.
-static void portrait(SCNNode *body,int who,bool scarf){
-    SCNNode *head=[body childNodeWithName:@"Elder" recursively:NO];
-    if(!head){
-        SCNGeometry *geo=[geometry(@"Elder") copy];
-        auto mat=[SCNMaterial material];mat.lightingModelName=SCNLightingModelPhysicallyBased;
-        static NSImage *albedo=surface(@"Elder");
-        mat.diffuse.contents=albedo;mat.diffuse.mipFilter=SCNFilterModeLinear;
-        mat.roughness.contents=@.79;
-        geo.firstMaterial=mat;
-        head=[SCNNode nodeWithGeometry:geo];head.name=@"Elder";[body addChildNode:head];
-    }
-    F3 scale={scarf?.89f:who==16?.96f:who==21?1.04f:1.f,scarf?.93f:who==25?.97f:1.f,scarf?.86f:1.f};
-    auto turn=rig[17].simdOrientation;
-    head.simdScale=scale;head.simdOrientation=turn;
-    head.simdPosition=rig[17].simdPosition+simd_act(turn,F3{0,1.5f*(1-scale.y)+(scarf?.012f:0.f),scarf?.014f:-.009f});
-}
 enum Zone {Knit,Cuff,Hose,Shoe,Skin,Zones};
 struct Figure {NSData *mesh=nil;NSImage *paint=nil;};
 using Sculpt::ramp;using Sculpt::bump;using Sculpt::off;using Sculpt::along;
@@ -116,9 +96,9 @@ static const Figure& figure(){
             v[0]=to.x;v[1]=to.y;v[2]=to.z;
             float t=0,u=0;(void)off(p,restPos[p.x>0?14:22],restPos[p.x>0?15:23],u);(void)t;
             const float limb=arm[0]+arm[1]+hand;
-            z[Knit]=limb>.35f?1-ramp(.945f,.955f,u):y>.93f&&y<1.6f&&skull<.3f?1:0;
+            z[Knit]=limb>.35f?1-ramp(.945f,.955f,u):y>1.02f&&y<1.6f&&skull<.3f?1:0;
             z[Cuff]=limb>.35f?ramp(.80f,.81f,u)*(1-ramp(.945f,.955f,u)):0;
-            z[Hose]=y<1.0f&&limb<.3f&&(y>.17f||denim>.5f);z[Shoe]=y<.17f&&denim<=.5f;
+            z[Hose]=y<=1.02f&&limb<.3f&&(y>.17f||denim>.5f);z[Shoe]=y<.17f&&denim<=.5f;
             z[Skin]=skull>.2f;zone[i]=z;
         }
         // The scan's tight shirt creases at the armpits and across the ribs. Wool does not: smooth them out, a step in and
@@ -138,9 +118,12 @@ static const Figure& figure(){
         for(size_t i=0;i<count;i++)if(sleek[i].w>0){F3 m=simd_normalize(simd_mix(F3{v[13*i+3],v[13*i+4],v[13*i+5]},sleek[i].xyz,sleek[i].w));for(int k=0;k<3;k++)v[13*i+3+k]=m[k];}
         made.mesh=data;
     }
-    auto paint=[&](uint8_t *q,const std::array<float,Zones> &z,F3 p){
+    auto paint=[&](uint8_t *q,const std::array<float,Zones> &was,F3 p){
         float c[3]={q[0]/255.f,q[1]/255.f,q[2]/255.f},lum=.3f*c[0]+.59f*c[1]+.11f*c[2];
         auto lay=[&](float w,F3 to){for(int k=0;k<3;k++)c[k]+=(std::clamp(to[k],0.f,1.f)-c[k])*std::clamp(w,0.f,1.f);};
+        // The scan's own shirt has a round neck: keep to it, not to whichever vertices follow the skull.
+        std::array<float,Zones> z=was;
+        if(p.y>1.40f&&p.y<1.56f&&std::abs(p.x)<.14f){float bare=ramp(.13f,.21f,c[0]-c[2]);z[Skin]=bare;z[Knit]=1-bare;z[Cuff]=0;}
         const float edge=.12f;auto in=[&](float w){return ramp(.5f-edge,.5f+edge,w);};
         lay(in(z[Skin]),F3{.78f,.60f,.52f}*(.76f+.4f*lum));
         float rib=.985f+.03f*std::sin(p.y*1250+p.x*300);

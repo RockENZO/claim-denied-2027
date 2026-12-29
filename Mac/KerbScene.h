@@ -213,17 +213,7 @@ static void makeKerb(SCNNode *stage){
         }
         streetShade[i].build(stage);
         auto n=folk[i]=node(stage,nil,{},0);folkHair[i]=folkGear[i]=folkSkirt[i]=nil;
-        if(Kerb::scarfed(i)){
-            // Headscarf tied under the chin, white hair at the brow.
-            auto wrap=folkHair[i]=node(n,nil,{},0);const int scarf=i==4?0x7c5560:0x375e61;auto throat=node(wrap,[SCNCone coneWithTopRadius:.078 bottomRadius:.125 height:.13],{.004,.535,.0},scarf);throat.scale=xyz({1,1,1.05});
-            std::vector<CGPoint> shell;for(int k=0;k<=14;k++){double a=.86+(M_PI-.862)*k/14.;shell.push_back({sin(a),cos(a)});}
-            auto hood=node(wrap,lathe(shell,30),{.004,.652,-.014},scarf);hood.scale=xyz({.118,.155,.158});hood.eulerAngles=xyz({M_PI_2-.16,0,0});hood.geometry.firstMaterial.doubleSided=YES;
-            auto rim=node(wrap,[SCNTorus torusWithRingRadius:.758 pipeRadius:.055],{.004,.652,-.014},0xd9c9a0);rim.scale=xyz({.118,.155,.158});rim.eulerAngles=hood.eulerAngles;rim.pivot=SCNMatrix4MakeTranslation(0,-.652,0);
-            oval(wrap,{.004,.553,.082},{.022,.017,.018},scarf);
-            for(double s:{-1.,1.}){
-                auto tail=box(wrap,{.004+s*.022,.515,.085},{.030,.075,.012},scarf,.004);tail.eulerAngles=xyz({0,0,s*.32});
-            }
-        }else if(role==Kerb::Cap){
+        if(role==Kerb::Cap){
             auto hair=folkHair[i]=node(n,nil,{},0);int tone=role==Kerb::Cap?0x2fb4c4:0xc9c6bf;
             auto crown=node(hair,[SCNSphere sphereWithRadius:role==Kerb::Cap?.110:.103],{.004,role==Kerb::Cap?.700:.694,role==Kerb::Cap?.034:.012},tone);crown.scale=xyz({1,1.02,1.16});((SCNSphere*)crown.geometry).geodesic=NO;
             crown.geometry.shaderModifiers=@{SCNShaderModifierEntryPointGeometry:role==Kerb::Cap?@"#pragma body\n_geometry.position.y=max(_geometry.position.y,0.0);":@"#pragma body\n_geometry.position.y=max(_geometry.position.y,-.02-.07*smoothstep(.03,-.03,_geometry.position.z));"};
@@ -342,7 +332,7 @@ static void syncKerb(const Tow &t){
                 if(hold>0)holdBroom(w,i,hold,goal>0);
             }
             animateRunner(shown,n,folkCloth[i],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,t.kerb.grudge[i]>0?.5:0.)));extra={};held={};folkDrawn++;
-            if(role==Kerb::Cane)Lady::portrait(n,i,Kerb::scarfed(i));
+            if(role==Kerb::Cane)Elder::portrait(n,i,Kerb::scarfed(i),w,t.kerb.grudge[i],t.time,(hip-t.board).len()<14);
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
             if(auto skirt=folkSkirt[i])drape(skirt,shown,!Kerb::scarfed(i));
             if(role==Kerb::Cane){F3 q=inHand(1,stickRadius);palmed[i]=w.p+V{q.x,q.y,q.z};palmedFore[i]=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});}
