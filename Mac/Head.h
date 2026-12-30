@@ -331,11 +331,17 @@ static Anatomy& anatomy(int style,const std::vector<float> &v,const std::vector<
 // Skinned people carry this category and nothing else, so a ray through the set can leave them out: their meshes are new
 // every frame, and the first ray into a new mesh of 300,000 triangles takes a tenth of a second.
 constexpr NSUInteger figureBit=1u<<20;
+struct Lamp {__weak SCNNode *node;};
 struct Parts {
     // Blood that has let go of the face. Kept in the world, because it does not turn with the head.
-    struct Drop {double born;F3 at,v;};
+    struct Drop {double born;F3 at,v;double lands=9;F3 spot={},up={};__weak SCNNode *on=nil;};
+    bool floor=false;                     // there is a set around this face for a drop to land on
+    std::vector<SCNNode*> stains;
+    // Blood on a head that is not upright creeps over the skin towards whatever is lowest. Bind-space x and y; it dries where it stops.
+    struct Run {std::vector<simd_float2> at;simd_float2 heading,first;};
+    std::vector<Run> runs;F3 pull={};float stuck=0;double seeped=-1;float settled=0;
     std::vector<Drop> drops;SCNNode *beads[7]={};double bled=-1,nextDrop=0;F3 tip={},tipWas={};std::vector<F3> tips;
-    __weak SCNNode *sun=nil;float sunDark=-1;std::vector<std::pair<SCNNode*,SCNMaterial*>> cavity;
+    std::vector<Lamp> lamps;float sunDark=-1;std::vector<std::pair<SCNNode*,SCNMaterial*>> cavity;
     SCNNode *root=nil,*eyes,*lids,*inner,*jaw,*hollow,*blood,*tongue,*lips;
     SCNMaterial *wet,*skin=nil,*gore;const FaceMap *marks=nullptr;
     int style=-1;float hurt=-1,shown=-9;
@@ -389,10 +395,12 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
             hollow.geometry=[a.hollow copy];auto dull=[SCNMaterial material];dull.lightingModelName=SCNLightingModelLambert;dull.diffuse.contents=NSColor.whiteColor;hollow.geometry.materials=@[dull];
             // Daylight gets into a mouth through the lips only: follow it back from each point to the opening.
             cavity.clear();for(SCNNode *n in @[inner,jaw,tongue,hollow]){
-                n.geometry.firstMaterial.shaderModifiers=@{SCNShaderModifierEntryPointFragment:@"#pragma arguments\nfloat4 opening;\nfloat4 daylight;\n#pragma body\n"
+                n.geometry.firstMaterial.shaderModifiers=@{SCNShaderModifierEntryPointFragment:@"#pragma arguments\nfloat4 opening;\nfloat4 daylight;\nfloat4 lamplight;\n#pragma body\n"
                     "float3 inside=(scn_node.inverseModelViewTransform*float4(_surface.position,1.)).xyz;"
                     "float behind=max(opening.z-inside.z,0.);float admitted=0.;"
                     "if(daylight.z>.02){float2 through=inside.xy+daylight.xy*(behind/daylight.z)-opening.xy;admitted=1.-smoothstep(.65,1.45,length(through/float2(opening.w,daylight.w)));}"
+                    "float second=0.;if(lamplight.z>.02){float2 through=inside.xy+lamplight.xy*(behind/lamplight.z)-opening.xy;second=1.-smoothstep(.65,1.45,length(through/float2(opening.w,daylight.w)));}"
+                    "admitted=mix(admitted,second,lamplight.w);"
                     "float open=daylight.w/(daylight.w+behind*.55);"
                     "_output.color.rgb*=mix(.74,1.16,admitted)*mix(.84,1.,open);"};
                 cavity.push_back({n,n.geometry.firstMaterial});}
@@ -416,40 +424,145 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
         curl(f,a,front);
         auto put=[&](NSString *key,float x,float y,float z,float w){[wet setValue:[NSValue valueWithSCNVector4:SCNVector4Make(x,y,z,w)] forKey:key];};
         put(@"gaze",float(f.gazeX),float(f.gazeY),0,e.blue);put(@"lashes",top,under,1-.72f*dark,0);
-        drip(f,a,front,bleeding(hurt));
+        drip(f,a,front,floor?std::min(settled,bleeding(hurt)):bleeding(hurt));
         admit(f,a,front,dark);fall(f,bleeding(hurt));
     }
-    // Where the opening is and which way the strongest lamp of the set lies, in each part's own space.
+    // How brightly a lamp falls on a point, and from where. Shadows are not looked into.
+    static float falls(SCNNode *n,F3 at,F3 &way){
+        SCNLight *l=n.light;if(!l||!(l.categoryBitMask&figureBit))return 0;
+        for(SCNNode *up=n;up;up=up.parentNode)if(up.hidden)return 0;
+        const F3 back=simd_normalize(n.simdWorldTransform.columns[2].xyz);
+        if(l.type==SCNLightTypeDirectional){way=back;return float(l.intensity);}
+        F3 to=n.simdWorldPosition-at;const float far=simd_length(to);if(far<1e-3f)return 0;way=to/far;
+        float bright=float(l.intensity);const float from=float(l.attenuationStartDistance),end=float(l.attenuationEndDistance);
+        if(end>0)bright*=std::pow(std::clamp((end-far)/std::max(1e-3f,end-from),0.f,1.f),float(l.attenuationFalloffExponent));
+        if(l.type==SCNLightTypeSpot){
+            const float off=std::acos(std::clamp(simd_dot(way,back),-1.f,1.f))*360/float(M_PI);   // cone angles are full widths
+            bright*=1-smooth(float(l.spotInnerAngle),std::max(float(l.spotInnerAngle)+.1f,float(l.spotOuterAngle)),off);
+        }
+        return bright;
+    }
+    // Where the opening is and which way the two strongest lamps of the set lie, in each part's own space.
     void admit(const Claims::Face &f,const Anatomy &a,float front,float dark){
-        if(!sun||sunDark!=dark){
-            sunDark=dark;SCNNode *top=root;while(top.parentNode)top=top.parentNode;__block SCNNode *best=nil;
-            [top enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL*){if(n.light.type==SCNLightTypeDirectional&&!n.hidden&&n.light.intensity>best.light.intensity)best=n;}];
-            sun=best;
+        if(lamps.empty()||sunDark!=dark){
+            sunDark=dark;lamps.clear();SCNNode *top=root;while(top.parentNode)top=top.parentNode;
+            [top enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL*){if(n.light&&(n.light.type==SCNLightTypeDirectional||n.light.type==SCNLightTypeSpot||n.light.type==SCNLightTypeOmni))this->lamps.push_back({n});}];
         }
         const Features &e=features[style];const size_t mid=a.rim.size()/2;
         const F3 above=perform(a.rim[mid].on[0],f,front,e,Head::lips[style],false),below=perform(a.rim[mid].on[1],f,front,e,Head::lips[style],false),at=(above+below)*.5f;
         const float half=std::max(.0015f,(above.y-below.y)*.5f);
-        const F3 way=sun?simd_normalize(sun.simdWorldTransform.columns[2].xyz):F3{0,1,0};
+        const F3 here=simd_mul(root.simdWorldTransform,simd_make_float4(at,1)).xyz;F3 way={0,1,0},other={0,1,0};float most=0,next=0;
+        for(auto &l:lamps){
+            SCNNode *n=l.node;F3 from;const float b=n?falls(n,here,from):0;
+            if(b>most){next=most;other=way;most=b;way=from;}else if(b>next){next=b;other=from;}
+        }
+        const float share=next/std::max(1e-3f,most+next);
         for(auto &[n,m]:cavity){
             const auto back=simd_inverse(n.simdWorldTransform),local=simd_inverse(n.simdTransform);
             F3 d=simd_normalize(simd_mul(back,simd_make_float4(way,0)).xyz),p=simd_mul(local,simd_make_float4(at,1)).xyz;
             [m setValue:[NSValue valueWithSCNVector4:SCNVector4Make(p.x,p.y,p.z,.001f*e.width*.9f)] forKey:@"opening"];
             [m setValue:[NSValue valueWithSCNVector4:SCNVector4Make(d.x,d.y,d.z,half)] forKey:@"daylight"];
+            d=simd_normalize(simd_mul(back,simd_make_float4(other,0)).xyz);
+            [m setValue:[NSValue valueWithSCNVector4:SCNVector4Make(d.x,d.y,d.z,share)] forKey:@"lamplight"];
         }
+    }
+    // Depth of the scan's own surface, looked up once per scan and quarter millimetre.
+    static float skinAt(int style,const Anatomy &a,float x,float y){
+        static std::map<std::pair<int,int>,float> depth;
+        auto key=std::make_pair(style*100000+int(std::lround(x*4000))+50000,int(std::lround(y*4000)));
+        auto known=depth.find(key);if(known==depth.end())known=depth.emplace(key,look(a,(key.first%100000-50000)/4000.f,key.second/4000.f).z).first;
+        return known->second;
+    }
+    static simd_float2 nostril(const Features &e,const Anatomy &a){return {.001f*e.x-.0066f,a.nose+.0004f};}
+    static constexpr float longest=.092f,every=.0015f;
+    // Called on every beat of the take, close or not. down: which way is down in the head's own space.
+    void seep(int who,const Anatomy &a,double now,F3 down,float amount){
+        const double step=now-seeped;
+        if(seeped<0||step<-1e-6||step>.5){runs.clear();stuck=0;pull=down;settled=amount;seeped=now;return;}
+        if(step<1e-6)return;
+        // It is thick: a head that is still spinning does not write with it.
+        seeped=now;pull+=(down-pull)*(1-std::exp(-float(step)/.22f));
+        const bool upright=pull.y<-.25f;
+        if(upright||amount<settled)settled=amount;
+        if(upright||amount<.12f||simd_length(pull)<.75f||simd_distance(down,pull)>.45f)return;
+        const Features &e=features[who];const F3 low=simd_normalize(pull);constexpr float d=.004f;
+        auto slope=[&](simd_float2 p){                                // along the skin, or nothing past the edge of the face
+            const float x0=skinAt(who,a,p.x-d,p.y),x1=skinAt(who,a,p.x+d,p.y),y0=skinAt(who,a,p.x,p.y-d),y1=skinAt(who,a,p.x,p.y+d);
+            if(std::min({x0,x1,y0,y1})<0)return simd_float2{};
+            const F3 n=simd_normalize(F3{-(x1-x0)/(2*d),-(y1-y0)/(2*d),1}),along=low-n*simd_dot(low,n);simd_float2 way={along.x,along.y};
+            // It gathers in the crease of a nostril until it spills over.
+            const float slow=.3f-simd_length(way);if(slow>0)way+=simd_float2{low.x,low.y}*slow;return way;
+        };
+        const simd_float2 from=nostril(e,a);
+        if(runs.empty()||stuck>.35f){                                 // a fresh run, unless there is one that way already
+            const simd_float2 way=slope(from);if(simd_length(way)<.2f)return;
+            for(auto &r:runs)if(simd_dot(simd_normalize(r.first),simd_normalize(way))>.4f){if(&r!=&runs.back())std::swap(r,runs.back());stuck=0;break;}
+            if(runs.empty()||stuck>0){if(runs.size()>=2)return;runs.push_back({{from,from},way,way});stuck=0;}
+        }
+        Run &r=runs.back();auto &trail=r.at;
+        // The last point is the wet end; the ones before it have dried.
+        const float left=float(step)*.055f*(.45f+.55f*amount)*std::max(0.f,1-every*trail.size()/longest);
+        const simd_float2 way=slope(trail.back()),was=simd_normalize(r.heading);
+        if(simd_length(way)<.15f||simd_dot(simd_normalize(way),was)<.35f){stuck+=float(step);return;}
+        for(float turn:{0.f,.4f,-.4f,.8f,-.8f,1.2f,-1.2f}){           // round the eye, not across it
+            const simd_float2 mean=simd_normalize(was+(simd_normalize(way)-was)*(1-std::exp(-left/.006f)));
+            const simd_float2 to=trail.back()+left*simd_length(way)*simd_float2{mean.x*std::cos(turn)-mean.y*std::sin(turn),mean.x*std::sin(turn)+mean.y*std::cos(turn)};
+            if(inEye(e,to.x,to.y)>=-2.5f||std::abs(to.x)>=.064f||to.y>=1.694f||to.y<=1.53f)continue;
+            if(simd_dot(mean,simd_normalize(r.first))<.55f)break;    // it has dried by the time the head is that far round
+            r.heading=mean;stuck=0;trail.back()=to;if(simd_distance(to,trail[trail.size()-2])>every)trail.push_back(to);return;
+        }
+        stuck+=float(step);
+    }
+    void wipe(){for(SCNNode *n:stains)[n removeFromParentNode];stains.clear();drops.clear();}
+    // Follow a drop down to the set, once, when it lets go.
+    void aim(Drop &d){
+        SCNNode *top=root;while(top.parentNode)top=top.parentNode;constexpr float slice=.13f;
+        auto at=[&](float t){return d.at+d.v*t-F3{0,4.905f*t*t,0};};
+        for(int k=0;k<5;k++){
+            const F3 a=at(k*slice),b=at((k+1)*slice);
+            NSArray<SCNHitTestResult*> *hits=[top hitTestWithSegmentFromPoint:SCNVector3Make(a.x,a.y,a.z) toPoint:SCNVector3Make(b.x,b.y,b.z)
+                options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~figureBit&0x7fffffff))}];
+            SCNHitTestResult *hit=hits.firstObject;if(!hit)continue;
+            auto p=hit.worldCoordinates,n=hit.worldNormal;d.spot={float(p.x),float(p.y),float(p.z)};d.up=simd_normalize(F3{float(n.x),float(n.y),float(n.z)}+F3{0,1e-6f,0});
+            if(simd_dot(d.up,b-a)>0)d.up=-d.up;
+            d.lands=(k+simd_distance(a,d.spot)/std::max(1e-5f,simd_distance(a,b)))*slice;
+            if(hit.node.opacity>.5)d.on=hit.node;
+            return;
+        }
+    }
+    // A splash with an uneven edge, longer the way the drop was going. A second one on the same spot makes it bigger.
+    void stain(const Drop &d){
+        SCNNode *on=d.on;if(!on)return;
+        for(SCNNode *n:stains)if(simd_distance(n.simdWorldPosition,d.spot)<.013f){if(n.simdScale.x<2.2f*[[n valueForKey:@"first"] floatValue])n.simdScale=n.simdScale*1.18f;return;}
+        if(stains.size()>=16){[stains.front() removeFromParentNode];stains.erase(stains.begin());}
+        static SCNGeometry *shapes[4];const int pick=int(uint32_t(std::lround(d.born*120))*2654435761u>>30);
+        if(!shapes[pick]){
+            Mesh m;constexpr int U=72;m.add({0,0,0},{0,1,0},{1,1,1});
+            for(int i=0;i<=U;i++){float a=float(i%U)/U*2*float(M_PI),r=1+.06f*std::sin(a*2+pick*1.7f)+.035f*std::sin(a*5+pick*2.9f)+.22f*std::pow(std::max(0.f,std::sin(a*(3+pick%2)+pick)),14.f);m.add({std::cos(a)*r,0,std::sin(a)*r},{0,1,0},{1,1,1});if(i)m.t.insert(m.t.end(),{0,uint32_t(i+1),uint32_t(i)});}
+            auto g=m.build();auto ink=[SCNMaterial material];ink.lightingModelName=SCNLightingModelLambert;   // flat on the floor a gloss only mirrors the sky
+            ink.diffuse.contents=rgb(0x5e060b);ink.doubleSided=YES;g.materials=@[ink];shapes[pick]=g;
+        }
+        const F3 v=d.v-F3{0,9.81f*float(d.lands),0},along=v-d.up*simd_dot(v,d.up);const float slant=std::min(1.f,simd_length(along)/3),size=.0042f+.0006f*std::min(4.f,simd_length(v));
+        F3 z=simd_length(along)>.05f?simd_normalize(along):simd_normalize(simd_cross(d.up,std::abs(d.up.x)<.9f?F3{1,0,0}:F3{0,0,1})),x=simd_cross(d.up,z);
+        auto n=[SCNNode node];n.name=@"stain";n.geometry=shapes[pick];n.castsShadow=NO;n.categoryBitMask=figureBit;[on addChildNode:n];
+        const float wide=size,tall=size*(1+.9f*slant);const F3 at=d.spot+d.up*.0022f;
+        n.simdWorldTransform=simd_matrix(simd_make_float4(x*wide,0),simd_make_float4(d.up*wide,0),simd_make_float4(z*tall,0),simd_make_float4(at,1));
+        [n setValue:@(n.simdScale.x) forKey:@"first"];stains.push_back(n);
     }
     // A bead gathers at whichever end of the run hangs lowest, lets go, and a knock shakes one loose early.
     void fall(const Claims::Face &f,float amount){
         const double now=f.clock,step=now-bled;const auto world=root.simdWorldTransform;
+        if(step<-1e-6)wipe();            // from the top: a clean floor
         if(bled<0||step<-1e-6||step>.5){drops.clear();nextDrop=now+.5;tipWas={};}
         bled=now;for(auto b:beads)b.hidden=YES;
         const bool runs=amount>.3f&&!tips.empty();
         F3 lowest={};if(runs)for(size_t i=0;i<tips.size();i++){F3 p=simd_mul(world,simd_make_float4(tips[i],1)).xyz;if(!i||p.y<lowest.y)lowest=p;}
-        while(!drops.empty()&&now-drops.front().born>.65)drops.erase(drops.begin());
+        for(size_t i=0;i<drops.size();)if(now-drops[i].born>std::min(.65,drops[i].lands)){if(drops[i].lands<9)stain(drops[i]);drops.erase(drops.begin()+i);}else i++;
         if(runs){
             if(f.joltAge<.05&&nextDrop-now>.06&&(drops.empty()||now-drops.back().born>.25))nextDrop=now;
             if(now>=nextDrop&&step>1e-6){
                 F3 v=simd_length_squared(tipWas)>0&&step<.1?(lowest-tipWas)/float(step):F3{};if(simd_length(v)>3)v=simd_normalize(v)*3;
-                if(drops.size()<6)drops.push_back({now,lowest,v});
+                if(drops.size()<6){Drop d;d.born=now;d.at=lowest;d.v=v;if(floor)aim(d);drops.push_back(d);}
                 nextDrop=now+1.7-1.0*amount;
             }
         }else nextDrop=std::max(nextDrop,now+.4);
@@ -508,15 +621,14 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
         auto g=m.build();g.materials=@[skin];lids.geometry=g;
     }
     void drip(const Claims::Face &f,const Anatomy &a,float front,float amount){
-        tips.clear();blood.hidden=amount<=.01f;if(blood.hidden)return;
+        tips.clear();blood.hidden=amount<=.01f&&runs.empty();if(blood.hidden)return;
         const Features &e=features[style];const auto &l=Head::lips[style];
         // Out of the nostril on the left of the picture and slantwise to the lip, where it spreads along the seam; the
         // worst of it gets over the lower lip and down the chin. The mouth opens between the two halves.
         const float x0=.001f*e.x-.0066f,xl=x0-.0036f,line=lipLine(e,l,xl),top=a.nose+.0004f;
         Mesh m;
-        auto run=[&](float above,float reach,float pointed,auto path,auto width){
-            if(reach<=.02f)return;constexpr int N=18,S=4;uint32_t base=uint32_t(m.p.size());
-            static std::map<std::pair<int,int>,float> depth;   // looked up once per scan
+        auto run=[&](float above,float reach,float pointed,auto path,auto width,int N=18){
+            if(reach<=.02f)return;constexpr int S=4;uint32_t base=uint32_t(m.p.size());
             for(int j=0;j<=N;j++){
                 float t=float(j)/N*reach;simd_float2 c=path(t),d=simd_normalize(path(t+.01f)-path(t-.01f)),across={-d.y,d.x};
                 float left=(1-float(j)/N)*pointed,w=width(t)*std::sqrt(std::max(0.f,1-(1-std::min(1.f,left))*(1-std::min(1.f,left))));
@@ -524,9 +636,7 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
                     float o=2.f*s/S-1;F3 p={c.x+across.x*o*w,c.y+across.y*o*w,0};
                     // Each half stays on its own lip, or a film of it would span the open mouth.
                     p.y=above*std::max(above*p.y,above*lipLine(e,l,p.x)+.0003f);
-                    auto key=std::make_pair(style*100000+int(std::lround(p.x*4000))+50000,int(std::lround(p.y*4000)));
-                    auto known=depth.find(key);if(known==depth.end())known=depth.emplace(key,look(a,(key.first%100000-50000)/4000.f,key.second/4000.f).z).first;
-                    p.z=known->second;
+                    p.z=skinAt(style,a,p.x,p.y);
                     F3 q=perform(p,f,front,e,l,false);q.z+=.0002f+.0007f*(1-o*o);
                     m.add(q,simd_normalize(F3{across.x*o*.8f,across.y*o*.8f,1}),{1,1,1});
                     if(pointed<10&&s==S/2&&(j==N||!j))tips.push_back(q);
@@ -544,6 +654,12 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
             run(-1,1,99,[&](float t){float x=xl+(.30f-t)*.0110f*wide;return simd_float2{x,lipLine(e,l,x)-(.0010f+.0010f*t)*wide-.0004f};},[&](float t){return (.0002f+.0020f*wide)*swell(t);});
         }
         run(-1,late(.6f,1),4,[&](float t){return simd_float2{xl-.0036f-.0012f*t+.0005f*std::sin(t*6),line-.0020f-.0190f*t};},[](float t){return .0007f+.0014f*std::exp(-t*7)+.0004f*t*t;});
+        for(auto &r:runs)if(const auto &trail=r.at;trail.size()>3){
+            const size_t n=trail.size();
+            const float along=float(n-1),fat=std::min(1.f,along/12);
+            run(1,1,6,[&](float t){float u=std::clamp(t,0.f,1.f)*along;size_t i=std::min(n-2,size_t(u));return trail[i]+(trail[i+1]-trail[i])*(u-i)+simd_float2{t<0?-1e-5f:t>1?1e-5f:0,0};},
+                [&](float t){return (.0010f+.00025f*std::sin(t*along*.7f))*(1-.25f*t)+.0008f*fat*std::exp(-(1-t)*along*.5f);},int(std::min(64.f,8+along)));
+        }
         auto g=m.build();g.materials=@[gore];blood.geometry=g;
     }
 };

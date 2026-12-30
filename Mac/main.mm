@@ -964,7 +964,7 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
-    if(argc>1&&!strcmp(argv[1],"--acting"))return actingCheck();
+    if(argc>1&&!strcmp(argv[1],"--acting"))return argc>2&&!strcmp(argv[2],"blood")?bloodCheck():actingCheck();
     if(argc>1&&!strcmp(argv[1],"--cutaway"))return cutawayCheck(view,argc>2?argv[2]:nullptr,argc>3?atof(argv[3]):0);
     if(argc>1&&!strcmp(argv[1],"--reaction")){
         assert(!saveEnabled);
@@ -1344,6 +1344,13 @@ int main(int argc,char**argv){@autoreleasepool{
                             for(int i=0;i<Passers::crowd;i++)if(Passers::beats[i].night==night&&strollers[i].hidden&&strollers[i].geometry){strollers[i].position=xyz(passers.people[i].p);strollers[i].hidden=NO;back++;}
                             [SCNTransaction commit];auto with=grab();
                             int apart=0;for(NSInteger i=0;i<with.bytesPerRow*with.pixelsHigh;i++)apart=std::max(apart,std::abs(int(with.bitmapData[i])-int(without.bitmapData[i])));
+                            // A rare full-white jump has been seen under load. Keep both pictures and say whether a second look agrees.
+                            if(back&&apart>6){
+                                auto twice=grab();int still=0;for(NSInteger i=0;i<with.bytesPerRow*with.pixelsHigh;i++)still=std::max(still,std::abs(int(with.bitmapData[i])-int(twice.bitmapData[i])));
+                                printf("%02d:00 beat %d: %d levels apart, the same view again %d\n",hour,k,apart,still);
+                                [[without representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/odd-%02d-%d-without.png",hour,k] atomically:YES];
+                                [[with representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/odd-%02d-%d-with.png",hour,k] atomically:YES];
+                            }
                             if(back){most=std::max(most,apart);looked++;}
                         }
                     }

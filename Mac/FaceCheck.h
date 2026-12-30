@@ -42,6 +42,50 @@ static int actingCheck(){
     printf("skin and face: %.2f ms with painted eyes, %.2f ms with a working face (CPU, offline)\n",spent[0]*2000/n,spent[1]*2000/n);
     return 0;
 }
+// --acting blood: a head held still in six attitudes, 78 points hurt. The blood has to run the way a plumb line hangs, stop short of
+// the eyes, come out the same at 60 and 120 beats a second, and leave a still upright face exactly as the original draws it.
+static int bloodCheck(){
+    assert(!saveEnabled);closeUp=1;
+    auto studio=[SCNScene scene];auto stage=studio.rootNode;studio.background.contents=rgb(0x5d6a78);
+    auto key=node(stage,nil,{-2,4,-3},0);key.light=[SCNLight light];key.light.type=SCNLightTypeDirectional;key.light.intensity=1000;key.light.color=rgb(0xfff0dc);[key lookAt:xyz({0,1,1.2})];
+    auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;fill.light.intensity=520;
+    auto board=[SCNBox boxWithWidth:6 height:.1 length:6 chamferRadius:0];
+    auto deck=node(stage,board,{0,0,0},0x8d8a84);
+    auto lens=node(stage,nil,{},0);lens.camera=[SCNCamera camera];lens.camera.zNear=.03;lens.camera.fieldOfView=22;
+    auto r=[SCNRenderer rendererWithDevice:nil options:nil];r.scene=studio;r.pointOfView=lens;
+    [NSFileManager.defaultManager createDirectoryAtPath:@".build/blood" withIntermediateDirectories:YES attributes:nil error:nil];
+    const struct{const char *name;F3 axis;float turn;}ways[]={{"upright",{0,0,1},0},{"left",{0,0,1},1.57f},{"right",{0,0,1},-1.57f},{"inverted",{0,0,1},3.14f},{"back",{1,0,0},1.4f},{"tipped",{0,0,1},2.4f}};
+    int bad=0;
+    for(int who=0;who<4;who++){
+        life.cast=who;life.injury=78;wardrobe();
+        for(auto &way:ways){
+            simd_float2 ends[2]={};float lengths[2]={},agree=1;int stains=0;
+            for(int fine=0;fine<2;fine++)@autoreleasepool{
+                auto subject=node(stage,nil,{},0);subject.simdOrientation=simd_quaternion(way.turn,way.axis);const int rate=fine?120:60;
+                Game g;g.stature=life.performer().stature();g.seat();
+                for(int i=0;i<=rate*3;i++)@autoreleasepool{g.time=double(i)/rate;extra.limp=0;animateRunner(g,subject,fabric,nullptr,.3f);
+                    if(!i){F3 h=leadOf(subject).headIn(subject);deck.position=xyz({h.x,h.y-.45,h.z});[SCNTransaction flush];}}
+                extra.limp=-1;auto &l=leadOf(subject);auto &p=l.parts;
+                if(!p.runs.empty()){auto &at=p.runs.front().at;ends[fine]=at.back();for(size_t k=1;k<at.size();k++)lengths[fine]+=simd_distance(at[k],at[k-1]);
+                    F3 low=p.pull;simd_float2 went=at.back()-at.front(),want={low.x,low.y};if(simd_length(want)>.3f&&simd_length(went)>.004f)agree=simd_dot(simd_normalize(went),simd_normalize(want));
+                    for(auto &q:at)bad+=Head::inEye(features[independent(who)?who:0],q.x,q.y)>0;}
+                stains=int(p.stains.size());
+                if(fine){
+                    F3 head=l.headIn(subject),front=l.facing(subject);lens.simdPosition=head+front*1.0f;[lens lookAt:xyz({head.x,head.y,head.z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                    auto save=[&](const char *kind){auto pic=[r snapshotAtTime:0 withSize:CGSizeMake(480,480) antialiasingMode:SCNAntialiasingModeMultisampling4X];auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
+                        [[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/blood/%d-%s%s.png",who,way.name,kind] atomically:YES];};
+                    save("");
+                    if(stains){F3 s=p.stains.front().simdWorldPosition;lens.simdPosition=s+F3{.15f,.45f,-.35f};[lens lookAt:xyz({s.x,s.y,s.z})];save("-floor");}
+                }
+                p.wipe();[subject removeFromParentNode];
+            }
+            const bool still=!strcmp(way.name,"upright");const float apart=simd_distance(ends[0],ends[1])*1000;
+            printf("%d %-8s ran %.1f and %.1f mm, %.2f along the plumb line, 60 and 120 Hz end %.1f mm apart, %d on the floor\n",who,way.name,lengths[0]*1000,lengths[1]*1000,agree,apart,stains);
+            bad+=still?lengths[1]>0:agree<.5f;bad+=apart>4;bad+=!stains;
+        }
+    }
+    printf("blood: %d wrong\n",bad);return bad?1:0;
+}
 // --cutaway [event [seconds before the performer lets go]]: plays a short take of each event, replays it, and saves what the replay cuts to.
 static int cutawayCheck(Play *view,const char *only,double leave){
     assert(!saveEnabled);Booth::level=0;motion.enabled=true;
@@ -62,8 +106,9 @@ static int cutawayCheck(Play *view,const char *only,double leave){
         }
         if(!over()||Cutaway::on)printf("%s: over %d after %.1f s, cut %d\n",k.name,over(),n*dt,Cutaway::on);
         // CLAIMS_PLAIN=1 leaves the small knocks out, for comparison.
-        assert(over()&&!Cutaway::on);life=fresh;life.injury=45;int felt=0;for(auto &l:leads)if(l->target&&!l->guest)felt=std::max(felt,l->knocks);
+        assert(over()&&!Cutaway::on);life=fresh;life.injury=getenv("CLAIMS_HURT")?atof(getenv("CLAIMS_HURT")):45;int felt=0;for(auto &l:leads)if(l->target&&!l->guest)felt=std::max(felt,l->knocks);
         printf("%s: %d knocks showed on the face\n",k.name,felt);
+        for(auto &l:leads)l->knocks=0;
         SCNNode *lens=view.pointOfView;[SCNTransaction flush];
         const double near=lens.camera.zNear;const auto balance=life.cash;
         int before=Cutaway::shots,lowBefore=Cutaway::lows,held=0,frames=0;std::string lengths;double worst=0,sum=0;
@@ -79,6 +124,16 @@ static int cutawayCheck(Play *view,const char *only,double leave){
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cutaway/%s-%d-%02d.jpg",k.name,Cutaway::shots-before,held] atomically:YES])return 1;
             }
+        }
+        int again=0,marks=0;for(auto &l:leads)if(l->target&&!l->guest)again=std::max(again,l->knocks),marks+=int(l->parts.stains.size());
+        printf("%s: %d knocks in the replay, %d drops on the ground\n",k.name,again,marks);
+        for(auto &l:leads)if(l->target&&!l->guest&&!l->parts.stains.empty()){
+            // Down on one knee beside the first of them.
+            const F3 s=l->parts.stains.front().simdWorldPosition;const auto was=lens.simdWorldTransform;const double wide=lens.camera.fieldOfView,close=lens.camera.zNear;
+            lens.simdWorldPosition=s+F3{.25f,.55f,.35f};lens.camera.fieldOfView=26;lens.camera.zNear=.05;[lens lookAt:xyz({s.x,s.y,s.z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+            view.hud.alphaValue=0;[SCNTransaction flush];(void)view.snapshot;auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];view.hud.alphaValue=1;
+            [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cutaway/%s-floor.jpg",k.name] atomically:YES];
+            lens.simdWorldTransform=was;lens.camera.fieldOfView=wide;lens.camera.zNear=close;break;
         }
         assert(!replay&&!Cutaway::on&&std::abs(lens.camera.zNear-near)<1e-6&&life.cash==balance);
         printf("%s: take %.1f s, %d face shots, %d from the ground (ms:%s), replay step mean %.2f worst %.2f ms\n",k.name,n*dt,Cutaway::shots-before,Cutaway::lows-lowBefore,lengths.c_str(),sum/std::max(1,frames),worst);total+=Cutaway::shots-before;

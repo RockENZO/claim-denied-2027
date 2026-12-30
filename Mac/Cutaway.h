@@ -5,7 +5,7 @@ namespace Cutaway {
 constexpr double hold=.85,least=.5,apart=3.2,late=1.1;   // seconds of the take, which a replay runs at half speed
 constexpr float reaches[]={1.05f,.8f,1.3f},nearest=.55f; // metres to the lens
 constexpr float seen=.42f,lost=.12f;                     // how squarely the face must look at it
-static double began=-9,last=-9,clock=-1,tried=-9;  // on the take's clock
+static double balked=-9,earlier=-9,began=-9,last=-9,clock=-1,tried=-9;  // on the take's clock
 static F3 offset={};static float wanted=1;static Lead *star=nullptr;static bool on=false;static int shots=0,dodged=0;
 static bool low=false;static int lows=0;      // lying on the ground beside a face that is pressed into it
 static double hazeWas=0;                    // how deep a gap ambient occlusion bridges
@@ -70,13 +70,29 @@ static bool clear(SCNNode *world,const void *star,F3 head,F3 way){
     for(SCNHitTestResult *hit in hits(SCNHitTestSearchModeAll))if(hit.node.opacity>.5)return false;
     return true;
 }
+// Things that cover part of the face without reaching the middle of it: lines to a ring just in front of the skin. For a
+// lens on the ground the ring is kept off the ground.
+constexpr float lying=.15f;                  // lens above the ground when it lies there
+// The point the lens turns on is the mouth; `up` is the way to the crown, and the ring sits round the middle of the face.
+static bool veiled(SCNNode *world,F3 head,F3 up,F3 way,int which,bool low){
+    F3 z=simd_normalize(way),x=simd_normalize(simd_cross(F3{0,1,0},z)),y=simd_cross(z,x);
+    const float a=which*float(M_PI)/4+(which>>3)*.39f,r=which<8?.075f:which<16?.055f:.028f;
+    F3 off=(x*std::cos(a)+y*std::sin(a))*r,to=head+up*.045f+z*.08f+off,from=head+way+off*.12f;
+    if(low)to.y=std::max(to.y,head.y+way.y-lying+.03f);
+    for(SCNHitTestResult *hit in [world hitTestWithSegmentFromPoint:SCNVector3Make(from.x,from.y,from.z) toPoint:SCNVector3Make(to.x,to.y,to.z)
+        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeAll),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~Head::figureBit&0x7fffffff))}])if(hit.node.opacity>.5)return true;
+    return false;
+}
+// Before a cut the inside of the ring is looked at as well, because the wire of a cart is thin.
+static F3 crown(const Beat &b){return simd_normalize(simd_cross(b.front,b.side));}
+static bool open(SCNNode *world,const Beat &b,F3 way,bool low){for(int k=0;k<(low?8:24);k++)if(veiled(world,b.head,crown(b),way,k,low))return false;return true;}
 // Height of whatever is underfoot at p, or NAN over nothing.
 static float under(SCNNode *world,F3 p){
     NSArray<SCNHitTestResult*> *hits=[world hitTestWithSegmentFromPoint:SCNVector3Make(p.x,p.y+.35,p.z) toPoint:SCNVector3Make(p.x,p.y-1.2,p.z)
         options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~Head::figureBit&0x7fffffff))}];
     return hits.count?float(hits.firstObject.worldCoordinates.y):NAN;
 }
-constexpr float lying=.15f,floorSeen=-.2f;   // lens above the ground; a cheek is enough from down here
+constexpr float floorSeen=-.2f;              // a cheek is enough from down here
 // The same bearing with the lens laid on the ground, or nothing if there is none to lie on.
 static bool grounded(SCNNode *world,F3 head,F3 &way){
     F3 flat=F3{way.x,0,way.z};const float y=under(world,head+flat),here=under(world,head);
@@ -110,9 +126,17 @@ static double lasts(SCNNode *world,const std::vector<Beat> &track,size_t from,F3
 }
 // Something has come between them: move in past it, else swing round to a side that is open.
 static bool dodge(SCNNode *world,F3 head,const Lead &l,SCNNode *who){
-    if(low)return false;
     const void *me=(__bridge const void*)who;
     const F3 way=simd_normalize(offset);
+    if(low){   // stay on the ground: closer, past whatever it is, or round to one side of it
+        const Beat now=beat(const_cast<Lead&>(l),who);const float far=simd_length(offset);
+        for(float r:{.8f,.65f,nearest})for(float turn:{0.f,.45f,-.45f,.9f,-.9f}){
+            if(!turn&&r>far-.05f)continue;
+            F3 round=simd_act(simd_quaternion(turn,F3{0,1,0}),simd_normalize(F3{way.x,0,way.z}))*r;
+            if(grounded(world,head,round)&&good(now,round,floorSeen)&&clear(world,me,head,round)&&open(world,now,round,true)){offset=round;return true;}
+        }
+        return false;
+    }
     for(float r:{.8f,.65f,nearest})if(r<simd_length(offset)-.05f&&clear(world,me,head,way*r)){offset=way*r;return true;}
     const Beat now=beat(const_cast<Lead&>(l),who);
     for(float turn:{.6f,-.6f,1.1f,-1.1f}){
@@ -133,7 +157,7 @@ static bool plunging(const Lead &l,const std::vector<Beat> &track,size_t at){
 static void film(SCNNode *lens,SCNNode *world,SCNNode *who){
     Lead &l=leadOf(who);const double now=l.clock;
     if(!replay){
-        end(lens);last=tried=-9;clock=-1;
+        end(lens);last=tried=balked=-9;clock=-1;
         if(now<0)return;
         if(rolls.empty()||(!rolls.back().empty()&&now<rolls.back().back().t-1e-6)){
             if(rolls.size()>=4)rolls.erase(rolls.begin());
@@ -143,7 +167,7 @@ static void film(SCNNode *lens,SCNNode *world,SCNNode *who){
         return;
     }
     const double step=clock<0?0:now-clock;
-    if(step<-1e-6){end(lens);last=tried=-9;}
+    if(step<-1e-6){end(lens);last=tried=balked=-9;}
     clock=now;
     if(!star){
         const bool hurt=l.face.joltAge<=late&&l.face.ache>=.36;
@@ -166,7 +190,11 @@ static void film(SCNNode *lens,SCNNode *world,SCNNode *who){
             double length=lasts(nullptr,*track,at,way);if(length>=least)tries.push_back({length,way});
         }
         std::stable_sort(tries.begin(),tries.end(),[](const Try &a,const Try &b){return std::lround(a.length*10)>std::lround(b.length*10);});
-        for(auto &t:tries){
+        // A view with nothing across the face goes before a longer one through the bars of a cart.
+        // While it is fresh, wait for the cart to roll off instead.
+        for(bool plain:{true,false})for(auto &t:tries){
+            if(!plain&&!star){if(now-balked>1.5)balked=now;if(now-balked<.5){tried=now+.05;return;}}
+            if(star||(plain&&!open(world,(*track)[at],t.way,false)))continue;
             double length=lasts(world,*track,at,t.way);if(length<least)continue;
             offset=t.way;wanted=simd_length(offset);star=&l;began=(*track)[at].t;until=began+length;seenAt=now;break;
         }
@@ -182,11 +210,12 @@ static void film(SCNNode *lens,SCNNode *world,SCNNode *who){
             }
             std::stable_sort(tries.begin(),tries.end(),[](const Try &a,const Try &b){return std::lround(a.length*10)>std::lround(b.length*10);});
             for(auto &t:tries){
+                if(!open(world,b,t.way,true))continue;
                 double length=lasts(world,*track,at,t.way,true);if(length<least)continue;
                 offset=t.way;wanted=simd_length(offset);star=&l;began=b.t;until=began+length;seenAt=now;low=true;lows++;break;
             }
         }
-        if(star){star->filmed=true;last=now;}
+        if(star){star->filmed=true;earlier=last;last=now;}
         return;   // the working face is ready from the next frame
     }
     if(star!=&l||who.hidden||now>until+1e-6){end(lens);return;}
@@ -195,12 +224,19 @@ static void film(SCNNode *lens,SCNNode *world,SCNNode *who){
     const void *me=(__bridge const void*)who;
     if(low){F3 way=offset;if(grounded(world,head,way)){const float most=.6f*float(step),rise=way.y-offset.y;offset.y=on?offset.y+std::clamp(rise,-most-.02f,most+.02f):way.y;}}
     else if(on)offset=follow(offset,l.facing(who),float(step));
+    static int edge=0;edge=(edge+3)&7;          // two of the ring a beat are enough to notice something rolling in
+    const bool half=low&&on&&[&]{const F3 up=crown(beat(l,who));return veiled(world,head,up,offset,edge,true)||veiled(world,head,up,offset,edge^4,true);}();
+    if(half&&!dodge(world,head,l,who)&&now-began>.3){end(lens);return;}
     if(!clear(world,me,head,offset)){   // traffic, or a twig the trial run looked between
         if(dodge(world,head,l,who)){dodged++;seenAt=now;}
         else if(now-seenAt>.05){end(lens);return;}
     }else if(float r=simd_length(offset);seenAt=now,!low&&r<wanted-.01f){
         // Ease back out once it has passed.
         F3 out=offset*(std::min(wanted,r+.5f*float(step))/r);if(clear(world,me,head,out*1.1f))offset=out;
+    }
+    if(!on&&!open(world,beat(l,who),offset,low)){   // it rolled in between choosing and cutting: nothing has been shown yet, so try again
+        if(now-balked>1.5)balked=now;
+        if(now-balked<.5){end(lens);last=earlier;tried=now;return;}
     }
     if(!on){on=true;shots++;nearWas=lens.camera.zNear;wideWas=lens.camera.fieldOfView;hazeWas=lens.camera.screenSpaceAmbientOcclusionDepthThreshold;}
     place(lens,head);

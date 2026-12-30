@@ -412,7 +412,14 @@ struct Lead {
     struct Trunk {V at[3],v[3];int known=0;} trunk;
     static inline bool tender=true;       // tests: false reacts to the worst blow so far and nothing else
     int knocks=0;
+    // A replay goes by at half speed and so looks twice as often. It repeats the knocks of the take instead of judging again.
+    struct Knock {double at,force;V where;};std::vector<Knock> took;
     void jostle(const Game &g,bool loose,double h){
+        if(replay){
+            trunk.known=0;if(!tender||h<1e-6||h>.5)return;
+            for(size_t k=took.size();k-->0;)if(took[k].at>g.time-h+1e-7&&took[k].at<=g.time+1e-7&&(took[k].where-g.body[1]).len()<.4){face.knock(took[k].force);break;}
+            return;
+        }
         if(!loose||h>.05){trunk.known=0;return;}
         if(h<1e-6)return;
         double most=0;bool leapt=false;
@@ -424,7 +431,9 @@ struct Lead {
             trunk.at[i]=g.body[i];trunk.v[i]=v;
         }
         trunk.known=leapt?1:std::min(trunk.known+1,5);
-        if(tender&&!leapt&&most>2.2&&face.joltAge>.3)face.knock(std::min(.5,most*.06));
+        if(tender&&!leapt&&most>2.2&&face.joltAge>.3){
+            const double force=std::min(.5,most*.06);face.knock(force);if(took.size()>=256)took.erase(took.begin(),took.begin()+64);took.push_back({g.time,force,g.body[1]});
+        }
     }
     F3 head={},front={0,0,-1};            // in the figure's own space, middle of the face and the way it looks
     F3 joints[24]={};simd_quatf turns[24]={};   // the rest of the body
@@ -432,7 +441,7 @@ struct Lead {
     F3 headIn(SCNNode *who)const{return simd_mul(who.simdWorldTransform,simd_make_float4(head,1)).xyz;}
     F3 facing(SCNNode *who)const{return simd_normalize(simd_mul(who.simdWorldTransform,simd_make_float4(front,0)).xyz);}
     void step(double now,double stress,int who,bool calm,double impact=0){
-        if(style!=who||clock<0||now<clock-1e-6||now-clock>.5){felt=impact;face.reset(0x5eed0000u+who);face.input=face.level=stress;style=who;}
+        if(style!=who||clock<0||now<clock-1e-6||now-clock>.5){parts.wipe();felt=impact;face.reset(0x5eed0000u+who);face.input=face.level=stress;style=who;}
         else{face.reduced=calm;for(double dt=now-clock;dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));}
         // Falling keeps the stress up, so the landing itself has to be told apart.
         if(impact>felt+1){felt=impact;face.knock(impact*.09);}
@@ -741,9 +750,11 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         }
         if(lead->marks)[sources addObject:lead->marks];
         auto &p=lead->parts;
+        auto &a=Head::anatomies[kind];p.floor=true;
+        p.seep(kind,a,lead->face.clock,simd_act(simd_conjugate(rig[17].simdOrientation),simd_normalize(simd_mul(simd_transpose(target.simdWorldTransform),simd_float4{0,-1,0,0}).xyz)),lead->guest?0:Head::bleeding(step));
         if(working){
             if(!p.root)p.raise(target);
-            auto &a=Head::anatomies[kind];p.dress(kind,a,material,step,map);
+            p.dress(kind,a,material,step,map);
             const float k=(1-size)*.6f;auto turn=rig[17].simdOrientation;
             p.root.simdOrientation=turn;p.root.simdScale=F3{1,1,1}*(size+k);p.root.simdPosition=rig[17].simdPosition-simd_act(turn,restPos[17]*k);
             p.act(lead->face,a,map.front,step,float(onAir()));

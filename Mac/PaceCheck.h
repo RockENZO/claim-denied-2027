@@ -63,6 +63,7 @@ static int inkCheck(Play *view){
 }
 // The portrait that is not waited for has to be the one snapshotAtTime makes, by day and by night, clean and battered.
 static int portraitCheck(){
+    auto stop=[](const char *why){printf("portrait check stopped: %s\n",why);return 1;};   // it once ended under load without a word
     int worst=0,shots=0;double sum=0;long values=0;
     for(int who=0;who<4;who++)for(int late=0;late<2;late++)for(double injury:{0.,55.}){
         life.cast=who;wardrobe();FaceCam::late=late;FaceCam::adaptive=false;NSImage *pair[2];
@@ -70,8 +71,8 @@ static int portraitCheck(){
         static bool warm=false;if(!warm){warm=true;for(int f=0;f<40;f++)FaceCam::image(f>12?.9:.1,f/60.,false,injury);}   // the very first run after a start settles in
         for(int k=0;k<2;k++){
             FaceCam::ahead=k;FaceCam::lastClock=-1;for(int f=0;f<40;f++){pair[k]=FaceCam::image(f>12?.9:.1,f/60.,false,injury);if(k)usleep(4000);}
-            if(k){if(FaceCam::prints.empty())return 1;FaceCam::collect(true);if(pair[1]==FaceCam::frame)return 1;pair[1]=FaceCam::frame;}
-            if(!pair[k])return 1;
+            if(k){if(FaceCam::prints.empty())return stop("no portrait was on its way");FaceCam::collect(true);if(pair[1]==FaceCam::frame)return stop("the last portrait never arrived");pair[1]=FaceCam::frame;}
+            if(!pair[k])return stop("no portrait at all");
         }
         NSBitmapImageRep *rep[2];for(int k=0;k<2;k++){
             rep[k]=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:320 pixelsHigh:320 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
@@ -80,7 +81,7 @@ static int portraitCheck(){
             if(getenv("FACE_DUMP"))[[rep[k] representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/portrait-%d-%d-%.0f-%d.png",who,late,injury,k] atomically:YES];
         }
         int most=0;long lit=0;for(NSInteger y=0;y<320;y++){auto a=rep[0].bitmapData+y*rep[0].bytesPerRow,b=rep[1].bitmapData+y*rep[1].bytesPerRow;for(int x=0;x<1280;x++){int d=std::abs(a[x]-b[x]);most=std::max(most,d);sum+=d;lit+=a[x]>0;values++;}}
-        if(lit<40000)return 1;
+        if(lit<40000)return stop("portrait mostly empty");
         printf("performer %d %s injury %2.0f: at most %d of 255 apart\n",who,late?"night":"day",injury,most);worst=std::max(worst,most);shots++;
     }
     printf("%d portraits, worst %d, mean %.4f\n",shots,worst,sum/values);
