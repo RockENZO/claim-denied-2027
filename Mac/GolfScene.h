@@ -120,6 +120,35 @@ static void landscape(SCNNode *root){
         t.position=xyz(surfaceAt(p));t.scale=xyz({size,size,size});t.eulerAngles=xyz({0,number++*2.39,0});
     }
 }
+// The skin of a giant golf ball: 300 dimples laid out on a spiral, as a normal map and as paint with the hollows shaded in.
+// The paint is an off-white, so sun on the crown still leaves room for the dimples to show.
+static std::pair<NSImage*,NSImage*> dimples(){
+    static std::pair<NSImage*,NSImage*> made;if(made.first)return made;
+    constexpr int W=1024,H=512,N=300;const double turn=M_PI*(3-std::sqrt(5.)),size=.98*std::sqrt(4./N);   // angular radius
+    auto image=[&](auto colour){
+        auto rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:W pixelsHigh:H bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:4*W bitsPerPixel:32];
+        for(int y=0;y<H;y++){
+            const double polar=M_PI*(y+.5)/H,ring=std::sin(polar),up=std::cos(polar);
+            // Dimple k sits at height 1-(2k+1)/N, so only a few of them can reach this row.
+            const int from=std::max(0,int((1-std::cos(std::max(0.,polar-size)))*N/2-1)),to=std::min(N-1,int((1-std::cos(std::min(M_PI,polar+size)))*N/2+1));
+            for(int x=0;x<W;x++){
+                const double a=2*M_PI*(x+.5)/W;V q={ring*std::cos(a),up,ring*std::sin(a)};double best=9;V mid{};
+                for(int k=from;k<=to;k++){double h=1-(2*k+1.)/N,r=std::sqrt(1-h*h);V c={r*std::cos(turn*k),h,r*std::sin(turn*k)};double d=(c-q).len();if(d<best){best=d;mid=c;}}
+                // A shallow bowl with a rolled edge. slope: how steeply the skin climbs away from the middle.
+                const double u=best/size,slope=u<.86?.62*std::sin(M_PI*u/1.72):.62*std::max(0.,(1-u)/.14),floor=u<1?std::pow(1-u*u,.7):0;
+                V out=q-mid,east={-std::sin(a),0,std::cos(a)},north={-up*std::cos(a),ring,-up*std::sin(a)};if(best>1e-6)out=out*(1/best);
+                colour(rep.bitmapData+y*rep.bytesPerRow+4*x,-slope*dot(out,east),-slope*dot(out,north),floor);
+            }
+        }
+        auto n=[[NSImage alloc]initWithSize:NSMakeSize(W,H)];[n addRepresentation:rep];return n;
+    };
+    made.first=image([](unsigned char *p,double e,double n,double){
+        double l=1/std::sqrt(1+e*e+n*n);p[0]=(unsigned char)std::lround(127.5+127*e*l);p[1]=(unsigned char)std::lround(127.5+127*n*l);p[2]=(unsigned char)std::lround(127.5+127*l);p[3]=255;});
+    auto skin=image([](unsigned char *p,double,double,double deep){double k=1-.20*deep;p[0]=(unsigned char)(0xd4*k);p[1]=(unsigned char)(0xd0*k);p[2]=(unsigned char)(0xc6*k);p[3]=255;});
+    made.second=drawn(W,H,^{[skin drawInRect:NSMakeRect(0,0,W,H) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1 respectFlipped:YES hints:nil];
+        print(@"NOT COVERED",256,206,64,0xa3182b);print(@"NOT COVERED",768,206,64,0xa3182b);});
+    return made;
+}
 static void make(){
     scene=[SCNScene scene];auto root=scene.rootNode;
     scene.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;scene.lightingEnvironment.intensity=.6;
@@ -162,13 +191,11 @@ static void make(){
         V base=surfaceAt(Golf::statues[k]);
         pipe3(root,base+V{0,-.4,0},base+V{0,Golf::teeHeight-.05,0},.3,0xc22b33);
         node(root,[SCNCone coneWithTopRadius:.62 bottomRadius:.3 height:.26],base+V{0,Golf::teeHeight-.08,0},0xc22b33);
-        auto ball=balls[k]=node(root,[SCNSphere sphereWithRadius:Golf::ballRadius],Golf::ballCentre(k),0xf4f1ea);
+        auto ball=balls[k]=node(root,[SCNSphere sphereWithRadius:Golf::ballRadius],Golf::ballCentre(k),0xffffff);
         auto m=ball.geometry.firstMaterial;m.lightingModelName=SCNLightingModelPhysicallyBased;m.roughness.contents=@.32;
-        m.normal.contents=drawn(256,128,^{wash(0,0,256,128,0x8080ff);for(int y=0;y<8;y++)for(int x=0;x<16;x++){double cx=x*16+8+(y%2)*8,cy=y*16+8;
-            [[NSColor colorWithRed:.42 green:.42 blue:1 alpha:.8] setFill];[[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(cx-5,cy-5,10,10)] fill];}});
-        m.diffuse.contents=drawn(1024,512,^{wash(0,0,1024,512,0xf4f1ea);print(@"NOT COVERED",256,206,64,0xb41c32);print(@"NOT COVERED",768,206,64,0xb41c32);});
+        m.normal.contents=dimples().first;m.diffuse.contents=dimples().second;
         for(int j=0;j<8;j++){
-            auto piece=shellNodes[k][j]=node(root,[SCNSphere sphereWithRadius:.5],{},0xf4f1ea);
+            auto piece=shellNodes[k][j]=node(root,[SCNSphere sphereWithRadius:.5],{},0xc9c5bb);
             piece.scale=xyz({.95+.25*sin(j*2.1),.16,.75+.2*cos(j*1.3)});piece.hidden=YES;
         }
     }

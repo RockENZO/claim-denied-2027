@@ -1,4 +1,4 @@
-// --nights [event] [hour ...] | --nights cost [n] | --nights gpu [event] | --nights seen
+// --nights [event] [hour ...] | --nights cost [n] | --nights gpu [event] | --nights seen | --nights lamps
 // Every event from the same lens at several hours, or snapshot cost by day and by night in turn.
 static int nightCheck(Play *view,int argc,char **argv){
     assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;padUI=false;helmet=false;
@@ -79,6 +79,53 @@ static int nightCheck(Play *view,int argc,char **argv){
             fflush(stdout);
         }
         return 0;
+    }
+    if(argc>2&&!strcmp(argv[2],"lamps")){
+        // Where the headlamps land: every moving car on every fourth tick of a street run that hits one, and of a throw into traffic.
+        // "rigid" is a flat card fixed to the car, the way the light used to be drawn, "laid" is the mesh on screen.
+        struct Tally{double under=0,over=0,all=0,worst=0;void add(double y){all++;under+=y<0;over+=y>.25;worst=std::max(worst,std::abs(y));}};
+        int dark=0;double pushed=0;
+        auto survey=[&](const char *name){
+            auto &r=Dark::rig(Dark::current());auto s=Dark::current();static std::map<std::string,std::pair<Tally,Tally>> all;auto &t=all[name];
+            for(auto &h:r.headsets){
+                if(h.car.hidden||(V{h.car.position.x,h.car.position.y,h.car.position.z}-Dark::subject).len()>90)continue;
+                dark=std::max(dark,__builtin_popcount(h.broken&3));for(int k=0;k<4;k++)pushed=std::max(pushed,(h.at[k]-h.seat[k]).len());
+                for(int side=0;side<2;side++)for(int j=0;j<=13;j++)for(int i=0;i<=6;i++){
+                    double u=i/6.,v=j/13.,x=h.mid+(side?1:-1)*h.wide*.34+(u-.5)*3.1,z=h.front+h.reach*(v-.03);bool along=std::abs(h.nose.x)>.5;
+                    auto q=simd_mul(h.car.simdWorldTransform,simd_make_float4(along?F3{float(h.nose.x*z),float(h.lo.y+.035),float(x)}:F3{float(x),float(h.lo.y+.035),float(h.nose.z*z)},1));
+                    t.first.add(q.y-Dark::roadway(s,{q.x,0,q.z}));
+                }
+            }
+            if(auto src=[r.road.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject)for(NSInteger i=0;i<src.vectorCount;i++){
+                float at[3];memcpy(at,(const char*)src.data.bytes+src.dataOffset+i*src.dataStride,sizeof at);t.second.add(at[1]-Dark::roadway(s,{at[0],0,at[2]}));}
+            return t;
+        };
+        std::pair<Tally,Tally> t;
+        auto print=[&](const char *name){for(auto k:{&t.first,&t.second})printf("%-9s %-5s under the road %5.1f%%   over 25 cm up %5.1f%%   worst %.2f m   (%.0f points)\n",name,k==&t.first?"rigid":"laid",100*k->under/k->all,100*k->over/k->all,k->worst,k->all);
+            printf("%-9s headlamps out on one car: %d, furthest a lamp was pushed in: %.3f m\n",name,dark,pushed);pushed=0;assert(t.second.all>0&&!t.second.under&&!t.second.over);dark=0;};
+        Dark::hourOverride=1;[view selectEvent:23];
+        for(int i=0;i<1500;i++)@autoreleasepool{
+            if(i==1)tow.jump();for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+            tow.step(std::clamp(Route(tow.station).bend*.5-(tow.lateral()+(tow.station>60?3:0))*.37,-1.,1.));
+            if(i%4==0){syncTow();[SCNTransaction flush];t=survey("rushhour");}
+        }
+        assert(tow.strikes);print("rushhour");
+        // A dent on one headlamp puts out that lamp and its beam, and a new take has them back.
+        [view selectEvent:23];syncTow();
+        {
+            auto &r=Dark::rig(Dark::Avenue);auto points=[&]{Dark::follow();return [r.road.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.vectorCount;};
+            for(auto &h:r.headsets){assert(!h.broken);for(int k=0;k<4;k++)assert(std::abs(h.seat[k].x)<1.1&&h.seat[k].y>.3&&h.seat[k].y<1);}
+            auto &h=r.headsets.back();auto whole=points();V p=h.seat[0];Chassis::Dent dent{{-p.z,p.y,p.x},.12};
+            Dark::smashLamps(h.car,&dent,1);assert(h.broken==1&&points()==whole-7*14);
+            Dark::smashLamps(h.car,&dent,0);assert(!h.broken&&points()==whole);
+        }
+        // The --air traffic throw: wait, draw, let go, steer for the lane.
+        [view selectEvent:21];hill.angle=32;for(int i=0;i<90;i++)hill.step(0,0);[view action:49];for(int i=0;i<98;i++)hill.step(0,0);hill.launch();
+        for(int i=0;i<1200&&hill.state==Canyon::Flying;i++)@autoreleasepool{
+            V q=hill.man.body[0],v=(q-hill.man.prev[0])*(1/dt);hill.step(std::clamp(-q.x*.6-v.x*.45,-1.,1.),0);
+            if(i%4==0){syncHill();[SCNTransaction flush];t=survey("airmail");}
+        }
+        print("airmail");return 0;
     }
     if(argc>2&&!strcmp(argv[2],"seen")){
         // How far things stand out: draw the frame with and without each one and compare the pixels it covers.

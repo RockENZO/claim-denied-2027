@@ -95,6 +95,7 @@
 - **夜间拍摄**，[昼夜同机位对照](NightSets.jpg)，每两列左昼右夜，依次为推车、双车、下山、弹弓、滑板、碰碰车、高尔夫（两格）。19:00 至次日 07:00 开拍的项目用场灯、车灯和窗光照明，障碍与目标另有灯标，场务戴头灯。时刻在开拍时确定，回放和反应窗沿用，选关封面同步换成夜景。原版没有夜景，这是追加内容，玩法和数值不变。
 - **脚踏实地**，[同机位对照](Soles.jpg)，每两列左旧右新。住所里的鞋底贴着真实的地毯、木地板和露台，裤脚在地上堆出褶子，手掌贴住扶手。坐墩前的地毯铺到了脚下，每只鞋有自己的接触影。原版没有住房，这是追加内容。
 - **夜班**，[对比图](NightShift.jpg)，前四行左旧右新，后两行为新增内容。街区白天和夜里各有四名行人，会让路，被冲撞时会躲开，撞不倒。有新通告、改期或被换掉时，进街区或睡醒会听到一句配音，同一条只响一次。原版没有这些内容，全部是追加。
+- **车灯归位**，[对比图](Lamps.jpg)，左旧右新。街区和弹弓马路上的车灯装在车身上，不再浮在车外；灯光始终铺在路面、人行道和跳台上；灯被撞进去就熄灭，那一侧的光也没了。巨型高尔夫球有了 300 个真正的球坑。夜间部分是追加内容，原版只有白天。
 - **车灯落地**，[对比图](Headlights.jpg)，左旧右新。高尔夫球车和碰碰车的灯光只照在地面上，车腾空或冲出楼沿时不再有悬空的光斑。球车顶棚有了折面和明暗，远处的场务和红车夜里更容易看清。夜间部分是追加内容，原版只有白天。
 - 别墅布局参考 [SAOTA Hillside](https://www.saota.com/project/hillside/) 的开放客厅与露台。木纹、石材、织物和灰泥由 Mac/Interior.h 生成，未引入建筑摄影素材。[演员反应](Acting.jpg) 从左到右为上一版张嘴、本版闭眼、吸气、抿嘴和恢复。
 - 生涯在本机自动保存。首版街区约 150 米，支持街面活动和交易，尚无室内生活或完整城市。四名演员共享基础网格，有独立姓名、配色和造型。
@@ -212,6 +213,7 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --district crowd 12 1   # the people on the street by day and by night, and when the phone rings, .build/crowd-*.jpg
 "$app" --district run   # the same between the lots, .build/run-*.jpg
 "$app" --nights 12 1    # all seven events, three moments each, at these hours, .build/nights/*.jpg; also checks replay light and exact return to day
+"$app" --nights lamps   # headlamps lie on the road and sit in the bodywork, a dented one goes out; street run and a throw into traffic
 "$app" --nights seen    # how far performers, obstacles and targets stand out, day against night
 "$app" --nights gpu airmail   # off-screen encode and GPU time, day against night; run it alone
 "$app" --nights cost 3  # snapshot cost, day and night alternating; run it alone

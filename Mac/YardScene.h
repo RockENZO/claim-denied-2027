@@ -506,7 +506,7 @@ static void syncYard(const Canyon &c){
         double turn=v.x*v.dir()/(v.kind?.42:.30);
         for(SCNNode *w in [n childNodesPassingTest:^BOOL(SCNNode *k,BOOL*){return [k.name isEqualToString:@"wheel"];}])w.eulerAngles=v.kind?xyz({0,0,-turn}):xyz({-turn,0,0});
         int mark=v.dents*1000;for(int k=0;k<v.dents;k++)mark+=int(v.dent[k].deep*400);
-        if(!v.kind&&mark!=dentsShown[i]){dentsShown[i]=mark;crumple(n.childNodes.firstObject,v.dent.data(),v.dents);}
+        if(!v.kind&&mark!=dentsShown[i]){dentsShown[i]=mark;crumple(n.childNodes.firstObject,v.dent.data(),v.dents);smashLamps(n,v.dent.data(),v.dents);}
     }
     int mark=y.parkedDents;if(mark!=dentsShown[Yard::vehicleCount]){dentsShown[Yard::vehicleCount]=mark;crumple(parkedCar,y.parkedDent.data(),mark);}
     liftCar.position=xyz({Yard::hoist.x+.03*y.liftShake*sin(now*31),y.lift,Yard::hoist.z});liftCar.eulerAngles=xyz({.03*y.liftShake*sin(now*23),0,.05*y.liftShake*sin(now*27)});

@@ -494,7 +494,7 @@ static void syncTow(){
             simd_mul(simd_quaternion(float(c.pitch),F3{1,0,0}),simd_quaternion(float(-c.roll),F3{0,0,1})));
         spinWheels(cars[i],(t.road(i)*traffic[i].speed+(traffic[i].speed?-1:1)*t.lost[i])/trim(traffic[i].model).radius);
         int mark=c.dents*1000;for(int k=0;k<c.dents;k++)mark+=int(c.dent[k].deep*400);
-        if(mark!=streetDents[i]){streetDents[i]=mark;crumple(cars[i],c.dent.data(),c.dents);}
+        if(mark!=streetDents[i]){streetDents[i]=mark;crumple(cars[i],c.dent.data(),c.dents);smashLamps(cars[i],c.dent.data(),c.dents);}
     }
     spinWheels(tug,t.time*11.5/trim(Pickup).radius);
     for(int i=0;i<hurdleCount;i++)gates[i].position=xyz(Route(hurdles[i]).p+V{0,-.56*std::clamp((hurdles[i]+1.5-t.towStation())/1.35,0.,1.),0});

@@ -43,6 +43,7 @@ static SCNCamera *showLens(){
     return camera;
 }
 #include "Fuse.h"
+static void smashLamps(SCNNode *car,const Chassis::Dent *dents,int count);   // NightSets.h
 static void nightFollow(V at,V toward);   // keeps the night lamp on the performer, NightSets.h
 static double onAir();                    // how dark the take on screen is, 0 by day
 #include "Runner.h"

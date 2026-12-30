@@ -19,7 +19,14 @@ static const Look looks[]={
 };
 struct Dimmer {SCNMaterialProperty *map;double day,night;};
 struct Flood {SCNMaterial *paint;double night;};
+// Lamps on one vehicle, measured from its own outline. Bits of `broken`: front left, front right, tail left, tail right.
+struct Headset {
+    SCNNode *car=nil,*mount=nil;V nose;double front,back,mid,wide,high,reach;V lo,hi;unsigned broken=0;
+    V seat[4],at[4];   // where each lamp sits in the bodywork as built, and as it is now
+    V place(double ahead,double side,double y)const{return std::abs(nose.x)>.5?V{nose.x*ahead,y,side}:V{side,y,nose.z*ahead};}
+};
 struct Rig {
+    SCNNode *road=nil;std::vector<Headset> headsets;   // moving vehicles, and what their headlamps throw on the road
     SCNScene *scene=nil;SCNNode *key=nil,*fill=nil,*dome=nil,*lit=nil,*lamp=nil;
     double keyLevel=0,fillLevel=0,env=0,from=0,to=0;NSColor *keyTint=nil,*fillTint=nil,*haze=nil;SCNNode *day=nil;NSInteger order=0;BOOL deep=NO;
     NSMutableArray<SCNNode*> *carried=nil;std::vector<Dimmer> dimmers;std::vector<Flood> floods;
@@ -179,31 +186,67 @@ struct Wiring {
         for(auto &g:glows)g.second.hang(lit);}
 };
 // Head and tail lamps on anything with wheels, from its own outline. nose: which way it drives in its own space.
-static void vehicleLamps(Rig &r,SCNNode *car,V nose,double throwLength=11,bool beam=true){
-    SCNVector3 lo,hi;[car getBoundingBoxMin:&lo max:&hi];
-    bool along=std::abs(nose.x)>.5;double wide=along?hi.z-lo.z:hi.x-lo.x,mid=along?(hi.z+lo.z)/2:(hi.x+lo.x)/2;
-    double front=along?(nose.x>0?hi.x:-lo.x):(nose.z>0?hi.z:-lo.z),back=along?(nose.x>0?-lo.x:hi.x):(nose.z>0?-lo.z:hi.z);
-    double high=lo.y+std::min(.70,(hi.y-lo.y)*.42);
-    auto n=node(car,nil,{},0);n.hidden=YES;[r.carried addObject:n];
-    Glow g;auto put=[&](double forward,double side){return along?V{nose.x*forward,high,mid+side}:V{mid+side,high,nose.z*forward};};
-    for(double s:{-1.,1.}){
-        double x=s*wide*.34;V size=along?V{.05,.10,.17}:V{.17,.10,.05};
-        bulb(n,put(front-.005,x),size,0xfff3d4);bulb(n,put(-back+.005,x),size,0xff2418);
-        g.halo(put(front+.06,x),.95,0xffe9bd,.55);g.halo(put(-back-.06,x),.6,0xff2a1c,.42);
-        if(beam){V p=put(front+throwLength*.47,x);p.y=lo.y+.035;g.floor(p,along?throwLength:3.1,along?3.1:throwLength,0xffedc4,.50);}
+static void fitLamps(Headset &h){
+    for(SCNNode *old in [h.mount.childNodes copy])[old removeFromParentNode];
+    bool along=std::abs(h.nose.x)>.5;V size=along?V{.05,.10,.17}:V{.17,.10,.05};Glow g;
+    for(int k=0;k<4;k++)if(!(h.broken>>k&1)){
+        V p=h.at[k],out=h.nose*(k<2?1:-1);bulb(h.mount,p-out*.005,size,k<2?0xfff3d4:0xff2418);
+        g.halo(p+out*.06,k<2?.95:.6,k<2?0xffe9bd:0xff2a1c,k<2?.55:.42);
     }
-    g.hang(n);
+    g.hang(h.mount);
+}
+static void vehicleLamps(Rig &r,SCNNode *car,V nose,double reach){
+    SCNVector3 a,b;[car getBoundingBoxMin:&a max:&b];
+    Headset h;h.car=car;h.nose=nose;h.reach=reach;h.lo={a.x,a.y,a.z};h.hi={b.x,b.y,b.z};const V lo=h.lo,hi=h.hi;
+    bool along=std::abs(nose.x)>.5;h.wide=along?hi.z-lo.z:hi.x-lo.x;h.mid=along?(hi.z+lo.z)/2:(hi.x+lo.x)/2;
+    h.front=along?(nose.x>0?hi.x:-lo.x):(nose.z>0?hi.z:-lo.z);h.back=along?(nose.x>0?-lo.x:hi.x):(nose.z>0?-lo.z:hi.z);
+    h.high=lo.y+std::min(.70,(hi.y-lo.y)*.42);
+    // The outline takes in mirrors and the soft shadow underneath, so feel for the panels themselves.
+    auto feel=[&](V from,V to)->V{
+        for(SCNHitTestResult *hit in [car hitTestWithSegmentFromPoint:xyz(from) toPoint:xyz(to) options:@{SCNHitTestIgnoreHiddenNodesKey:@NO,SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest)}]){
+            auto q=[car convertPosition:hit.worldCoordinates fromNode:nil];return {q.x,q.y,q.z};}
+        return to;
+    };
+    for(int k=0;k<4;k++){
+        double end=k<2?h.front:-h.back,in=k<2?-1:1,s=k&1?1:-1,y=k<2?h.high-.05:h.high,out=k<2?.72:.86;   // tail lamps sit at the corners
+        V flank=feel(h.place(end+in*.45,h.mid+s*(h.wide/2+.5),y),h.place(end+in*.45,h.mid,y));double half=std::abs((along?flank.z:flank.x)-h.mid);
+        if(half<.3)half=h.wide*.45;
+        h.seat[k]=h.at[k]=feel(h.place(end-in*.5,h.mid+s*half*out,y),h.place(end+in*.6,h.mid+s*half*out,y));
+    }
+    h.mount=node(car,nil,{},0);h.mount.hidden=YES;[r.carried addObject:h.mount];fitLamps(h);r.headsets.push_back(h);
+}
+// Lamps go in with the panel that holds them, by the same fall-off as crumple(). One pushed in more than a hand's breadth
+// is broken: it goes out, and its beam with it.
+static void smashLamps(SCNNode *car,const Chassis::Dent *dents,int count){
+    for(auto &r:rigs)for(auto &h:r.headsets)if(h.car==car){
+        h.broken=0;bool along=std::abs(h.nose.x)>.5;
+        for(int k=0;k<4;k++){
+            V &p=h.at[k]=h.seat[k];double pushed=0;
+            for(int i=0;i<count;i++){
+                V d=dents[i].at,q=along?V{d.x*h.nose.x,d.y,d.z*h.nose.x}:V{-d.z*h.nose.z,d.y,d.x*h.nose.z};
+                q={std::clamp(q.x,h.lo.x,h.hi.x),std::clamp(q.y,h.lo.y,h.hi.y),std::clamp(q.z,h.lo.z,h.hi.z)};
+                double u=(p-q).len()/.62;if(u>=1)continue;
+                double in=(1-u*u)*(1-u*u)*dents[i].deep*1.9;V core=along?V{std::clamp(p.x,h.lo.x+.9,h.hi.x-.9),.45,0}:V{0,.45,std::clamp(p.z,h.lo.z+.9,h.hi.z-.9)};
+                p=p+unit(core-p)*in;pushed+=in;
+            }
+            if(pushed>.10)h.broken|=1u<<k;
+        }
+        fitLamps(h);
+    }
 }
 
 // A crew lamp trained on one thing from `toward`, worked out in its own paint: no light, no shadow pass. By day it adds nothing.
+// gloss: how much of the lamp itself shows in the lacquer.
 // from: only counts this many metres from the lens and grows from there, for people the lamps already reach up close.
-static void trained(Rig &r,SCNMaterial *m,V toward,int tint,double strength,double from=0){
+static void trained(Rig &r,SCNMaterial *m,V toward,int tint,double strength,double from=0,double gloss=0){
     for(auto &f:r.floods)if(f.paint==m)return;
     auto mods=[NSMutableDictionary dictionaryWithDictionary:m.shaderModifiers?:@{}];V d=unit(toward);F3 c=linear(tint);
     NSString *was=[mods[SCNShaderModifierEntryPointSurface]?:@"" stringByReplacingOccurrencesOfString:@"#pragma body\n" withString:@""];
     mods[SCNShaderModifierEntryPointSurface]=[NSString stringWithFormat:@"#pragma arguments\nfloat flood;\n#pragma body\n%@"
         "float facing=dot(_surface.normal,normalize((scn_frame.viewTransform*float4(%.4f,%.4f,%.4f,0.0)).xyz));\n"
-        "_surface.emission.rgb+=_surface.diffuse.rgb*float3(%.4f,%.4f,%.4f)*(flood*smoothstep(-0.15,1.0,facing)*smoothstep(%.3f,%.3f,-_surface.position.z)*%s);\n",was,d.x,d.y,d.z,c.x,c.y,c.z,from-.01,from*2.2,from>0?"clamp(-_surface.position.z/30.0,1.0,2.4)":"1.0"];
+        "_surface.emission.rgb+=_surface.diffuse.rgb*float3(%.4f,%.4f,%.4f)*(flood*smoothstep(-0.15,1.0,facing)*smoothstep(%.3f,%.3f,-_surface.position.z)*%s);\n"
+        "float3 half0=normalize(normalize((scn_frame.viewTransform*float4(%.4f,%.4f,%.4f,0.0)).xyz)-normalize(_surface.position));\n"
+        "_surface.emission.rgb+=float3(%.4f,%.4f,%.4f)*(flood*%.3f*pow(max(dot(_surface.normal,half0),0.0),30.0));\n",was,d.x,d.y,d.z,c.x,c.y,c.z,from-.01,from*2.2,from>0?"clamp(-_surface.position.z/30.0,1.0,2.4)":"1.0",d.x,d.y,d.z,c.x,c.y,c.z,gloss];
     m.shaderModifiers=mods;[m setValue:@0.f forKey:@"flood"];r.floods.push_back({m,strength});
 }
 // ---- Set by set ----
@@ -291,7 +334,7 @@ static void wireDelivery(Rig &r){
     V c=Yard::pool;w.spill({c.x,.075,c.z},Yard::poolA*2.9,Yard::poolB*3.1,0x2f9fc4,.30);
     // The yard keeps a lamp on the red one, in case somebody wants to buy it.
     w.mast({-13.4,0,-48.4},4.4,{-6.6,0,-55.6},0xfff0d8);w.spill({-6.4,.06,-54.6},13,9,0xffe2b8,.30);
-    for(SCNNode *n in redWreck.childNodes)if(n.geometry&&![n.name hasSuffix:@"Glass"]&&![n.name isEqualToString:@"wheel"]&&n.name)trained(r,n.geometry.firstMaterial,{-6.8,5,7.2},0xfff0d8,1.9);
+    for(SCNNode *n in redWreck.childNodes)if(n.geometry&&![n.name hasSuffix:@"Glass"]&&![n.name isEqualToString:@"wheel"]&&n.name)trained(r,n.geometry.firstMaterial,{-6.8,5,7.2},0xfff0d8,1.75,0,.30);
     w.lamp({9.755,.95,-40},{.02,1.6,.74},0xffc879);w.spill({8.6,.06,-40},3.4,4.0,0xffa850,.36);
     w.spill({8,.06,-46.9},12.5,5.2,0xeaf3ff,.40);for(double x:{4.6,8.,11.4}){w.lamp({x,5.16,-47.72},{.5,.07,.16},0xfff2d6);w.halo({x,5.05,-47.6},1.4,0xffdca0,.4);}
     for(double x:{-52.,-34.,-17.,17.,34.,52.}){
@@ -426,6 +469,47 @@ static void shineBeams(Rig &r){
     auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:at.data() count:at.size()],facing,uv,paint] elements:@[el]];
     geo.firstMaterial=glowPaint();beams.geometry=geo;beams.castsShadow=NO;
 }
+// The drawn road under a beam: carriageway, pavement, and the plywood of a kicker.
+static double roadway(Set s,V p){
+    if(s==Delivery)return std::abs(p.z+65)<4.35?.022:.07;
+    return std::max(Route::ramp(p),Route::roadOffset(p)>4.98?.12:0.);
+}
+// Headlamps of everything that drives, as one mesh. It is laid on the road every frame, so a car that dips its nose
+// or rocks on its springs does not push its light under the tarmac or lift it into the air.
+static constexpr int beamAcross=6,beamAlong=13;
+static V beamPoint(const Headset &h,int side,double u,double v){
+    auto m=h.car.simdWorldTransform;auto f4=simd_mul(m,simd_make_float4(point(h.nose),0));V fore=unit(V{f4.x,0,f4.z}),right={-fore.z,0,fore.x};
+    V at={m.columns[3].x,m.columns[3].y,m.columns[3].z};
+    return at+right*(h.mid+(side?1:-1)*.62+(u-.5)*3.1)+fore*(h.front+h.reach*(v-.03));
+}
+static void shineRoad(Rig &r,Set s){
+    std::vector<SCNVector3> at;std::vector<CGPoint> uv;std::vector<float> tint;std::vector<unsigned> tri;F3 c=linear(0xffedc4,.50);
+    for(auto &h:r.headsets){
+        if(h.car.hidden||(h.broken&3)==3)continue;
+        V spot={h.car.position.x,h.car.position.y,h.car.position.z};
+        if((spot-subject).len()>110)continue;
+        float strong=float(h.car.opacity*(1-Game::ease((spot.y-roadway(s,spot))/1.2)));if(strong<.01f)continue;
+        for(int side=0;side<2;side++)if(!(h.broken>>side&1)){
+            const unsigned first=unsigned(at.size());
+            for(int j=0;j<=beamAlong;j++)for(int i=0;i<=beamAcross;i++){
+                double u=double(i)/beamAcross,v=double(j)/beamAlong;V p=beamPoint(h,side,u,v);
+                at.push_back(xyz(V{p.x,roadway(s,p)+.035,p.z}));uv.push_back(CGPointMake(u,v));tint.insert(tint.end(),{c.x*strong,c.y*strong,c.z*strong,0.f});
+            }
+            for(int j=0;j<beamAlong;j++)for(int i=0;i<beamAcross;i++){
+                unsigned a=first+unsigned(j*(beamAcross+1)+i),b=a+beamAcross+1;double y[]={at[a].y,at[a+1].y,at[b].y,at[b+1].y};
+                if(*std::max_element(y,y+4)-*std::min_element(y,y+4)>.3)continue;   // the open side of a kicker, nothing there to light
+                tri.insert(tri.end(),{a,a+1,b+1,a,b+1,b});
+            }
+        }
+    }
+    if(tri.empty()){r.road.geometry=nil;return;}
+    std::vector<SCNVector3> n(at.size(),SCNVector3Make(0,0,1));
+    auto paint=[SCNGeometrySource geometrySourceWithData:[NSData dataWithBytes:tint.data() length:tint.size()*4] semantic:SCNGeometrySourceSemanticColor vectorCount:at.size() floatComponents:YES componentsPerVector:4 bytesPerComponent:4 dataOffset:0 dataStride:16];
+    auto el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:tri.data() length:tri.size()*4] primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:tri.size()/3 bytesPerIndex:4];
+    auto g=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:at.data() count:at.size()],[SCNGeometrySource geometrySourceWithNormals:n.data() count:n.size()],
+        [SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()],paint] elements:@[el]];
+    g.firstMaterial=glowPaint();r.road.geometry=g;
+}
 static Rig &wired(Set s){
     auto &r=rig(s);auto scene=stageOf(s);if(r.scene==scene)return r;
     r=Rig{};r.scene=scene;auto stage=scene.rootNode;
@@ -437,6 +521,7 @@ static Rig &wired(Set s){
     r.keyLevel=r.key.light.intensity;r.fillLevel=r.fill.light.intensity;r.keyTint=r.key.light.color;r.fillTint=r.fill.light.color;
     r.env=scene.lightingEnvironment.intensity;r.haze=scene.fogColor;r.from=scene.fogStartDistance;r.to=scene.fogEndDistance;
     r.carried=[NSMutableArray array];r.lit=node(stage,nil,{},0);r.lit.hidden=YES;
+    r.road=node(stage,nil,{},0);r.road.castsShadow=NO;r.road.hidden=YES;[r.carried addObject:r.road];
     auto day=s==Course?Links::dome:s==Derby?arenaSky:s==Avenue?skyline:s==Checkout?sky:distant;
     r.day=day;r.order=day.renderingOrder;r.deep=day.geometry.firstMaterial.writesToDepthBuffer;
     auto ball=[SCNSphere sphereWithRadius:((SCNSphere*)day.geometry).radius-1.5];auto paint=ball.firstMaterial;
@@ -493,6 +578,7 @@ static void follow(){
     r.lamp.position=xyz(at+side*k.stand.x+up-f*k.stand.z);
     [r.lamp lookAt:xyz(at+f*k.reach-V{0,.8,0})];
     if(s==Course)shineBeams(r);
+    if(!r.headsets.empty())shineRoad(r,s);
     // The banners glow in whatever colour they are flying.
     if(s==Descent)for(auto &gate:pennants)for(auto flag:gate){auto m=flag.geometry.firstMaterial;m.emission.contents=m.diffuse.contents;m.emission.intensity=.62*r.lit.opacity;}
 }
@@ -507,6 +593,7 @@ static void shoot(){
     [SCNTransaction commit];
 }
 }
+static void smashLamps(SCNNode *car,const Chassis::Dent *dents,int count){Dark::smashLamps(car,dents,count);}
 static void nightFollow(V at,V toward){
     Dark::subject=at;if(std::hypot(toward.x,toward.z)>.3)Dark::heading=toward;
     Dark::follow();
