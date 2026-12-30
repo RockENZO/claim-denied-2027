@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 FACE-08。桌面解锁时可先做 PERF-03 的前台帧率实测，只要几分钟。
-- 最新实现 `242d212`（Claude，PERF-02）。看 [Steady.jpg](Steady.jpg)，左旧右新，末行是每拍耗时。FaceCam.h 的 send() 把反应窗交给显卡后不等，collect() 下一拍取图，所以游戏里反应窗比画面晚一拍；只有 FaceCam::ahead 为真时才这样（正式游戏、--pace、--present），截图和测试仍等成图。send() 里的 SCNTransaction flush 不能删，否则画的是上一个姿势。Runner.h 的 readyToFall() 在选关时备好倒地支撑点，新增扫描体型要让它覆盖到。deform() 自己给出包围盒，改蒙皮后用 BOX_CHECK=1 核对与 SceneKit 是否一致。GolfScene.h 的 settled() 合并静止零件，不要用在球车车身上。改动后跑 --pace beat <场景>（PACE_TRACE=1 列出慢的那几拍）、--pace portrait、--pace stills。余项见 PERF-03。
+- 下一条 READY 为 BODY-09。桌面解锁时可先做 PERF-03 的前台帧率实测，只要几分钟。
+- 最新实现 `bad030b`（Claude，FACE-08）。看 [Nosebleed.jpg](Nosebleed.jpg)，前三行左旧右新，末行是新做的倒立、侧躺和地面血点。血的走向在 Head.h 的 seep()：按平滑后的重力沿皮肤逐步爬，头基本不动时才流，离开最初方向约 57 度就停，避开眼睛；换一条或回放倒回开头时由 wipe() 清空，跳帧只清空中的血滴，不清地上的血点。血滴离开时用 aim() 打一次射线找落点，射线仍要排除 Head::figureBit。口腔明暗由 falls() 算出最强的两盏灯传给着色器的 lamplight。小碰撞在实拍时记进 Lead::took，回放照搬，不要在回放里重新推导。镜头遮挡在 Cutaway.h 的 veiled() 和 open()，切换前会再查一次，最多等半秒。反应窗按原版保持正立，血仍流到嘴唇。改动后跑 --acting blood、CLAIMS_HURT=78 --cutaway 各玩法、--reaction macro 80、--acting。余项见 FACE-09。
+- 较早实现 `242d212`（Claude，PERF-02）。看 [Steady.jpg](Steady.jpg)，左旧右新，末行是每拍耗时。FaceCam.h 的 send() 把反应窗交给显卡后不等，collect() 下一拍取图，所以游戏里反应窗比画面晚一拍；只有 FaceCam::ahead 为真时才这样（正式游戏、--pace、--present），截图和测试仍等成图。send() 里的 SCNTransaction flush 不能删，否则画的是上一个姿势。Runner.h 的 readyToFall() 在选关时备好倒地支撑点，新增扫描体型要让它覆盖到。deform() 自己给出包围盒，改蒙皮后用 BOX_CHECK=1 核对与 SceneKit 是否一致。GolfScene.h 的 settled() 合并静止零件，不要用在球车车身上。改动后跑 --pace beat <场景>（PACE_TRACE=1 列出慢的那几拍）、--pace portrait、--pace stills。余项见 PERF-03。
 - 较早实现 `6076704`（Claude，HILL-06）。看 [Collar.jpg](Collar.jpg)，每两列左旧右新，同机位。场务的领口在 Stagehand.h 的 collar()：按角度查表给出扫描衣领与脖子的接缝，返回离接缝的距离，正数是布、负数是皮肤，罗纹领、外套边和皮肤都按它上色，不要再按扫描颜色判断。袖口从小臂 0.42 处起跟随手腕的真实截面，加胖的体型在手腕前收掉，否则手腕会从袖口鼓出来。Ledge.h 的 sync() 不再隐藏场务，34 米以后只是不再重画。手臂由 Canyon.h 的 freeArms() 一折到背后就往外拉，不再等三分之一秒；改力度先跑 Tests/kickoff.cpp，再用 CLAIMS_TAKES=24 --contact tumble hill（加 kit、frames）比较多条路线，单条路线会随物理改动而变。余项见 HILL-07。
 - 较早实现 `3b283ce`（Claude，MOTION-06）。看 [BailOut.jpg](BailOut.jpg)，左旧右新，同一拍同一机位。改动都在 Golf.h：bail() 把坐姿的辅助约束长度记进 folded，tumble() 用 0.9 秒放开到站姿长度，不要改回直接用站姿长度，否则髋部会被顶到车头上。clear() 是脚和膝与前翼子板、坐垫边的接触，只在前 0.45 秒生效，guard() 是翼子板后缘曲线，改车头外形要同步它和 Mac/LeaveCheck.h 的 outlines()。hold() 让手臂在空中弯着，1 秒内放掉。改后跑 --contact leave builds、--contact tumble golf（加 kit、frames）、Tests/golf.cpp。固定路线会随物理改动而变，单条不过时先用几十条路线新旧对照。余项见 MOTION-07。
 - 较早实现 `37c1b80`（Claude，LIGHT-07）。看 [Lamps.jpg](Lamps.jpg)，左旧右新，同一拍同一机位。街区和弹弓的车灯在 NightSets.h 的 Headset：接灯时用射线找到车身表面定位，不要再用整车包围盒，它含后视镜和车底软阴影。灯光由 shineRoad() 每帧合成一个网格，按 roadway() 铺在车道、人行道和跳台上；改路面或人行道高度要同步 roadway()。smashLamps() 在 crumple() 之后调用，衰减公式必须与 crumple() 一致，凹进超过 10 厘米即熄灭。trained() 新增 gloss 参数，是漆面反光。高尔夫球的球坑在 GolfScene.h 的 dimples()，启动时生成法线和底色。改动后跑 --nights lamps、--nights seen、CLAIMS_HOUR=1 --street crash。余项见 LIGHT-08。
@@ -89,7 +90,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 动作余项见 MOTION-07，服装余项见 BODY-09，下山余项见 HILL-07，推车剩余见 CART-04（待真人）、CART-09，高尔夫余项见 GOLF-07、GOLF-11。牵引滑板余项见 TOW-12。面部与性能余项见 PERF-02、FACE-08，住房见 LIFE-07（待真人），夜景余项见 LIGHT-08。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 动作余项见 MOTION-07，服装余项见 BODY-09，下山余项见 HILL-07，推车剩余见 CART-04（待真人）、CART-09，高尔夫余项见 GOLF-07、GOLF-11。牵引滑板余项见 TOW-12。面部与性能余项见 PERF-03、FACE-09，住房见 LIFE-07（待真人），夜景余项见 LIGHT-08。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
