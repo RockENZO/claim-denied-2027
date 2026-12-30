@@ -95,6 +95,7 @@
 - **夜间拍摄**，[昼夜同机位对照](NightSets.jpg)，每两列左昼右夜，依次为推车、双车、下山、弹弓、滑板、碰碰车、高尔夫（两格）。19:00 至次日 07:00 开拍的项目用场灯、车灯和窗光照明，障碍与目标另有灯标，场务戴头灯。时刻在开拍时确定，回放和反应窗沿用，选关封面同步换成夜景。原版没有夜景，这是追加内容，玩法和数值不变。
 - **脚踏实地**，[同机位对照](Soles.jpg)，每两列左旧右新。住所里的鞋底贴着真实的地毯、木地板和露台，裤脚在地上堆出褶子，手掌贴住扶手。坐墩前的地毯铺到了脚下，每只鞋有自己的接触影。原版没有住房，这是追加内容。
 - **夜班**，[对比图](NightShift.jpg)，前四行左旧右新，后两行为新增内容。街区白天和夜里各有四名行人，会让路，被冲撞时会躲开，撞不倒。有新通告、改期或被换掉时，进街区或睡醒会听到一句配音，同一条只响一次。原版没有这些内容，全部是追加。
+- **跳车动作**，[对比图](BailOut.jpg)，左旧右新。弃高尔夫球车时先收腿、绕过前翼子板再跳出去，不再绷直身体压过车头；手臂在空中保持弯曲。
 - **车灯归位**，[对比图](Lamps.jpg)，左旧右新。街区和弹弓马路上的车灯装在车身上，不再浮在车外；灯光始终铺在路面、人行道和跳台上；灯被撞进去就熄灭，那一侧的光也没了。巨型高尔夫球有了 300 个真正的球坑。夜间部分是追加内容，原版只有白天。
 - **车灯落地**，[对比图](Headlights.jpg)，左旧右新。高尔夫球车和碰碰车的灯光只照在地面上，车腾空或冲出楼沿时不再有悬空的光斑。球车顶棚有了折面和明暗，远处的场务和红车夜里更容易看清。夜间部分是追加内容，原版只有白天。
 - 别墅布局参考 [SAOTA Hillside](https://www.saota.com/project/hillside/) 的开放客厅与露台。木纹、石材、织物和灰泥由 Mac/Interior.h 生成，未引入建筑摄影素材。[演员反应](Acting.jpg) 从左到右为上一版张嘴、本版闭眼、吸气、抿嘴和恢复。
@@ -229,6 +230,7 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 # Motion.jpg: how suddenly the drawn skin changes speed from tick to tick, so a snapped joint stands out. About 30 s.
 "$app" --contact jumps         # or one of bail ride hill sling spill golf dodgem street walk chair
 # Momentum.jpg: 54 falls, every tick, joint by joint: jumps in the drawn body that the physical blow does not explain. Exit 1 from 30 cm.
+"$app" --contact leave         # jumping out of the golf cart: legs against the drawn bodywork, elbow bend; add builds, frames, trace or 0/6
 "$app" --contact tumble 0/10    # then 1/10 to 9/10, together about a minute; or one of golf bail sling spill dodgem hill street
 "$app" --contact tumble frames 0/10   # the same falls as a 60 Hz screen draws them, every second tick
 "$app" --contact tumble 0/10 kit       # the same for Kit and the rucksack
@@ -249,7 +251,7 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 # Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
 "$app" --contact handover dodgem   # or golf, kick, lid
 # Grips.jpg: tumbling bodies against the ground, and hands on the four handles. Exit 1 past the limits.
-"$app" --contact fall 0/4       # then 1/4, 2/4, 3/4, about a minute each; or one of roof hill sling spill golf dodgem; raw leaves out the final flattening
+"$app" --contact fall 0/4       # then 1/4, 2/4, 3/4, about a minute each; or one of roof hill sling spill golf dodgem; raw leaves out the final flattening, frames draws every other tick as a 60 Hz screen does
 "$app" --contact fall hikers    # only the three who wear a rucksack: arms inside it, bone lengths; add trace to list the ticks
 "$app" --contact fall shots hill 1   # stills for performer 1, .build/fall/; @804 for one tick from three sides
 # Slump.jpg: people in the crowd who have been knocked over, against the ground they lie on. Exit 1 from 5 cm.

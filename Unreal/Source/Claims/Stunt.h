@@ -299,9 +299,10 @@ struct Game {
         }
         auto &now=marks[(markTotal-1)%markCount];now.x2=float(at.x);now.z2=float(at.z);
     }
-    void constrain(Joint j,double strength){
+    void constrain(Joint j,double strength){constrain(j,strength,stature*(pose[j.b]-pose[j.a]).len());}
+    void constrain(Joint j,double strength,double length){
         V d=body[j.b]-body[j.a];
-        V adjust=d*((1-stature*(pose[j.b]-pose[j.a]).len()/std::max(.0001,d.len()))*.5*strength);
+        V adjust=d*((1-length/std::max(.0001,d.len()))*.5*strength);
         body[j.a]=body[j.a]+adjust; body[j.b]=body[j.b]-adjust;
     }
     // Minimum endpoint separation limits folding at the elbow, knee and neck.

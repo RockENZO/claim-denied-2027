@@ -6,12 +6,13 @@ namespace Falls {
 struct Take {const char *name;int event,ticks,shown[4];};
 static constexpr Take takes[]={{"roof",0,420,{60,90,150,400}},{"hill",20,1000,{300,440,620,960}},{"sling",21,900,{0,330,520,700}},
     {"spill",23,420,{16,60,120,300}},{"golf",26,420,{24,70,130,300}},{"dodgem",22,420,{60,100,160,400}}};
+static int beat=1;   // ticks between drawings: "frames" sets 2, what a 60 Hz screen shows
 static double drawing=0;static int drawings=0;   // CPU time spent posing, skinning and syncing the scene
 // Plays one take. each(tick, scene, figure, ground) runs from the moment the body is loose.
 static void play(Play *view,const Take &t,const std::function<void(int,SCNScene*,SCNNode*,const std::function<double(V)>&)> &each){
     if(t.event)[view selectEvent:t.event];view.scene=nil;
     auto loop=[&](int lead,auto step,auto draw,SCNScene *scene,SCNNode *figure,std::function<double(V)> ground){
-        for(int i=0;i<lead+t.ticks;i++)@autoreleasepool{step(i);if(i>=lead){double from=CACurrentMediaTime();draw();drawing+=CACurrentMediaTime()-from;drawings++;each(i-lead,scene,figure,ground);}}
+        for(int i=0;i<lead+t.ticks;i++)@autoreleasepool{step(i);if(i>=lead&&(i-lead)%beat==0){double from=CACurrentMediaTime();draw();drawing+=CACurrentMediaTime()-from;drawings++;each(i-lead,scene,figure,ground);}}
     };
     if(!t.event){
         match.reset(game,false);game.phase=Game::Drive;

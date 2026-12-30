@@ -716,6 +716,7 @@ static bool resultVisible(){
 #include "HomeCheck.h"
 #include "FallCheck.h"
 #include "TumbleCheck.h"
+#include "LeaveCheck.h"
 #include "LayoutCheck.h"
 #include "SaveCheck.h"
 #include "NightCheck.h"
@@ -751,10 +752,15 @@ int main(int argc,char**argv){@autoreleasepool{
             return Falls::grips(view,stills,argc>at?argv[at]:nullptr,argc>at+1?atoi(argv[at+1]):0);
         }
         if(argc>2&&!strcmp(argv[2],"fall")){
-            // --contact fall [event] [performer|hikers] [raw] [still] [trace] [piece/pieces] | --contact fall shots [event] [performer] [@tick]
+            // --contact fall [event] [performer|hikers] [raw] [still] [frames] [trace] [piece/pieces] | --contact fall shots [event] [performer] [@tick]
             bool stills=argc>3&&!strcmp(argv[3],"shots");const char *take=nullptr;int who=stills?0:-1,k=0,n=1;
-            for(int i=stills?4:3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))who=atoi(argv[i]);else if(!strcmp(argv[i],"raw"))flattened=false;else if(argv[i][0]=='@')Falls::moment=atoi(argv[i]+1);else if(!strcmp(argv[i],"trace"))Falls::trace=true;else if(!strcmp(argv[i],"hikers"))Falls::hikers=true;else if(!strcmp(argv[i],"still"))momentous=false;else take=argv[i];
+            for(int i=stills?4:3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))who=atoi(argv[i]);else if(!strcmp(argv[i],"raw"))flattened=false;else if(argv[i][0]=='@')Falls::moment=atoi(argv[i]+1);else if(!strcmp(argv[i],"trace"))Falls::trace=true;else if(!strcmp(argv[i],"frames"))Falls::beat=2;else if(!strcmp(argv[i],"hikers"))Falls::hikers=true;else if(!strcmp(argv[i],"still"))momentous=false;else take=argv[i];
             assert(n>0&&k>=0&&k<n);return Falls::run(view,stills,take,who,k,n);
+        }
+        if(argc>2&&!strcmp(argv[2],"leave")){
+            int who=0,k=0,n=1,beat=1;bool builds=false,trace=false;
+            for(int i=3;i<argc;i++)if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else if(isdigit(argv[i][0]))who=atoi(argv[i]);else if(!strcmp(argv[i],"builds"))builds=true;else if(!strcmp(argv[i],"frames"))beat=2;else if(!strcmp(argv[i],"trace"))trace=true;
+            assert(n>0&&k>=0&&k<n);return Leaving::run(view,who,builds,beat,trace,k,n);
         }
         if(argc>2&&!strcmp(argv[2],"folk")){
             // --contact folk [street|yard|golf] [piece/pieces]

@@ -132,6 +132,9 @@ struct Golf {
     double raised=0;
     struct Dent {V at;double time=-9,depth=0;} dent;
     bool ejected=false;
+    // How far apart the braced joints were in the seat. The braces are cut for a standing body: used at full length at once
+    // they snap a sitting one straight, hips over the bonnet and elbows out.
+    std::array<double,std::size(braces)> folded{};
     Game man;
     Golf(){
         pos.y=height(pos);seat();
@@ -225,10 +228,36 @@ struct Golf {
         }
         return any;
     }
+    // The back edge of the front mudguard, which whoever jumps out has to get their feet round. y: height above the tyres.
+    static constexpr double bench=.73;
+    static double guard(double y){return y>.76?-.70-.02*std::min(1.,(y-.76)/.225):-.455-.245*std::pow(std::clamp((y-.34)/.42,0.,1.),2.2);}
+    // Shins and shoes against the cowl on the way out. Shallowest way clear: back into the doorway, over the top,
+    // or on outward. A shoe is drawn up to 10 cm further in than its joint, hence the wider berth on that side.
+    void clear(int i){
+        V &p=man.body[i];V q=local(p);const bool foot=i==8||i==10;const double r=man.stature*(foot?.075:.085),toe=foot?man.stature*.10:0;
+        const double back=guard(q.y-(foot?.06:0))+r+toe-q.z,over=.985+r-q.y,out=.7555+(foot?.16*man.stature:r)-std::abs(q.x),up=bench+r+(foot?.02*man.stature:0)-q.y,ahead=q.z+.14+r;
+        V n{};double by=0;
+        if(out<=0||q.z<-1.2)return;
+        if(back>0&&over>0&&std::abs(q.x)>.54-r){by=std::min({out,back,over});n=by==out?V{q.x<0?-1.:1.,0,0}:by==back?V{0,0,1}:V{0,1,0};}
+        // Drawn back too far, they would go into the seat: up over the cushion, or forward off its edge.
+        else if(foot&&up>0&&ahead>0&&q.z<.4){by=std::min(up,ahead);n=by==up?V{0,1,0}:V{0,0,-1};}
+        else return;
+        n=world(n)-world({});V v=(p-man.prev[i])*(1/dt);
+        p=p+n*std::min(by,.012);man.prev[i]=p-(v+n*std::max(0.,dot(vel-v,n)))*dt;
+    }
+    // Arms are held, not hung: until something hits them the elbows stay bent. Pulls a hand in toward its own shoulder.
+    void hold(double strength){
+        for(int s=0;s<2;s++){
+            V &hand=man.body[4+2*s],&chest=man.body[1];V d=hand-(chest+man.side*((s?.2:-.2)*man.stature));
+            const double far=d.len(),most=.54*man.stature;if(far<=most)continue;
+            V pull=d*((far-most)/far*strength);hand=hand-pull*.8;chest=chest+pull*.2;
+        }
+    }
     // thrown: the cart went over and the seat flung the driver, rather than a jump to the left.
     void bail(bool thrown=false){
         if(phase!=Drive)return;
         phase=Bail;ejected=thrown;age=0;longest=std::max(longest,air);
+        for(size_t k=0;k<folded.size();k++)folded[k]=(man.body[braces[k].b]-man.body[braces[k].a]).len();
         double px=roll>0?-track:track;
         for(int i=0;i<11;i++){
             V q=man.body[i]-pos;
@@ -237,7 +266,11 @@ struct Golf {
                 // Each joint keeps the speed it had swinging round the tyres, plus a little lift off the seat.
                 double lx=dot(q,right())-px,ly=q.y;
                 v=v+right()*(-rollRate*ly)+V{0,rollRate*lx,0}+V{0,1.2,0};
-            }else v=v-right()*(3.8+q.y*.85)+forward()*(q.y*.9)+V{0,2.65+.35*q.x,0};
+            }else{
+                v=v-right()*(3.8+q.y*.85)+forward()*(q.y*.9)+V{0,2.65+.35*q.x,0};
+                // The feet come up and back from under the dash before they follow the rest out past the mudguard.
+                if(i==8||i==10)v=v-forward()*3+V{0,1.2,0};
+            }
             man.prev[i]=man.body[i]-v*dt;
         }
     }
@@ -590,10 +623,13 @@ struct Golf {
         }
         // Use the moving canopy's own plane so the edge also follows body roll.
         V roofUp=world({0,1,0})-world({}),roofSide=world({1,0,0})-world({}),roofBack=world({0,0,1})-world({});
+        const double unfold=smooth(age/.9),tense=1-smooth((age-.5)/.5);
         for(int pass=0;pass<7;pass++){
             for(auto j:bones)man.constrain(j,1);
-            for(auto j:braces)man.constrain(j,.22);
+            for(size_t k=0;k<folded.size();k++)man.constrain(braces[k],.22,folded[k]+(man.stature*(pose[braces[k].b]-pose[braces[k].a]).len()-folded[k])*unfold);
+            if(tense>0)hold(.12*tense);
             man.jointLimits();man.torsoContacts();
+            if(age<.45&&std::abs(roll)<=.5)for(int i=7;i<11;i++)clear(i);
             for(int i=0;i<11;i++){
                 V &p=man.body[i];double r=man.stature*(i==2?.183:i<2?.15:.09);
                 double floor=bed(p)+r;
