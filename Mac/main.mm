@@ -344,7 +344,7 @@ static bool resultVisible(){
         self.scene=roofScene;self.pointOfView=cam;
         match.reset(game,key==19);syncScene(game);
     }
-    Dark::shoot();
+    Dark::shoot();readyToFall();
     self.hud.needsDisplay=YES;
 }
 -(void)enterTown{
@@ -2271,7 +2271,7 @@ int main(int argc,char**argv){@autoreleasepool{
         }
         return 0;
     }
-    FaceCam::adaptive=Ink::live=true;
+    FaceCam::adaptive=FaceCam::ahead=Ink::live=true;
     saveEnabled=true;loadSaves();
     if(life.unconscious())blackout=0;
     else if(savedRoom>=0)[view enterTown];

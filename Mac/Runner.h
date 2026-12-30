@@ -712,8 +712,13 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         dst[3*i]=simd_make_float4(v,1);dst[3*i+1]=simd_make_float4(n,0);dst[3*i+2]=simd_make_float4(simd_act(rotation,weave),grain[i].w);
     }
     };
-    constexpr int pieces=8;auto *work=&skinRange;
-    dispatch_apply(pieces,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^(size_t k){(*work)(int(count*k/pieces),int(count*(k+1)/pieces));});
+    constexpr int pieces=8;auto *work=&skinRange;F3 least[pieces],most[pieces],*lows=least,*highs=most;
+    dispatch_apply(pieces,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^(size_t k){
+        const int from=int(count*k/pieces),to=int(count*(k+1)/pieces);(*work)(from,to);
+        F3 low=dst[3*from].xyz,high=low;for(int i=from;i<to;i++){low=simd_min(low,dst[3*i].xyz);high=simd_max(high,dst[3*i].xyz);}
+        lows[k]=low;highs[k]=high;
+    });
+    for(int k=1;k<pieces;k++){least[0]=simd_min(least[0],least[k]);most[0]=simd_max(most[0],most[k]);}
     auto input=[&](NSString *kind,int offset,int parts=3){
         return skinLane(out,kind,offset,parts,count);
     };
@@ -746,6 +751,12 @@ static void deform(SCNNode *target,SCNMaterial *material,float strain,float blin
         p.root.hidden=!working;
     }
     auto geo=[SCNGeometry geometryWithSources:sources elements:shown];
+    // Left to itself SceneKit goes through every vertex again, on one core, to find out how big the figure is.
+    SCNVector3 low=SCNVector3FromFloat3(least[0]),high=SCNVector3FromFloat3(most[0]);
+    static const bool measure=getenv("BOX_CHECK");
+    if(measure){SCNVector3 a,b;[geo getBoundingBoxMin:&a max:&b];static double off=0;static int seen=0;
+        off=std::max({off,std::abs(a.x-low.x),std::abs(a.y-low.y),std::abs(a.z-low.z),std::abs(b.x-high.x),std::abs(b.y-high.y),std::abs(b.z-high.z)});if(++seen%500==0)printf("box check: %d figures, worst difference %g m\n",seen,off);}
+    [geo setBoundingBoxMin:&low max:&high];
     geo.firstMaterial=material;target.geometry=geo;noteJoints(target,size);
 }
 static F3 point(V p){return F3{float(p.x),float(p.y),float(p.z)};}
@@ -1134,11 +1145,21 @@ static const std::vector<Prop>& propsOf(int style,float girth){
         F3 p=girth?build(v,girth):F3{v[0],v[1],v[2]};
         all[kind].push_back({p,b,std::clamp((p.y-restPos[0].y)/(restPos[16].y-restPos[0].y),0.f,1.f),kind==3?.07f:kind==2?.008f:.02f});
     }
-    for(auto &part:all)for(int k=0;k<56&&!part.empty();k++){
-        float y=1-(k+.5f)/28,a=k*2.39996f,q=std::sqrt(1-y*y);F3 d={q*std::cos(a),y,q*std::sin(a)};
-        out.push_back(*std::max_element(part.begin(),part.end(),[&](const Prop &a,const Prop &b){return simd_dot(a.p,d)<simd_dot(b.p,d);}));
-    }
+    constexpr int ways=56;int first[4],many=0;for(int j=0;j<4;j++){first[j]=many;if(!all[j].empty())many+=ways;}
+    out.resize(many);auto *to=out.data();auto *from=all;const int *start=first;
+    dispatch_apply(4*ways,dispatch_get_global_queue(QOS_CLASS_USER_INITIATED,0),^(size_t n){
+        auto &part=from[n/ways];if(part.empty())return;
+        const int k=int(n%ways);float y=1-(k+.5f)/28,a=k*2.39996f,q=std::sqrt(1-y*y);F3 d={q*std::cos(a),y,q*std::sin(a)};
+        const Prop *best=part.data();float far=simd_dot(best->p,d);
+        for(auto &p:part)if(float u=simd_dot(p.p,d);u>far){far=u;best=&p;}
+        to[start[n/ways]+k]=*best;
+    });
     return out;
+}
+// Going through a whole scan for these took 45 ms, in the middle of the first fall. Done while a set is being put up instead.
+static void readyToFall(){
+    for(int k=-1;k<4;k++)if(k<0||ownBody[k].data)propsOf(k,0);
+    if(bulk)propsOf(independent(look)?look:-1,bulk);
 }
 #include "Sculpt.h"
 #include "Lady.h"

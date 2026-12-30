@@ -109,7 +109,7 @@ static void printSample(const char *name,std::vector<double> sample){
            sample[sample.size()/2],sample[(sample.size()*95-1)/100],sample.back());
 }
 static int checkLaunch(NSApplication *app,NSWindow *window,Play *view,const Pace::Take &take,bool portrait=false){
-    assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;Ink::live=true;
+    assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;FaceCam::ahead=Ink::live=true;
     [app finishLaunching];helmet=false;Pace::open(view,take);Pace::draw(take);
     auto layer=[CAMetalLayer layer];layer.device=view.device;
     if(!layer.device){fprintf(stderr,"No device\n");return 1;}

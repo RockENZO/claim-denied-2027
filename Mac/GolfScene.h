@@ -149,6 +149,16 @@ static std::pair<NSImage*,NSImage*> dimples(){
         print(@"NOT COVERED",256,206,64,0xa3182b);print(@"NOT COVERED",768,206,64,0xa3182b);});
     return made;
 }
+// The parts of a thing that never move against each other, drawn in one go per kind of paint. Whatever is hung on it by name stays.
+static void settled(SCNNode *thing){
+    auto lot=[SCNNode node];
+    for(SCNNode *n in [thing.childNodes copy]){
+        __block bool plain=true;
+        [n enumerateHierarchyUsingBlock:^(SCNNode *k,BOOL*){plain&=k.castsShadow&&!k.hidden&&k.opacity==1&&!k.light&&!k.constraints.count;}];
+        if(plain)[lot addChildNode:n];
+    }
+    if(lot.childNodes.count)[thing addChildNode:baked(lot)];
+}
 static void make(){
     scene=[SCNScene scene];auto root=scene.rootNode;
     scene.lightingEnvironment.contents=roofScene.lightingEnvironment.contents;scene.lightingEnvironment.intensity=.6;
@@ -274,6 +284,9 @@ static void make(){
         auto cup=node(root,[SCNCylinder cylinderWithRadius:.087 height:.025],surfaceAt(at),blackInk);
         V up=Golf::normal(at);cup.rotation=SCNVector4Make(up.z,0,-up.x,acos(std::clamp(up.y,-1.,1.)));
     }
+    // Not the cart's body: baked, it drops out of the ambient occlusion and the tray and the ground behind it turn pale.
+    for(auto w:Buggy::wheels)settled(w);settled(Buggy::steering);
+    for(auto n:pins)settled(n);for(auto n:markers)settled(n);for(auto n:boards)settled(n);settled(setNodes[Golf::Keep]);settled(setNodes[Golf::Cousin]);
     for(auto n:grove)veil(n);for(auto n:markers)veil(n);for(auto n:boards)veil(n);for(auto n:pins)veil(n);for(auto n:balls)veil(n);for(auto n:setNodes)veil(n);
     for(auto &set:splinters)for(auto n:set)veil(n);for(auto &set:shellNodes)for(auto n:set)veil(n);for(auto &set:blockNodes)for(auto n:set)veil(n);
 }

@@ -1,7 +1,9 @@
-// --pace [event] [frames] [face] | --pace stills [event] | --pace draws [event] | --pace ink | --pace window
+// --pace [event] [frames] [face] | --pace beat [event] [frames] [face] | --pace stills [event] | --pace draws [event] | --pace ink | --pace window | --pace portrait
 // Where a frame goes, off screen, with the same fixed run of play every time: physics, posing, broadcast graphics,
 // SceneKit's encoding and Metal's own clock. It needs no visible window, so it also works behind the lock screen.
 // Nothing overlaps here, so the parts add up to more than the game waits for: it draws on SceneKit's own thread.
+// `beat` starts a frame on every 60th of a second and never waits for the chip, as --present does, so a portrait has to share
+// the chip with the picture before it. It counts the refreshes that would have gone by without a new picture. No screen is involved.
 namespace Pace {
 struct Take {const char *name;int key;int from;};
 static const Take takes[]={{"checkout",18,0},{"duel",19,0},{"downhill",20,0},{"airmail",21,0},{"rushhour",23,0},{"riot",22,0},{"parole",26,0},{"district",0,0}};
@@ -59,6 +61,31 @@ static int inkCheck(Play *view){
     // A glyph may land a fraction of a pixel aside; a shadow thrown the wrong way is a hundred times this.
     return worst<=300&&reused>50?0:1;
 }
+// The portrait that is not waited for has to be the one snapshotAtTime makes, by day and by night, clean and battered.
+static int portraitCheck(){
+    int worst=0,shots=0;double sum=0;long values=0;
+    for(int who=0;who<4;who++)for(int late=0;late<2;late++)for(double injury:{0.,55.}){
+        life.cast=who;wardrobe();FaceCam::late=late;FaceCam::adaptive=false;NSImage *pair[2];
+        // The same forty beats twice, waited for and not. A portrait still on its last pose would show up here.
+        static bool warm=false;if(!warm){warm=true;for(int f=0;f<40;f++)FaceCam::image(f>12?.9:.1,f/60.,false,injury);}   // the very first run after a start settles in
+        for(int k=0;k<2;k++){
+            FaceCam::ahead=k;FaceCam::lastClock=-1;for(int f=0;f<40;f++){pair[k]=FaceCam::image(f>12?.9:.1,f/60.,false,injury);if(k)usleep(4000);}
+            if(k){if(FaceCam::prints.empty())return 1;FaceCam::collect(true);if(pair[1]==FaceCam::frame)return 1;pair[1]=FaceCam::frame;}
+            if(!pair[k])return 1;
+        }
+        NSBitmapImageRep *rep[2];for(int k=0;k<2;k++){
+            rep[k]=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:320 pixelsHigh:320 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+            [NSGraphicsContext saveGraphicsState];NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep[k]];
+            [pair[k] drawInRect:NSMakeRect(0,0,320,320) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1];[NSGraphicsContext restoreGraphicsState];
+            if(getenv("FACE_DUMP"))[[rep[k] representationUsingType:NSBitmapImageFileTypePNG properties:@{}]writeToFile:[NSString stringWithFormat:@".build/portrait-%d-%d-%.0f-%d.png",who,late,injury,k] atomically:YES];
+        }
+        int most=0;long lit=0;for(NSInteger y=0;y<320;y++){auto a=rep[0].bitmapData+y*rep[0].bytesPerRow,b=rep[1].bitmapData+y*rep[1].bytesPerRow;for(int x=0;x<1280;x++){int d=std::abs(a[x]-b[x]);most=std::max(most,d);sum+=d;lit+=a[x]>0;values++;}}
+        if(lit<40000)return 1;
+        printf("performer %d %s injury %2.0f: at most %d of 255 apart\n",who,late?"night":"day",injury,most);worst=std::max(worst,most);shots++;
+    }
+    printf("%d portraits, worst %d, mean %.4f\n",shots,worst,sum/values);
+    return worst?1:0;
+}
 // The real window, photographed with lettering drawn afresh and then with kept lettering. Same still moment.
 static int windowCheck(Play *view){
     liveFaces=false;auto w=view.window;[NSApp finishLaunching];[w center];[w orderFront:nil];open(view,takes[4]);for(int f=0;f<50;f++)play(takes[4],f);draw(takes[4]);
@@ -69,14 +96,40 @@ static int windowCheck(Play *view){
     };
     Ink::live=false;int bad=page(0);Ink::live=true;Ink::hits=0;bad|=page(1);printf("%d lines kept, capture status %d\n",Ink::hits,bad);return bad;
 }
+struct Beat {std::vector<double> busy,portrait,chip;int late=0,frames=0;};
+static Beat beat(const Take &t,Play *view,SCNRenderer *renderer,NSBitmapImageRep *page,MTLRenderPassDescriptor *pass,id<MTLCommandQueue> queue,int wide,int high,int frames){
+    Beat out;const double tick=1/60.;auto room=dispatch_semaphore_create(3);auto group=dispatch_group_create();
+    const int all=frames+30;auto done=std::make_shared<std::vector<std::pair<double,double>>>(all);double next=CACurrentMediaTime()+tick;const double origin=next;
+    for(int f=0;f<all;f++)@autoreleasepool{
+        dispatch_semaphore_wait(room,DISPATCH_TIME_FOREVER);
+        for(double left;(left=next-CACurrentMediaTime())>0;)if(left>.001)usleep(useconds_t((left-.0008)*1e6));
+        double a=CACurrentMediaTime(),faces=FaceCam::renderMs;play(t,f);double a1=CACurrentMediaTime();draw(t);double a2=CACurrentMediaTime();[SCNTransaction flush];double a3=CACurrentMediaTime();
+        [view.hud cacheDisplayInRect:view.hud.bounds toBitmapImageRep:page];
+        double a4=CACurrentMediaTime();auto buffer=[queue commandBuffer];[renderer renderAtTime:100+f/60. viewport:CGRectMake(0,0,wide,high) commandBuffer:buffer passDescriptor:pass];
+        static const bool trace=getenv("PACE_TRACE");
+        if(trace&&CACurrentMediaTime()-a>.014)printf("  beat %3d: physics %.1f, posing %.1f, flush %.1f, graphics %.1f of which portrait %.1f, encode %.1f\n",f,(a1-a)*1e3,(a2-a1)*1e3,(a3-a2)*1e3,(a4-a3)*1e3,FaceCam::renderMs-faces,(CACurrentMediaTime()-a4)*1e3);
+        dispatch_group_enter(group);[buffer addCompletedHandler:^(id<MTLCommandBuffer> b){(*done)[f]={b.GPUEndTime,b.GPUEndTime-b.GPUStartTime};dispatch_semaphore_signal(room);dispatch_group_leave(group);}];
+        [buffer commit];double b=CACurrentMediaTime();
+        static const bool dump=getenv("PACE_DUMP");if(dump&&f>=30)printf("each %d %.3f\n",f,(b-a)*1000);
+        if(f>=30){out.busy.push_back((b-a)*1000);out.portrait.push_back(FaceCam::renderMs-faces);}
+        next=std::max(next+tick,origin+std::ceil((b-origin)/tick)*tick);
+    }
+    dispatch_group_wait(group,DISPATCH_TIME_FOREVER);
+    long shown=0;for(int f=0;f<all;f++){
+        long at=std::max(shown+1,long(std::ceil(((*done)[f].first-origin)/tick)));
+        if(f>=30){out.late+=int(at-shown-1);out.frames++;out.chip.push_back((*done)[f].second*1000);}shown=at;
+    }
+    return out;
+}
 static int run(Play *view,int argc,char **argv){
     if(argc>2&&!strcmp(argv[2],"window")){assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;helmet=false;return windowCheck(view);}
     if(argc>2&&!strcmp(argv[2],"ink")){assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;helmet=false;return inkCheck(view);}
+    if(argc>2&&!strcmp(argv[2],"portrait")){assert(!saveEnabled);return portraitCheck();}
     Ink::live=true;
     assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;padUI=false;helmet=false;
-    const bool stills=argc>2&&!strcmp(argv[2],"stills");const bool count=argc>2&&!strcmp(argv[2],"draws");const char *only=nullptr;int frames=120;bool full=false;
-    for(int i=stills||count?3:2;i<argc;i++)if(isdigit(argv[i][0]))frames=std::max(10,atoi(argv[i]));else if(!strcmp(argv[i],"face"))full=true;else only=argv[i];
-    FaceCam::adaptive=!full&&!stills;view.rendersContinuously=NO;
+    const bool stills=argc>2&&!strcmp(argv[2],"stills");const bool count=argc>2&&!strcmp(argv[2],"draws");const bool paced=argc>2&&!strcmp(argv[2],"beat");const char *only=nullptr;int frames=120;bool full=false;
+    for(int i=stills||count||paced?3:2;i<argc;i++)if(isdigit(argv[i][0]))frames=std::max(10,atoi(argv[i]));else if(!strcmp(argv[i],"face"))full=true;else only=argv[i];
+    FaceCam::adaptive=!full&&!stills;FaceCam::ahead=!stills;view.rendersContinuously=NO;
     const int wide=stills?1152:2304,high=stills?648:1296;auto device=view.device;auto queue=[device newCommandQueue];
     auto kind=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:wide height:high mipmapped:NO];
     kind.usage=MTLTextureUsageRenderTarget;kind.storageMode=MTLStorageModePrivate;auto flat=[device newTextureWithDescriptor:kind];
@@ -87,6 +140,7 @@ static int run(Play *view,int argc,char **argv){
     pass.depthAttachment.texture=depth;pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;
     auto page=[view.hud bitmapImageRepForCachingDisplayInRect:view.hud.bounds];
     if(stills)[[NSFileManager defaultManager] createDirectoryAtPath:@".build/pace" withIntermediateDirectories:YES attributes:nil error:nil];
+    else if(paced)printf("%dx%d MSAA4 on a 60 Hz beat, ms: median (p95, worst)\n%-9s %22s %22s %22s   refreshes missed\n",wide,high,"","main thread","portrait","GPU");
     else if(!count)printf("%dx%d MSAA4, ms: median (p95)\n%-9s %14s %14s %14s %14s %14s   main+encode\n",wide,high,"","physics","posing","graphics","encode","GPU");
     bool found=false;
     for(auto &t:takes){
@@ -99,6 +153,11 @@ static int run(Play *view,int argc,char **argv){
         auto take=[&]{shownScene=view.scene;eye=view.pointOfView;view.scene=nil;};
         draw(t);[SCNTransaction flush];take();auto before=filming;filming=[]{return eye;};
         auto renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=shownScene;renderer.pointOfView=eye;
+        if(paced){
+            auto r=beat(t,view,renderer,page,pass,queue,wide,high,frames);renderer.scene=nil;view.scene=shownScene;view.pointOfView=eye;filming=before;
+            printf("%-9s",t.name);for(auto &v:{r.busy,r.portrait,r.chip})printf(" %7.2f (%5.2f, %5.2f)",middle(v),middle(v,.95),middle(v,1));
+            printf("   %d in %d frames, %.1f a second\n",r.late,r.frames,60.*r.frames/(r.frames+r.late));fflush(stdout);continue;
+        }
         for(int f=0;f<frames+30;f++)@autoreleasepool{
             double a=CACurrentMediaTime();play(t,f);
             double b=CACurrentMediaTime();draw(t);[SCNTransaction flush];

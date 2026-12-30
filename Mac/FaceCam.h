@@ -22,6 +22,11 @@ static double lastClock=-1,lastWall=0,shownAt=-1,renderMs=0;
 static int renders=0;
 static bool failed=false,adaptive=false;
 static int reused=0;
+// The running game hands a portrait to the graphics chip and goes on with its work: the window shows it one drawing later.
+// Waiting for it meant waiting for the big picture before it as well. Stills and tests ask for the finished article.
+static bool ahead=false;
+struct Print {id<MTLCommandBuffer> work;id<MTLBuffer> pixels;};
+static std::vector<Print> prints;static id<MTLTexture> film[3];
 // 0 in daylight, 1 when the take is shot under the crew's lamps.
 static double late=0;
 struct Practical {SCNLight *light;double day,night;NSColor *noon;int dark;};
@@ -120,21 +125,22 @@ static void pose(float injury){
     const bool own=independent(look);NSData *shape=fittedMesh(look,true);auto src=(const float*)shape.bytes;
     const auto *grain=grainOf(shape,own?ownBody[look].element:element,own?ownBody[look].painted:paintedEyes).data();
     auto out=skinRoom(keptCount);
-    auto dst=(simd_float4*)out.contents;
+    auto dst=(simd_float4*)out.contents;const auto *turned=partial;const int *kept=(const int*)c.kept.data();const float *neckOf=c.neck.data();
     NSMutableData *colors=injury>0?[NSMutableData dataWithLength:keptCount*sizeof(simd_float4)]:nil;
     auto color=(simd_float4*)colors.mutableBytes;
-    for(int i=0;i<keptCount;i++){
-        const float *v=src+13*c.kept[i];
+    constexpr int pieces=8;
+    dispatch_apply(pieces,dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE,0),^(size_t part){for(int i=int(keptCount*part/pieces);i<int(keptCount*(part+1)/pieces);i++){
+        const float *v=src+13*kept[i];
         F3 n={v[3],v[4],v[5]},rest=build(v,bulk),p=Head::perform(rest,f,map.front,a,Head::lips[kind],false);
         if(color)color[i]=simd_make_float4(Head::tint(rest,map,injury),1);
         // Chest and shoulders rise slightly with each breath.
-        float chest=1-c.neck[i];
+        float chest=1-neckOf[i];
         p.y+=chest*.0032f*breath;p.z+=chest*std::max(0.f,v[2])*.012f*breath;
-        auto q=partial[int(c.neck[i]*steps+.5f)];
+        auto q=turned[int(neckOf[i]*steps+.5f)];
         p=simd_act(q,p-pivot)+pivot;n=simd_act(q,n);
-        const auto t=grain[c.kept[i]];
+        const auto t=grain[kept[i]];
         dst[3*i]=simd_make_float4(p,1);dst[3*i+1]=simd_make_float4(n,0);dst[3*i+2]=simd_make_float4(simd_act(q,t.xyz),t.w);
-    }
+    }});
     // Update the shading over the moving jaw, lids and cheeks. Retain the
     // original scan normals at UV splits and on almost stationary skin.
     float blend=std::min(.52, .47*f.jaw+.24*f.pain+.29*f.squint+.25*f.blink);
@@ -165,6 +171,45 @@ static void pose(float injury){
     auto &built=Head::anatomies[kind];parts.dress(kind,built,skin,injury,map);
     parts.act(f,built,map.front,injury,float(late));
 }
+constexpr int across=320;
+// The same picture snapshotAtTime makes, without standing by until it is done.
+static bool send(double clock){
+    static id<MTLCommandQueue> queue;static MTLRenderPassDescriptor *pass;id<MTLDevice> chip=renderer.device;if(!chip)return false;
+    if(!queue){
+        queue=[chip newCommandQueue];
+        auto kind=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:across height:across mipmapped:NO];
+        kind.usage=MTLTextureUsageRenderTarget;kind.storageMode=MTLStorageModePrivate;film[0]=[chip newTextureWithDescriptor:kind];
+        kind.textureType=MTLTextureType2DMultisample;kind.sampleCount=4;film[1]=[chip newTextureWithDescriptor:kind];
+        kind.pixelFormat=MTLPixelFormatDepth32Float;film[2]=[chip newTextureWithDescriptor:kind];
+        pass=[MTLRenderPassDescriptor renderPassDescriptor];auto ink=pass.colorAttachments[0];ink.texture=film[1];ink.resolveTexture=film[0];
+        ink.loadAction=MTLLoadActionClear;ink.clearColor=MTLClearColorMake(0,0,0,0);ink.storeAction=MTLStoreActionMultisampleResolve;
+        pass.depthAttachment.texture=film[2];pass.depthAttachment.loadAction=MTLLoadActionClear;pass.depthAttachment.storeAction=MTLStoreActionDontCare;
+    }
+    if(!queue||!film[0]||!film[1]||!film[2])return false;
+    auto work=[queue commandBuffer];auto pixels=[chip newBufferWithLength:across*across*4 options:MTLResourceStorageModeShared];if(!work||!pixels)return false;
+    [SCNTransaction flush];   // or it draws the pose before this one
+    [renderer renderAtTime:clock viewport:CGRectMake(0,0,across,across) commandBuffer:work passDescriptor:pass];
+    auto copy=[work blitCommandEncoder];
+    [copy copyFromTexture:film[0] sourceSlice:0 sourceLevel:0 sourceOrigin:MTLOriginMake(0,0,0) sourceSize:MTLSizeMake(across,across,1) toBuffer:pixels destinationOffset:0 destinationBytesPerRow:across*4 destinationBytesPerImage:across*across*4];
+    [copy endEncoding];[work commit];prints.push_back({work,pixels});return true;
+}
+static NSImage *developed(id<MTLBuffer> pixels){
+    static CGColorSpaceRef space=CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    auto from=CGDataProviderCreateWithData((void*)CFBridgingRetain(pixels),pixels.contents,across*across*4,[](void *held,const void*,size_t){CFRelease(held);});
+    auto image=CGImageCreate(across,across,8,32,across*4,space,CGBitmapInfo(kCGImageAlphaPremultipliedFirst)|kCGBitmapByteOrder32Little,from,nullptr,false,kCGRenderingIntentDefault);
+    CGDataProviderRelease(from);if(!image)return nil;
+    auto made=[[NSImage alloc]initWithCGImage:image size:NSMakeSize(across,across)];CGImageRelease(image);return made;
+}
+// The newest finished portrait, if there is a newer one than the one on show.
+static void collect(bool wait=false){
+    if(wait&&!prints.empty())[prints.back().work waitUntilCompleted];
+    for(size_t k=prints.size();k-->0;){
+        const auto state=prints[k].work.status;if(state==MTLCommandBufferStatusError){prints.erase(prints.begin()+k);continue;}
+        if(state!=MTLCommandBufferStatusCompleted)continue;
+        if(auto made=developed(prints[k].pixels))frame=made;
+        prints.erase(prints.begin(),prints.begin()+k+1);return;
+    }
+}
 // Advance the face on the given clock (simulation seconds), or on wall time when
 // the caller has none. A clock that runs backwards (replay restart) resets it.
 static NSImage *image(double stress,double clock,bool reduced,double injury=0,double hitAge=-1){
@@ -174,7 +219,7 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     static SCNMaterial *paintedSkin;
     static double paintedInjury=-1;
     static float paintedBulk=0;
-    static double paintedLate=0;
+    static double paintedLate=0;static int paintedCast=-1;
     if(late!=paintedLate)for(auto &p:practicals){
         p.light.intensity=late>0?p.day+(p.night-p.day)*late:p.day;
         p.light.color=late>0?[p.noon blendedColorWithFraction:late ofColor:rgb(p.dark)]:p.noon;
@@ -201,7 +246,7 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     face.reduced=reduced;
     // Sub-step so the filters behave the same at 60 Hz and 120 Hz.
     for(dt=std::min(dt,.25);dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));
-    dress();
+    dress();collect();
     // Always integrate at simulation speed. Reuse only a quiet portrait for
     // one 60 Hz beat. Capture runs retain every requested sample.
     if(adaptive&&!restart&&frame&&paintedSkin==skin&&paintedInjury==injury&&paintedBulk==bulk&&paintedLate==late&&
@@ -211,7 +256,11 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     painted=face;paintedSkin=skin;paintedInjury=injury;paintedBulk=bulk;paintedLate=late;
     double start=CACurrentMediaTime();
     pose(std::clamp(injury/80.,0.,1.));
-    frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(320,320) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    // A new face, a replay from the top or a window that has just opened starts with the finished picture.
+    if(!ahead||restart||!frame||prints.size()>2||paintedCast!=look||!send(face.clock)){
+        prints.clear();paintedCast=look;
+        frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(across,across) antialiasingMode:SCNAntialiasingModeMultisampling4X];
+    }
     renderMs+=(CACurrentMediaTime()-start)*1000;renders++;
     return frame;
 }

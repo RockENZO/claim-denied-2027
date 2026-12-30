@@ -307,6 +307,8 @@ ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix
 "$app" --present face       # Tow with adaptive portrait reuse, as in the game
 # Where a frame goes, off screen, so it also works behind the lock screen: physics, posing, graphics, encoding, GPU.
 "$app" --pace                # every event, or add one name and a number of frames
+"$app" --pace beat parole   # a new frame every 60th of a second without waiting for the chip: refreshes missed, worst frame; PACE_TRACE=1 says where a slow one went
+"$app" --pace portrait       # the reaction window drawn without waiting against snapshotAtTime, exit 1 unless identical
 "$app" --pace draws rushhour # how many pieces the set hands SceneKit, and which branches they come from
 "$app" --pace stills parole  # five fixed frames in .build/pace/, for comparing two builds pixel by pixel
 "$app" --pace ink            # kept lettering against freshly drawn lettering
