@@ -95,6 +95,7 @@
 - **夜间拍摄**，[昼夜同机位对照](NightSets.jpg)，每两列左昼右夜，依次为推车、双车、下山、弹弓、滑板、碰碰车、高尔夫（两格）。19:00 至次日 07:00 开拍的项目用场灯、车灯和窗光照明，障碍与目标另有灯标，场务戴头灯。时刻在开拍时确定，回放和反应窗沿用，选关封面同步换成夜景。原版没有夜景，这是追加内容，玩法和数值不变。
 - **脚踏实地**，[同机位对照](Soles.jpg)，每两列左旧右新。住所里的鞋底贴着真实的地毯、木地板和露台，裤脚在地上堆出褶子，手掌贴住扶手。坐墩前的地毯铺到了脚下，每只鞋有自己的接触影。原版没有住房，这是追加内容。
 - **夜班**，[对比图](NightShift.jpg)，前四行左旧右新，后两行为新增内容。街区白天和夜里各有四名行人，会让路，被冲撞时会躲开，撞不倒。有新通告、改期或被换掉时，进街区或睡醒会听到一句配音，同一条只响一次。原版没有这些内容，全部是追加。
+- **下山场务**，[对比图](Collar.jpg)，每两列左旧右新。白领和袖口的边缘不再破碎，人滚远后他仍坐在岩台上；演员的手折到背后会马上抽出来。
 - **跳车动作**，[对比图](BailOut.jpg)，左旧右新。弃高尔夫球车时先收腿、绕过前翼子板再跳出去，不再绷直身体压过车头；手臂在空中保持弯曲。
 - **车灯归位**，[对比图](Lamps.jpg)，左旧右新。街区和弹弓马路上的车灯装在车身上，不再浮在车外；灯光始终铺在路面、人行道和跳台上；灯被撞进去就熄灭，那一侧的光也没了。巨型高尔夫球有了 300 个真正的球坑。夜间部分是追加内容，原版只有白天。
 - **车灯落地**，[对比图](Headlights.jpg)，左旧右新。高尔夫球车和碰碰车的灯光只照在地面上，车腾空或冲出楼沿时不再有悬空的光斑。球车顶棚有了折面和明暗，远处的场务和红车夜里更容易看清。夜间部分是追加内容，原版只有白天。
@@ -332,6 +333,8 @@ mkdir -p .build/descent
 "$app" --hill-take
 "$app" --hill-take opening        # Kickoff.jpg: countdown, boot and landing; add side, front or rear for a camera nailed to the slab
 "$app" --hill-take portrait       # Stagehand.jpg: the kicker from four sides, waiting, kicking and cheering
+"$app" --hill-take portrait near  # Collar.jpg: collar and cuffs from close by
+"$app" --hill-take portrait far   # is he still there, looking back from 25, 40, 70 and 110 m down
 "$app" --hill-take hold 0.5   # keeps to one line and into the boulders, one still a second, prints time and pay
 ```
 
