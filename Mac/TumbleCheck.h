@@ -10,7 +10,9 @@ static int beat=1;   // ticks between drawings: 2 is what a 60 Hz screen shows
 static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=-1){
     if(shotAt>=0)[NSFileManager.defaultManager createDirectoryAtPath:@".build/tumble" withIntermediateDirectories:YES attributes:nil error:nil];
     view.scene=nil;motion.enabled=true;life.salt=721;wardrobe();int turn=-1;std::vector<float> every;double worst=0;int sharp=0,takes=0,own=0;
-    for(auto &e:events)for(int v=0;v<e.variants;v++){
+    // CLAIMS_TAKES=n: that many downhill takes instead of four, to tell a worse drawing from an unlucky route.
+    const char *more=getenv("CLAIMS_TAKES");
+    for(auto &e:events)for(int v=0;v<(more&&!strcmp(e.name,"hill")?atoi(more):e.variants);v++){
         if(only&&strcmp(only,e.name))continue;
         if(variant>=0&&v!=variant)continue;
         if(++turn%n0!=k0)continue;

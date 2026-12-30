@@ -124,11 +124,11 @@ static void squat(const Canyon &c){
 }
 static float dread(const Canyon &c){double t=c.boot();return float(t<=0?.12+.10*std::abs(c.glance()):t<Canyon::punt?.18+.45*Game::ease((t-.3)/.3):.95);}
 static void sync(const Canyon &c){
-    // Gone from the picture once the performer is well down the hill.
-    boss.hidden=-c.man.body[0].z>34;
-    for(auto n:shade)n.hidden=boss.hidden;if(boss.hidden)return;
-    // Behind the camera by then, and only ever a speck in a close-up: he moves every eighth tick.
-    static int posed=-1;int beat=int(c.time*15);bool far=-c.man.body[0].z>9&&c.boot()>4;if(far&&posed==beat)return;posed=far?beat:-1;
+    // Behind the camera by then, and only ever a speck in a close-up: he moves every eighth tick. Once he has sat up again and the
+    // performer is well down the hill, all that is left is his breathing, less than a pixel: he stays as he was last drawn.
+    static int posed=-1;static double when=0;const double down=-c.man.body[0].z;int beat=int(c.time*15);bool far=down>9&&c.boot()>4;
+    if(far&&(posed==beat||(down>34&&when>4)))return;
+    posed=far?beat:-1;when=c.boot();
     Kickoff k(c);static Game shown;shown.phase=Game::Fall;shown.released=false;shown.stature=1;shown.side=k.rest.side;shown.time=c.boot()+c.wait;shown.fall=shown.impact=0;
     shown.body=k.rest.body;
     extra=Extra{};extra.body=-1;extra.head=1;extra.dress=overalls;extra.shape=Stagehand::figure(true).mesh;extra.limp=0;

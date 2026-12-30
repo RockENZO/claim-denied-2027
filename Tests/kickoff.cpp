@@ -55,8 +55,8 @@ int main(){
         marked+=h.grazed>0;skins+=h.grazed;
     }
     printf("Camera: at most %.0f degrees off, %.0f degrees a second; road rash on %d of 17 routes, %d lines\n",widest*57.3,fastest*57.3,marked,skins);
-    printf("Arms: a hand behind the back for %.1f%% of the way down\n",100.*behind/loose);assert(behind<loose*.06);
-    // No arm stays trapped: a blow can fold one back there, but he pulls it out within about a second, whatever his height.
+    printf("Arms: a hand behind the back for %.1f%% of the way down\n",100.*behind/loose);assert(behind<loose*.02);
+    // No arm stays trapped: a blow can fold one back there, but he pulls it out within half a second, whatever his height.
     for(double size:{160/178.,1.,197/178.}){
         long back=0,ticks=0;int longest=0;
         for(int i=-12;i<=12;i++){
@@ -69,7 +69,7 @@ int main(){
             }
         }
         printf("Arms, %.0f cm: behind the back %.1f%% of 25 routes, never longer than %.1f s\n",size*178,100.*back/ticks,longest/120.);
-        assert(back<ticks*.05&&longest<1.3*120);
+        assert(back<ticks*.015&&longest<.5*120);
     }
     assert(widest>.15&&widest<=.95&&fastest<.76&&marked>8);
 }

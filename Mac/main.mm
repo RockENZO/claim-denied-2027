@@ -2069,11 +2069,31 @@ int main(int argc,char**argv){@autoreleasepool{
         if(argc>2&&!strcmp(argv[2],"portrait")){
             // --hill-take portrait: the man with the boot from close by, waiting, kicking and watching.
             [view selectEvent:20];view.scene=nil;auto spot=[SCNNode node];int shot=0;
+            if(argc>3&&!strcmp(argv[3],"far")){
+                // --hill-take portrait far: looking back up at him from where the performer is, 25, 40, 70 and 110 m down.
+                hill.press();int missing=0;
+                for(double at:{25.,40.,70.,110.})@autoreleasepool{
+                    while(-hill.man.body[0].z<at&&hill.state!=Canyon::Done){hill.step(sin(-hill.time),0);syncHill();}
+                    const V him=Kickoff(hill).rest.body[1]+V{0,Canyon::slab,0},from=hill.man.body[0]+V{0,6,0};
+                    Contact::photograph(valley,spot,{"",from,him,150/(him-from).len()},[NSString stringWithFormat:@".build/descent/far%02d.jpg",shot++]);
+                    Contact::photograph(valley,spot,{"",him+V{1.5,.8,-2.2},him+V{0,-.2,0},36},[NSString stringWithFormat:@".build/descent/far%02d.jpg",shot++]);
+                    printf("%.0f m down: %s\n",at,Ledge::boss.hidden?"gone":"there");missing+=Ledge::boss.hidden;
+                }
+                return missing?1:0;
+            }
             for(int tick=0;tick<=300;tick++){
                 if(tick==20)hill.press();hill.step(0,0);if(tick!=10&&tick!=103&&tick!=280)continue;
                 @autoreleasepool{
                     syncHill();Kickoff k(hill);auto &b=k.rest.body;V up={0,Canyon::slab,0},head=b[2]+up,mid=(b[0]+b[1])*.5+up;const bool down=tick==103;
                     const Contact::Shot all[]={{"",head+V{.10,.10,-.75},head+V{0,.03,0},30},{"",head+V{-.72,.08,-.18},head+V{0,.03,0},30},{"",mid+V{-1.5,.75,-1.3},mid+V{0,0,-.25},40},{"",mid+V{1.0,1.9,down?1.0:1.3},mid+V{0,0,-.3},40}};
+                    if(argc>3&&!strcmp(argv[3],"near")){
+                        // --hill-take portrait near: only the collar from three sides and both cuffs.
+                        const V neck=b[1]+(b[2]-b[1])*.25+up;
+                        const Contact::Shot close[]={{"",neck+V{.05,.16,-.62},neck,24},{"",neck+V{-.60,.14,-.10},neck,24},{"",neck+V{.12,.30,.62},neck,24},
+                            {"",b[4]+up+V{-.42,.30,-.30},b[4]+up,24},{"",b[6]+up+V{.42,.30,-.30},b[6]+up,24},{"",b[4]+up+V{.10,.52,.05},b[4]+up,24}};
+                        for(auto &s:close)Contact::photograph(valley,spot,s,[NSString stringWithFormat:@".build/descent/near%02d.jpg",shot++]);
+                        continue;
+                    }
                     for(auto &s:all)Contact::photograph(valley,spot,s,[NSString stringWithFormat:@".build/descent/portrait%02d.jpg",shot++]);
                 }
             }
