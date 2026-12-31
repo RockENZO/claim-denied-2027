@@ -265,6 +265,8 @@ static bool open(V p,double r){
     auto near=[&](double x,double z,double d){return std::hypot(p.x-x,p.z-z)<d+r;};
     for(V a:Golf::stamps)if(near(a.x,a.z,2.9))return false;for(V a:Golf::statues)if(near(a.x,a.z,.7))return false;for(V a:Golf::trees)if(near(a.x,a.z,.3))return false;
     for(V a:Golf::signs)if(near(a.x,a.z,1.3))return false;for(V a:Golf::huts)if(near(a.x,a.z,2.1))return false;for(V a:Golf::planters)if(near(a.x,a.z,1.0))return false;
+    for(auto &a:Golf::rocks)if(near(a.x,a.z,std::max(a.hx,a.hz)+.1))return false;
+    {V q=Golf::bridgeLocal(p);if(std::abs(q.x)<Golf::bridgeWide+.4+r&&std::abs(q.z)<Golf::bridgeLong+1+r)return false;}
     for(V a:Golf::holes)if(near(a.x,a.z,1.6))return false;for(auto &a:Golf::posts)if(near(a.x,a.z,.55))return false;
     for(auto &a:Golf::sets)if(near(a.x,a.z,std::hypot(a.hx,a.hz)))return false;
     return !(std::abs(p.x)<5+r&&p.z>1&&p.z<14);   // the ramp
@@ -276,7 +278,25 @@ static void paths(SCNNode *root,SCNMaterial *lawn,SCNMaterial *stone){
     ways.push_back(curve({{10.4,0,27.2},{13.4,0,28.4},{17.2,0,28.7},{21.4,0,28.0},{25.4,0,25.8},{28.4,0,23.4},{30.6,0,21.8}}));
     ways.push_back(curve({{5.2,0,-35.6},{2.2,0,-33.2},{-.8,0,-29.6},{-2.8,0,-25.0},{-5.0,0,-20.6},{-9.0,0,-17.0},{-13.0,0,-14.6},{-15.8,0,-13.5}}));
     ways.push_back(curve({{-47.6,0,-21.6},{-45.6,0,-25.0},{-43.4,0,-29.0},{-41.2,0,-32.6},{-39.4,0,-34.8}}));
-    for(size_t w=1;w<ways.size();w++){strip(root,ways[w],-1.35,1.35,.018,0,lawn,2.6);for(double s:{-1.,1.})strip(root,ways[w],s*1.52-.17,s*1.52+.17,.004,.05,stone,1.9);}
+    // Over the bridge: from the third green along the creek to the planks, and from the planks to the path at the fifth.
+    const V near=landing(1),over=landing(-1);
+    ways.push_back(curve({near,near+V{-.1,0,1.3},{9.7,0,7.2},{12.6,0,7.5},{16.8,0,7.4},{22,0,6.9},{27,0,8.4},{30.4,0,11.8},{31.9,0,14.8}}));
+    ways.push_back(curve({over,over+V{.25,0,-1.8},{10.5,0,-11},{8.7,0,-15.2},{7,0,-19.6},{5.3,0,-24},{3.2,0,-28},{1.3,0,-30.6}}));
+    for(size_t w=1;w<ways.size();w++){
+        strip(root,ways[w],-1.35,1.35,.018+.002*(w>3),0,lawn,2.6);
+        // No kerb across the mouth of another path.
+        for(double s:{-1.,1.}){
+            std::vector<V> run;auto lay=[&]{if(run.size()>4)strip(root,run,s*1.52-.17,s*1.52+.17,.004,.05,stone,1.9);run.clear();};auto &way=ways[w];
+            for(size_t i=0;i<way.size();i++){
+                V d=unit(way[std::min(i+1,way.size()-1)]-way[i?i-1:0]),p=way[i]+V{-d.z,0,d.x}*(s*1.52);bool gap=false;
+                for(size_t o=1;o<ways.size();o++)if(o!=w)for(size_t k=0;k<ways[o].size();k+=2)gap|=std::hypot(ways[o][k].x-p.x,ways[o][k].z-p.z)<1.5;
+                if(gap)lay();else run.push_back(way[i]);
+            }
+            lay();
+        }
+    }
+    // Slabs where the turf ends and the planks begin.
+    for(int s:{-1,1}){std::vector<V> slab;for(double z=0;z<=2.4;z+=.3)slab.push_back(Golf::bridgeWorld({0,0,s*(Golf::bridgeLong-.05+z)}));strip(root,slab,-1.78,1.78,.030,0,stone,1.9);}
     for(V at:Golf::holes){
         std::vector<V> run;auto lay=[&]{if(run.size()>4)strip(root,run,-.17,.17,.004,.05,stone,1.9);run.clear();};
         for(int k=0;k<=132;k++){
@@ -302,6 +322,8 @@ static void banks(Meadow &field){
     for(V at:Golf::holes)for(int k=-7;k<=7;k++){if(k>-2&&k<1)continue;double a=-M_PI_2+k*.105+.3*std::sin(at.x);plant(at+V{8.5*std::cos(a),0,7.5*std::sin(a)},1.02);}
     // Down both banks of the creek, two or three together.
     for(int i=0;i<27;i++)for(double s:{-1.,1.}){double x=-64+i*4.9+(s>0?2.2:0);for(int k=0;k<2+(i+(s>0))%2;k++){double u=x+k*.82;plant({u,0,Golf::creek(u)+s*(5.0+.35*std::sin(i*3.+k*2))},.92+.1*std::sin(i+k*2.));}}
+    // Bushes at the four corners of the bridge.
+    for(int s:{-1,1})for(int e:{-1,1})for(int k=0;k<3;k++){V at=Golf::bridgeWorld({s*(2.45+.5*(k%2)),0,e*(Golf::bridgeLong-.45+.62*k)});seed++;double z=.95+.12*std::sin(seed*2.);field.add(kinds[seed%4],surfaceAt(at)-V{0,.03,0},seed*2.1,{z,z,z},1.25);}
     // In front of the pyramid, the castles and the huts, and here and there along the fence.
     auto row=[&](V from,V to,double size){double l=(to-from).len();for(double u=0;u<=l;u+=.66)plant(from+(to-from)*(u/l)+V{0,0,.12*std::sin(u*5)},size);};
     row({-21.5,0,-34.2},{-10.8,0,-33.6},1.0);row({40,0,-13.4},{44,0,-19.6},1.0);row({-35.5,0,33.6},{-28,0,35.8},1.0);row({31.8,0,-57.6},{39,0,-57.2},.9);row({56.4,0,-37},{57.2,0,-44},.9);

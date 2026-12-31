@@ -54,12 +54,30 @@ struct Golf {
         double z=p.z-4;
         return (1-smooth((std::abs(p.x)-3)/1.8))*smooth((9-z)/7)*smooth((z+2)/4)*2.55;
     }
+    // The plank bridge below the ramp, level with the path at both ends as in the original. yaw: which way it runs, like the cart's.
+    // Its banks are cut down to meet it, so a cart rolls on instead of dropping off the shoulder of the creek.
+    static constexpr V bridge={9.6,0,-.35};
+    static constexpr double bridgeYaw=.2,bridgeLong=5.0,bridgeWide=1.65,bridgeTop=.60;
+    // x across the planks, z along the bridge, back toward the first tee.
+    static V bridgeLocal(V p){static const double c=std::cos(bridgeYaw),s=std::sin(bridgeYaw);double x=p.x-bridge.x,z=p.z-bridge.z;return {x*c+z*s,p.y,z*c-x*s};}
+    static V bridgeWorld(V q){static const double c=std::cos(bridgeYaw),s=std::sin(bridgeYaw);return {bridge.x+q.x*c-q.z*s,q.y,bridge.z+q.z*c+q.x*s};}
+    static bool spans(V p){
+        if(std::abs(p.x-bridge.x)>3||std::abs(p.z-bridge.z)>5.5)return false;
+        V q=bridgeLocal(p);return std::abs(q.x)<=bridgeWide&&std::abs(q.z)<=bridgeLong;
+    }
+    static double cutting(V p,double h){
+        if(std::abs(p.x-bridge.x)>13||std::abs(p.z-bridge.z)>18)return h;
+        V q=bridgeLocal(p);const double floor=bridgeTop-.015,out=std::abs(q.z);if(h<=floor||out>16)return h;
+        // The ramp is close on the left, so that shoulder is short; the path leaves over the other one.
+        double keep=smooth((std::abs(q.x)-2.2)/(q.x<0?2.6:5.5));
+        return h-(h-floor)*(1-smooth((out-5)/11))*(1-keep);
+    }
     static double height(V p){
         double x=p.x,z=p.z;
         double h=1.35+.68*sin(x*.17+z*.06)+.61*cos(z*.2)+.47*sin(x*.21-z*.13);
         double bank=smooth((std::abs(z-creek(x))-2.8)/5.2);
         double rim=std::max(0.,std::max(std::abs(x),std::abs(z))-60);
-        return -.37+bank*(h+.37-.39*sand(p))+ramp(p)+.032*rim*rim;
+        return cutting(p,-.37+bank*(h+.37-.39*sand(p)))+ramp(p)+.032*rim*rim;
     }
     static V normal(V p){
         V x={.1,0,0},z={0,0,.1};
@@ -78,8 +96,19 @@ struct Golf {
         return 0;
     }
     // What a loose body lies on, planters included.
-    static double bed(V p){return height(p)+kerb(p);}
+    static double bed(V p){return spans(p)?bridgeTop:height(p)+kerb(p);}
+    // The same for something at height p.y: beside or under the bridge it lies in the creek, not on the planks.
+    static double lie(V p){return spans(p)&&p.y>bridgeTop-.25?bridgeTop:height(p)+kerb(p);}
+    // How deep a point is in the turf or the planks, negative above them. For the drawn body: it changes evenly across the
+    // edge of the deck, where lie() steps, so a limb hanging over the side is not thrown from one height to the other.
+    static double depth(V p){
+        double in=height(p)+kerb(p)-p.y;V q=bridgeLocal(p);if(std::abs(q.z)>bridgeLong||std::abs(q.x)>bridgeWide+3)return in;
+        return std::max(in,std::min({bridgeTop-p.y,bridgeWide-std::abs(q.x),p.y-bridgeTop+.5}));
+    }
+    // For feet and wheels.
+    static double ground(V p){return spans(p)?bridgeTop:height(p);}
     static V slope(V p){
+        if(spans(p)&&p.y>bridgeTop-.25)return {0,1,0};
         if(std::abs(p.z-36.4)>1.2||std::abs(p.x-.3)>3.7)return normal(p);
         V x={.05,0,0},z={0,0,.05};return unit({bed(p-x)-bed(p+x),.1,bed(p-z)-bed(p+z)});
     }
@@ -94,13 +123,27 @@ struct Golf {
     static double outer(V p,bool far,double side,bool &stone){
         stone=side<0&&(far?p.x<=-23||walled(p.x):p.z<=13);return stone?cliff:thicket;
     }
+    // Boulders: a round one with its top worn flat beside a low slab, inside the fence as in the original, and two that bulge from the
+    // foot of the cliffs. Ellipsoids sunk in the turf, up: how high the middle sits; none of them gives way.
+    struct Rock {double x,z,hx,hy,hz,up;};
+    static constexpr Rock rocks[]={{-28.6,-57.2,1.36,1.28,1.30,1.02},{-31.4,-56.5,2.05,.50,1.45,.14},{-73.3,-15.5,2.6,3.1,4.0,.9},{-73.6,1.5,2.3,2.5,3.4,.7}};
+    static V rockBase(const Rock &k){V p={k.x,0,k.z};p.y=height(p)+k.up;return p;}
+    // Reach of a boulder toward a flat direction.
+    static double girth(const Rock &k,V d){return 1/std::sqrt(d.x*d.x/(k.hx*k.hx)+d.z*d.z/(k.hz*k.hz));}
+    // The black ship lies behind the fence under the cliffs, bow to the left. u: -1 at the bow, 1 at the stern.
+    static constexpr V ship={-37,0,-71.45};
+    static constexpr double shipLong=8.2,shipBeam=1.75,mastAt=-.08,mastHigh=13.2;
+    static double shipBase(){static const double y=height(ship)-.45;return y;}
+    static double hull(double u){return u<0?1-std::pow(-u,2.3):1-.34*u*u*u;}
+    static double rail(double u){return u>.52?4.0+.5*(u-.52):2.45+(u<0?1.25*u*u:0);}
     static constexpr int beltCount=64;
     static constexpr V windmill={12,0,-71.4};
     // The two shingled huts stand inside the fence, as in the original, and do not give way.
     static constexpr V huts[]={{36,0,-61.5},{61.5,0,-40}};
     static constexpr double hutRadius=1.95;
     static V belt(int i){double a=i*2.4;V p={cos(a),0,sin(a)};return p*((71.6+1.3*sin(i))/std::max(std::abs(p.x),std::abs(p.z)));}
-    static bool beltStands(int i){V p=belt(i);return !(p.z<-fence&&walled(p.x))&&std::hypot(p.x-windmill.x,p.z-windmill.z)>=4;}
+    static bool beltStands(int i){V p=belt(i);return !(p.z<-fence&&walled(p.x))&&std::hypot(p.x-windmill.x,p.z-windmill.z)>=4&&
+        !(p.z<-fence&&std::abs(p.x-ship.x)<shipLong+3)&&!(p.x<-fence&&(std::abs(p.z+15.5)<4||std::abs(p.z-1.5)<4));}
     static V facing(double yaw){return {std::sin(yaw),0,-std::cos(yaw)};}
     static V ballCentre(int i){V c=statues[i];c.y=height(c)+teeHeight+ballRadius;return c;}
     V pos={0,0,48},vel{};
@@ -143,7 +186,7 @@ struct Golf {
             // Facing back down the fairway toward the first tee.
             V d=V{0,0,48}-w.p;w.yaw=std::atan2(d.x,-d.z);w.phase=i*1.9;stand(i);
         }
-        stick.step(people[lady],people[lady].up,height,true);
+        stick.step(people[lady],people[lady].up,ground,true);
     }
     V forward()const{return {sin(yaw),0,-cos(yaw)};}
     V right()const{return {cos(yaw),0,sin(yaw)};}
@@ -195,11 +238,13 @@ struct Golf {
     }
     // Corners the cart can lie on: tyre walls, bonnet, tail and canopy.
     static constexpr V corners[]={{.77,0,.81},{.77,0,-.84},{.77,.55,.81},{.77,.55,-.84},{.76,.92,1.22},{.76,.92,-.9},{.89,1.96,1.2},{.89,1.96,-1.2},{.89,2.06,1.2},{.89,2.06,-1.2}};
+    // Turf or planks below a point of the cart. Down in the creek the bridge is a wall, not a floor.
+    double under(V q)const{return spans(q)&&pos.y>bridgeTop-.25?bridgeTop:height(q);}
     void prop(){
         double w=smooth((std::abs(roll)-.12)/.6),was=lift;
         if(w<=0){lift=0;return;}
         lift=0;double need=-9;
-        for(V c:corners)for(int side:{-1,1}){V q=world({c.x*side,c.y,c.z});need=std::max(need,height(q)-q.y);}
+        for(V c:corners)for(int side:{-1,1}){V q=world({c.x*side,c.y,c.z});need=std::max(need,under(q)-q.y);}
         double want=need*w;
         // Up at once so nothing sinks in; down no faster than it would drop.
         lift=want>was?want:std::max(want,was-2.5*dt);
@@ -304,6 +349,38 @@ struct Golf {
     }
     // How far a planter lifts one wheel: left and right in front, then behind.
     double tyre(int i)const{return kerb(pos+right()*(i%2?track:-track)+forward()*(i<2?.84:-.81),.28);}
+    // How far one wheel hangs over the side of the bridge while the cart is still on it.
+    double brink(int i)const{
+        if(!spans(pos)||pos.y<bridgeTop-.12)return 0;
+        V q=bridgeLocal(pos+right()*(i%2?track:-track)+forward()*(i<2?.84:-.81));
+        return std::abs(q.z)>bridgeLong?0:-.62*smooth((std::abs(q.x)-bridgeWide)/.4);
+    }
+    // The side of the bridge for a body part or a loose piece: beams from the planks down to the water, with an edge to fall over.
+    static double flank(V &p,V &old,double r){
+        if(std::abs(p.x-bridge.x)>3.4||std::abs(p.z-bridge.z)>5.7)return 0;
+        V q=bridgeLocal(p);const double side=q.x<0?-1:1,out=std::abs(q.x)-bridgeWide,up=p.y-bridgeTop;
+        if(std::abs(q.z)>bridgeLong||out>=r||up>=r)return 0;
+        V n{side,0,0};double by=r-out;
+        if(out<=0){if(up>-.25)return 0;}   // on the planks: lie() holds it up
+        else if(up>0){double l=std::hypot(out,up);if(l>=r)return 0;n={side*out/l,up/l,0};by=r-l;}
+        V at=bridgeWorld(n)-bridgeWorld({});at.y=n.y;V v=(p-old)*(1/dt);p=p+at*by;old=p-groundImpact(v,at,.15,.5)*dt;
+        return std::max(0.,-dot(v,at));
+    }
+    // A boulder, pushed straight out from its middle. Below its waist only sideways: nobody is pressed into the turf under it.
+    static double boulder(const Rock &k,V &p,V &old,double r){
+        if(std::abs(p.x-k.x)>k.hx+r||std::abs(p.z-k.z)>k.hz+r)return 0;
+        V c=rockBase(k);if(p.y<c.y)c.y=p.y;V d=p-c,s{k.hx+r,k.hy+r,k.hz+r};double in=std::sqrt(d.x*d.x/(s.x*s.x)+d.y*d.y/(s.y*s.y)+d.z*d.z/(s.z*s.z));
+        if(in>=1||in<1e-6)return 0;
+        V n=unit({d.x/(s.x*s.x),d.y/(s.y*s.y),d.z/(s.z*s.z)}),v=(p-old)*(1/dt);p=c+d*(1/in);old=p-groundImpact(v,n,.12,.5)*dt;
+        return std::max(0.,-dot(v,n));
+    }
+    // The ship's side, deck and mast.
+    static double aboard(V &p,V &old,double r){
+        double u=(p.x-ship.x)/shipLong;if(std::abs(u)>=1||std::abs(p.z-ship.z)>shipBeam+r)return 0;
+        const double wide=shipBeam*hull(u)+r-std::abs(p.z-ship.z),top=shipBase()+rail(u)+r-p.y;if(wide<=0||top<=0)return 0;
+        V n=top<wide?V{0,1,0}:V{0,0,p.z<ship.z?-1.:1.},v=(p-old)*(1/dt);p=p+n*std::min(top,wide);old=p-groundImpact(v,n,.15,.5)*dt;
+        return std::max(0.,-dot(v,n));
+    }
     void rattle(V at,double speed){
         if(speed<1.5||(clock-dent.time<.25&&speed*.055<dent.depth))return;
         dent={at,clock,std::min(.55,speed*.055)};
@@ -347,10 +424,13 @@ struct Golf {
             p=c+n*reach;old=p-groundImpact(v,n,.2,.4)*dt;
         }
         for(auto h:huts)post(h,hutRadius,3.2);
+        for(auto &k:rocks)worst=std::max(worst,boulder(k,p,old,r));
+        worst=std::max(worst,flank(p,old,r));
         if(std::max(std::abs(p.x),std::abs(p.z))>fence-1){
             worst=std::max(worst,netting(p,old,r,from));
             if(std::max(std::abs(p.x),std::abs(p.z))>fence){
                 post(windmill,1.25,6.4);
+                worst=std::max(worst,aboard(p,old,r));post({ship.x+mastAt*shipLong,0,ship.z},.25,mastHigh-1);
                 for(int i=0;i<beltCount;i++)if(beltStands(i))post(belt(i),.2,3);
                 // Cliffs down the left side and half way along the far end, castle walls beyond them, brush everywhere else.
                 for(int k=0;k<2;k++){
@@ -399,7 +479,8 @@ struct Golf {
         if(c.rest>.6)return;
         c.v.y-=gravity*dt;c.p=c.p+c.v*dt;c.e=c.e+c.w*dt;
         if(std::max(std::abs(c.p.x),std::abs(c.p.z))>fence-1){V was=c.p-c.v*dt;if(netting(c.p,was,.1,was)>0)c.v=(c.p-was)*(1/dt);}
-        double floor=bed(c.p);bool wet=floor<0;
+        {V was=c.p-c.v*dt;double hard=flank(c.p,was,.1);for(auto &k:rocks)hard+=boulder(k,c.p,was,.1);if(hard>0)c.v=(c.p-was)*(1/dt);}
+        double floor=lie(c.p);bool wet=floor<0;
         double base=(wet?-.03:floor)+size*.08;
         if(c.p.y<base){
             V n=wet?V{0,1,0}:slope(c.p);
@@ -443,6 +524,9 @@ struct Golf {
         if(std::abs(x)>edge-1||std::abs(z)>edge-1)return false;
         for(auto t:trees)if(std::hypot(x-t.x,z-t.z)<.75)return false;
         for(auto h:huts)if(std::hypot(x-h.x,z-h.z)<hutRadius+.4)return false;
+        for(auto &k:rocks){V d={x-k.x,0,z-k.z};double l=d.len();if(l<1e-6||l<girth(k,d*(1/l))+.35)return false;}
+        // Nobody steps up or down over the side of the bridge.
+        {V q=bridgeLocal({x,0,z});if(std::abs(q.z)<bridgeLong&&std::abs(std::abs(q.x)-bridgeWide)<.28&&height({x,0,z})<bridgeTop-.25)return false;}
         for(auto b:planters)if(std::abs(x-b.x)<bedX+.3&&std::abs(z-b.z)<bedZ+.3)return false;
         for(auto s:stamps)if(std::hypot(x-s.x,z-s.z)<3.1)return false;
         for(auto s:statues)if(std::hypot(x-s.x,z-s.z)<(smashed?.6:1.5))return false;
@@ -452,7 +536,7 @@ struct Golf {
     }
     void stand(int i){
         auto &w=people[i];auto &post=posts[i];
-        w.p.y=height(w.p);
+        w.p.y=ground(w.p);
         People::balance(w,post.role,facing(w.yaw),w.walk>.5,People::shuffle(post.role));
         if(w.bracing)People::halt(w,w.alarm);
         if(w.grudge>0)People::complain(w,std::min({1.,w.grudge/.35,(fume-w.grudge)/.35})*std::max(0.,1-3*w.alarm),clock,post.role==People::Cane);
@@ -471,6 +555,15 @@ struct Golf {
         test(pos,vel,true);
         if(phase==Bail){V v{};for(int k=0;k<11;k++)v=v+(man.body[k]-man.prev[k])*(1/(11*dt));test(man.body[0],v,false);}
         return when<99;
+    }
+    // Where to walk next to get home. Straight there, unless a side of the bridge is in the way: then round by the nearer end.
+    static V wayHome(V p,V home){
+        if(std::abs(p.z-bridge.z)>12&&std::abs(home.z-bridge.z)>12&&(p.z<bridge.z)==(home.z<bridge.z))return home;
+        V a=bridgeLocal(p),b=bridgeLocal(home);bool blocked=false;
+        for(double s:{-1.,1.}){double x=s*(bridgeWide+.35);if((a.x<x)==(b.x<x))continue;double z=a.z+(b.z-a.z)*(x-a.x)/(b.x-a.x);blocked|=std::abs(z)<bridgeLong+.1;}
+        if(!blocked)return home;
+        const double end=(a.z+b.z<0?-1:1)*(bridgeLong+.7);
+        V via=bridgeWorld(std::abs(a.z)<bridgeLong+.5?V{a.x,0,end}:V{std::copysign(bridgeWide+.7,b.x),0,end});via.y=home.y;return via;
     }
     void stroll(int i){
         auto &w=people[i];auto &post=posts[i];V before=w.p;
@@ -498,7 +591,7 @@ struct Golf {
         else if(w.grudge>0){
             V d=(phase==Bail?man.body[0]:pos)-w.p;want=std::atan2(d.x,-d.z);w.grudge=std::max(0.,w.grudge-dt);
         }else if(w.alarm<.1&&w.state==Person::Stroll){
-            V d=w.home-w.p;d.y=0;
+            V d=wayHome(w.p,w.home)-w.p;d.y=0;
             if(d.len()>.1){
                 const double pace=post.role==People::Cane?.55:1.15;V go=unit(d)*(pace*dt);
                 if(!clear(w.p.x+go.x,w.p.z+go.z)){V aside={-go.z,0,go.x};go=clear(w.p.x+aside.x,w.p.z+aside.z)?aside:V{};}
@@ -558,7 +651,7 @@ struct Golf {
             m.jointLimits();if(!pass)m.torsoContacts();
             for(int i=0;i<11;i++){
                 V &p=m.body[i];double r=i==2?.15:i<2?.15:.08;
-                double floor=bed(p)+r;
+                double floor=lie(p)+r;
                 if(p.y<floor){
                     V v=(p-m.prev[i])*(1/dt),n=slope(p);worst=std::max(worst,-dot(v,n));
                     p.y=floor;m.prev[i]=p-groundImpact(v,n,.18,.46)*dt;
@@ -570,26 +663,26 @@ struct Golf {
         m.trackRoll();
         double pace=0;for(int i=0;i<11;i++)pace+=(m.body[i]-m.prev[i]).len()/dt/11;
         w.body=m.body;w.prev=m.prev;w.side=m.side;w.impact=std::max(w.impact,worst);
-        w.p={m.body[0].x,height(m.body[0]),m.body[0].z};w.still=pace<.45?w.still+dt:0;
+        w.p={m.body[0].x,lie(m.body[0]),m.body[0].z};w.still=pace<.45?w.still+dt:0;
     }
     void stir(Person &w){
         w.rest=w.still>.7?w.rest+dt:0;if(w.rest<.3+std::min(1.2,w.impact*.06))return;
         w.rest=0;
         V hip=w.body[0],spine=unit(w.body[1]-hip),chest={spine.y*w.side.z-spine.z*w.side.y,spine.z*w.side.x-spine.x*w.side.z,spine.x*w.side.y-spine.y*w.side.x};
-        if(hip.y-height(hip)>.5||height(hip)<-.3)return;   // on the cart, or lying in the deep middle of the creek
+        if(hip.y-lie(hip)>.5||lie(hip)<-.3)return;   // on the cart, or lying in the deep middle of the creek
         bool prone=chest.y<0;V along={spine.x,0,spine.z},front={chest.x,0,chest.z};
         V face=along.len()>.35?along*(prone?1.:-1.):front.len()>.1?front:V{0,0,1};face=unit(face);
         for(double turn:{0.,.5,-.5,1.,-1.,1.5,-1.5,2.2,-2.2}){
             double c=std::cos(turn),n=std::sin(turn);V way={face.x*c-face.z*n,0,face.x*n+face.z*c},base=V{hip.x,0,hip.z}+way*.42;
             if(!clear(base.x,base.z))continue;
             if(phase==Bail&&(V{man.body[0].x,0,man.body[0].z}-base).len()<1.1)continue;
-            base.y=height(base);
+            base.y=ground(base);
             w.up={w.body,w.side,base,way,0,1+.5*std::min(1.,w.impact/14),prone};w.state=Person::Rise;return;
         }
     }
     void rise(int i){
         auto &w=people[i];
-        if(People::recover(w,w.up,posts[i].role,[](double x,double z){return height({x,0,z});}))return;
+        if(People::recover(w,w.up,posts[i].role,[](double x,double z){return ground({x,0,z});}))return;
         w.yaw=std::atan2(w.up.face.x,-w.up.face.z);w.walk=0;w.grudge=fume;
     }
     void crowdStep(){
@@ -599,7 +692,7 @@ struct Golf {
             else if(w.state==Person::Rise)rise(i);
             else{stroll(i);runDown(i);}
         }
-        stick.step(people[lady],people[lady].up,height);
+        stick.step(people[lady],people[lady].up,ground);
     }
     void tumble(){
         age+=dt;man.fall=age;const auto from=man.body;
@@ -632,7 +725,7 @@ struct Golf {
             if(age<.45&&std::abs(roll)<=.5)for(int i=7;i<11;i++)clear(i);
             for(int i=0;i<11;i++){
                 V &p=man.body[i];double r=man.stature*(i==2?.183:i<2?.15:.09);
-                double floor=bed(p)+r;
+                double floor=lie(p)+r;
                 if(p.y<floor){
                     V v=(p-man.prev[i])*(1/dt),n=slope(p);
                     double speed=-dot(n,v);
@@ -747,9 +840,10 @@ struct Golf {
         if(driving)time=++ticks*dt;
         else gas=steerInput=0;
         steer+=(steerInput-steer)*(1-exp(-dt*8));
-        V f=forward(),s=right(),n=normal(pos);
+        const auto grade=[this]{return spans(pos)&&pos.y>bridgeTop-.25?V{0,1,0}:normal(pos);};
+        V f=forward(),s=right(),n=grade();
         double speed=dot(vel,f),lateral=dot(vel,s),sandiness=sand(pos);
-        bool ground=pos.y<=height(pos)+raised+.035&&vel.y<.6+dot(vel-V{0,vel.y,0},n)*(-1/n.y);
+        bool ground=pos.y<=under(pos)+raised+.035&&vel.y<.6+dot(vel-V{0,vel.y,0},n)*(-1/n.y);
         bool water=pos.y<0,wheels=std::abs(roll)<.35,side=std::abs(roll)>1.;
         if(driving&&water)wet+=dt;
         if(!wheels)gas=0;
@@ -787,6 +881,12 @@ struct Golf {
             bank+=((under[1]+under[3]-under[0]-under[2])/(4*track))*dt*14;
             pitch+=((under[0]+under[1]-under[2]-under[3])/(2*1.65))*dt*14;
         }
+        if(ground&&spans(pos)){
+            // Wheels over the side of the bridge: the cart leans out before it goes.
+            double hung[4];for(int i=0;i<4;i++)hung[i]=brink(i);
+            bank+=((hung[1]+hung[3]-hung[0]-hung[2])/(4*track))*dt*8;
+            pitch+=((hung[0]+hung[1]-hung[2]-hung[3])/(2*1.65))*dt*8;
+        }
         rollOver(ground,cornering,n);
         bank=std::clamp(bank,-.52,.52);pitch=std::clamp(pitch,-.68,.68);
         yaw+=turn*dt;cam+=(yaw-cam)*(1-exp(-dt*5));
@@ -801,9 +901,9 @@ struct Golf {
             if(fast>1)vel=vel*std::sqrt(std::max(.6,1-4.4*gravity*climb/(fast*fast)));
             swing.y+=climb*9;
         }
-        double floor=height(pos)+raised;
+        double floor=under(pos)+raised;
         if(pos.y<=floor){
-            n=normal(pos);double landing=std::max(0.,-dot(vel,n));
+            n=grade();double landing=std::max(0.,-dot(vel,n));
             if(driving&&air>.08){longest=std::max(longest,air);if(landing>peak)peak=landing;if(landing>3)hit=clock;}
             if(air>.08&&landing>2&&sand(pos)>.5)dust(pos,1+landing*.25);
             // Landing on one side's wheels starts it rolling.
@@ -843,6 +943,17 @@ struct Golf {
         for(auto tree:trees)obstacle(tree,1.23);
         for(auto stamp:stamps)obstacle(stamp,3.46);
         for(auto h:huts){V d=pos-h;d.y=0;d=unit(d+V{1e-6,0,0});obstacle(h,hutRadius+std::abs(dot(d,forward()))*1.29+std::abs(dot(d,right()))*.79);}
+        for(auto &k:rocks)if(pos.y<rockBase(k).y+k.hy){V d=pos-V{k.x,0,k.z};d.y=0;d=unit(d+V{1e-6,0,0});obstacle({k.x,0,k.z},girth(k,d)+std::abs(dot(d,f))*1.29+std::abs(dot(d,s))*.79);}
+        // In the creek the bridge stands in the way.
+        if(pos.y<bridgeTop-.12){
+            V q=bridgeLocal(pos),across=bridgeWorld({1,0,0})-bridgeWorld({});double side=q.x<0?-1:1,reach=std::abs(dot(across,s))*.79+std::abs(dot(across,f))*1.29,in=bridgeWide+reach-std::abs(q.x);
+            if(std::abs(q.z)<bridgeLong+.3&&in>0){
+                V away=across*side;double into=-dot(vel,away);
+                // Whoever has just slid off the side is eased clear of it, not thrown.
+                pos=pos+away*std::min(in,std::max(0.,into)*dt+.018);
+                if(into>0){V before=vel;vel=vel+away*(into*(into>1?1.27:1.));if(std::abs(roll)<1)rollRate+=dot(vel-before,right())*.45;if(into>1){hit=clock;if(driving)peak=std::max(peak,into);}}
+            }
+        }
         for(int i=0;i<3;i++){
             if(smashed&(1u<<i)){obstacle(statues[i],.62);continue;}
             V d=pos-statues[i];d.y=0;

@@ -300,17 +300,17 @@ static void sync(){
     lake.geometry.firstMaterial.diffuse.contentsTransform=SCNMatrix4Translate(SCNMatrix4MakeScale(16,3,1),.003*g.clock,0,0);
     for(int i=0;i<4;i++){
         double x=i%2?.66:-.66,z=i<2?-.84:.81;
-        V centre=g.world({x,.278,z}),foot=surfaceAt(centre);foot.y+=Golf::kerb(foot,.28);   // a tyre climbs a planter before its middle is over it
+        V centre=g.world({x,.278,z}),foot=surfaceAt(centre);foot.y=centre.y>.45?std::max(foot.y,Golf::ground(foot)):foot.y;foot.y+=Golf::kerb(foot,.28);   // a tyre climbs a planter before its middle is over it
         double gap=centre.y-foot.y-.278;
         Buggy::wheels[i].position=xyz({x,.278-std::clamp(gap,-.135,.095),z});
         Buggy::wheels[i].eulerAngles=xyz({-g.spin,i<2?-g.steer*.41:0,0});
         patches[i].position=xyz(foot+V{0,.024,0});
-        V normal=Golf::normal(foot);
+        V normal=Golf::spans(foot)&&foot.y>.35?V{0,1,0}:Golf::normal(foot);
         patches[i].simdOrientation=simd_quaternion(F3{0,0,1},point(normal));
         patches[i].opacity=std::clamp(1.-gap*1.4,0.,1.);
     }
-    shadow.position=xyz(surfaceAt(p)+V{0,.028,0});shadow.eulerAngles=xyz({0,-g.yaw,0});
-    shadow.opacity=.31/(1+2*std::max(0.,p.y-Golf::height(p)));
+    const double floor=g.under(p);shadow.position=xyz(V{p.x,floor+.028,p.z});shadow.eulerAngles=xyz({0,-g.yaw,0});
+    shadow.opacity=.31/(1+2*std::max(0.,p.y-floor));
     for(int i=0;i<9;i++){
         bool broken=g.broken&(1<<i);boards[i].hidden=broken;
         for(int j=0;j<6;j++){
@@ -368,7 +368,7 @@ static void sync(){
     for(int k=0;k<Golf::crowd;k++){
         auto &w=g.people[k];auto n=keepers[k];bool down=w.state==Golf::Person::Down,rising=w.state==Golf::Person::Rise;
         double away=(w.body[0]-p).len();
-        keeperShade[k].sync(w,away,[](V q){return std::max(0.,Golf::height(q));});
+        keeperShade[k].sync(w,away,[](V q){return std::max(0.,Golf::ground(q));});
         n.position=xyz(w.p);
         // Skinning is the cost: every frame up close, every third further off, never once they lie still or are lost in the fog.
         static double posed[Golf::crowd];static unsigned beat=0;if(!k)beat++;
@@ -384,13 +384,13 @@ static void sync(){
             // The course is dear to ask about for every vertex: take the turf round them once and read between the points.
             constexpr int side=15;constexpr float step=.2f,half=step*(side-1)/2;struct Turf {float y[side][side];F3 middle;};
             Turf t;t.middle=point(w.body[0]-w.p);
-            for(int i=0;i<side;i++)for(int j=0;j<side;j++)t.y[i][j]=float(Golf::bed({w.p.x+t.middle.x+i*step-half,0,w.p.z+t.middle.z+j*step-half})-w.p.y);
+            for(int i=0;i<side;i++)for(int j=0;j<side;j++)t.y[i][j]=float(Golf::lie({w.p.x+t.middle.x+i*step-half,w.body[0].y,w.p.z+t.middle.z+j*step-half})-w.p.y);
             onGround([t=std::make_shared<Turf>(t)](F3 q){
                 float a=std::clamp((q.x-t->middle.x+half)/step,0.f,side-1.001f),b=std::clamp((q.z-t->middle.z+half)/step,0.f,side-1.001f);int i=int(a),j=int(b);a-=i;b-=j;
                 return simd_mix(simd_mix(t->y[i][j],t->y[i+1][j],a),simd_mix(t->y[i][j+1],t->y[i+1][j+1],a),b)-q.y;
             },down?-1:risen);
         }
-        const bool lady=k==Golf::lady;auto turf=[](V p){return Golf::height(p);};
+        const bool lady=k==Golf::lady;auto turf=[](V p){return Golf::ground(p);};
         if(lady){extra.shape=Lady::figure().mesh;extra.skirt=true;holdStick(w,g.stick.tip,w.grudge);}
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(lady){
@@ -419,7 +419,7 @@ static void sync(){
             sat=Stance::between(float(g.man.stature),[&]{Buggy::dress(driver,seat,strain,g.steer,Buggy::brow(g));},[&]{extra.limp=0;extra.seated=1;extra.whole=true;animateRunner(seat,driver,fabric);});
             extra.from=&sat;extra.keep=float(keep);extra.limp=limp;extra.seated=float(keep);extra.grab(0,float(std::max(0.,keep*2-1)));
         }
-        extra.ground=[](F3 p){return float(Golf::bed({p.x,0,p.z}))-p.y;};
+        extra.ground=[](F3 p){return float(Golf::depth({p.x,p.y,p.z}));};
         // Once free of the wheel, keep the forearms from whipping around
         // a folded elbow on contact. The shoulders still travel with the torso.
         extra.armStep=.267f; // about 15 degrees per drawing

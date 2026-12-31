@@ -53,3 +53,6 @@ clang++ -O2 -std=c++17 Tests/kickoff.cpp -o .build/kickoff
 
 clang++ -O2 -std=c++17 Tests/sidestep.cpp -o .build/sidestep
 .build/sidestep
+
+clang++ -O2 -std=c++17 Tests/bridge.cpp -o .build/bridge
+.build/bridge

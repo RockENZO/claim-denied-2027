@@ -878,7 +878,7 @@ int main(int argc,char**argv){@autoreleasepool{
             return 0;
         }
         // Close-ups for the change log: a fixed lens on one event, frames every three ticks.
-        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"lady")||!strcmp(argv[2],"planter")||!strcmp(argv[2],"fence")||!strcmp(argv[2],"hut")||setMode(argv[2])>=0)){
+        if(argc>2&&(!strcmp(argv[2],"keeper")||!strcmp(argv[2],"roll")||!strcmp(argv[2],"statue")||!strcmp(argv[2],"lady")||!strcmp(argv[2],"planter")||!strcmp(argv[2],"fence")||!strcmp(argv[2],"hut")||!strcmp(argv[2],"bridge")||!strcmp(argv[2],"brink")||setMode(argv[2])>=0)){
             const char *mode=argv[2];bool roll=!strcmp(mode,"roll"),statue=!strcmp(mode,"statue"),lady=!strcmp(mode,"lady"),bed=!strcmp(mode,"planter"),wire=!strcmp(mode,"fence"),hut=!strcmp(mode,"hut");const int set=setMode(mode);
             auto place=[&](V p,V v){roundGolf.pos=p;roundGolf.pos.y=Golf::height(p);roundGolf.vel=v;roundGolf.yaw=roundGolf.cam=0;roundGolf.seat();};
             V look;
@@ -889,6 +889,12 @@ int main(int argc,char**argv){@autoreleasepool{
             else if(bed){V t=Golf::planters[1];place(t+V{-.35,0,5},{0,0,-6});look=t+V{0,.3,0};Links::fixedEye=t+V{4.6,1.1,-2.6};}
             else if(wire){V t={16,0,-Golf::fence};place(t+V{0,0,9},{0,0,-9});look=t+V{0,1,0};Links::fixedEye=t+V{5.6,1.5,3.4};}
             else if(hut){V t=Golf::huts[0];place(t+V{-.4,0,11},{0,0,-8});look=t+V{0,1.2,0};Links::fixedEye=t+V{-7.5,2.0,6};}
+            // Over the planks from the tee side; off the side of them into the creek.
+            else if(!strcmp(mode,"bridge")||!strcmp(mode,"brink")){
+                const bool off=!strcmp(mode,"brink");V from=Golf::bridgeWorld({off?-.9:0,0,off?3.4:9}),to=Golf::bridgeWorld({off?2.2:0,0,off?-1.6:-9}),d=unit(to-from);
+                place(from,d*(off?4.5:7));roundGolf.pos.y=Golf::ground(from);roundGolf.yaw=roundGolf.cam=std::atan2(d.x,-d.z);roundGolf.seat();
+                look=Golf::bridgeWorld({off?1.:0,0,-.3});look.y=0;Links::fixedEye=Golf::bridgeWorld({7.2,0,off?4.2:3.4});Links::fixedEye.y=1.7;
+            }
             else if(set>=0){
                 const int k=set;auto &b=Golf::sets[k];V far=Golf::setWorld(k,{0,0,-(b.hz+(k==Golf::Keep?7:9))}),t=Golf::setBase(k),to=t-far;to.y=0;
                 place(far,unit(to)*9);roundGolf.yaw=roundGolf.cam=std::atan2(to.x,-to.z);roundGolf.seat();

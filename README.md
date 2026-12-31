@@ -117,11 +117,11 @@
 | Roof riot | 楼顶碰碰车，90 秒内将三辆对手车撞出场地并留在楼顶 | 6 |
 | Parole in One | 高尔夫车自由驾驶，撞安全牌、收旗、飞跃和涉水，主动跳车结束 | 7 |
 
-### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg) · [侧翻对照](GolfImpact.jpg) · [九号旗](GolfPins.jpg) · [开场与新布景，左旧右新](Tee.jpg) · [花坛、围栏和茅草亭，左旧右新](Fence.jpg) · [密林、城堡、灯塔和长草带，左旧右新](Woods.jpg)
+### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg) · [侧翻对照](GolfImpact.jpg) · [九号旗](GolfPins.jpg) · [开场与新布景，左旧右新](Tee.jpg) · [花坛、围栏和茅草亭，左旧右新](Fence.jpg) · [密林、城堡、灯塔和长草带，左旧右新](Woods.jpg) · [海盗船、木桥和圆石，左旧右新](ShipAndBridge.jpg)
 
 第六张卡或键盘 **7** 进入。空格 / Xbox A 开拍，倒数结束后有 90 秒。W / A 加速，S / LT 制动和倒车，A、D / 左摇杆转向。E / RB 从驾驶侧跳车，镜头跟随演员，空车继续滑行。等落地镜头播完后按 I / RT 看收据、P / Y 看半速回放。倒计时结束也会结算。
 
-直走撞第一块安全牌，保持车速可以借坡冲过小溪。向右偏到红旗附近可以绕开坡道涉水。全场九块牌、九面旗。每块牌 $350，每面旗 $550，腾空超过 0.24 秒加 $750，一次滞空满 1.5 秒再加 $750（图标上的时钟会倒数，落地重置），累计涉水超过 0.12 秒加 $450，两个特技各算一次。跳车时锁定基础片酬，受伤和治疗仍按生涯规则结算。
+直走撞第一块安全牌，保持车速可以借坡冲过小溪。向右偏到红旗附近可以绕开坡道涉水，也可以走小溪上的木桥。桥没有栏杆，轮子出了桥边车会歪，再偏就掉进水里。全场九块牌、九面旗。每块牌 $350，每面旗 $550，腾空超过 0.24 秒加 $750，一次滞空满 1.5 秒再加 $750（图标上的时钟会倒数，落地重置），累计涉水超过 0.12 秒加 $450，两个特技各算一次。跳车时锁定基础片酬，受伤和治疗仍按生涯规则结算。
 
 [五种玩法实机对照，左为改动前，右为改动后](Realism.jpg)。上下依次为单人推车、电脑对决、下山、弹弓和滑板。各行使用相同的模拟步数，接触与蓄力变化会改变人物落点。
 
@@ -200,6 +200,7 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --golf keep     # the second stone castle by the creek; cousin is the second pink elephant
 "$app" --golf wood Assets/Scenery   # bake woods_diff.jpg and woods_mask.jpg again from the bundled tree
 "$app" --golf planter  # over the stone planter by the first tee, flowers go down; also fence (into the chain link) and hut
+"$app" --golf bridge   # over the plank bridge from a fixed lens, .build/golf-bridge-000.jpg on; brink goes off the side of it into the creek
 "$app" --golf shark    # the fibreglass shark in the creek bursts, blocks float
 "$app" --saves         # seven records across 10 real launches and older saves, in a scratch preferences domain
 "$app" --layout        # 94 pages with the longest name and largest amounts at 800 x 450, exit 1 if text collides, leaves its sheet or drops under 10 pt; add a width such as 1152

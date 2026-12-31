@@ -434,9 +434,14 @@ static void wireCourse(Rig &r){
     static constexpr int washes[Golf::setCount]={0xffc27a,0x63c8e8,0xffd08a,0xff6a2a,0xff8ad0,0xffc27a,0xff8ad0,0xffd796,0xffd796};
     for(int k=0;k<Golf::setCount;k++)turf(Golf::setBase(k),k<Golf::paidSets?13:5,washes[k],.40);
     // Flush studs: down both banks of the creek and along the path. Nothing here can be driven into.
-    for(double x=-64;x<=64;x+=4)for(double s:{-1.,1.}){V p=Links::surfaceAt({x,0,Golf::creek(x)+s*5.4});w.lamp(p+V{0,.03,0},{.17,.05,.17},0x53d6ff);turf(p,1.7,0x38b4e4,.42);}
+    for(double x=-64;x<=64;x+=4)for(double s:{-1.,1.}){V p=Links::surfaceAt({x,0,Golf::creek(x)+s*5.4});V b=Golf::bridgeLocal(p);if(std::abs(b.x)<2.2&&std::abs(b.z)<Golf::bridgeLong+2.6)continue;w.lamp(p+V{0,.03,0},{.17,.05,.17},0x53d6ff);turf(p,1.7,0x38b4e4,.42);}
     for(double z=-62;z<=62;z+=6){double x=16*sin(z*.081)+12;for(double s:{-1.,1.}){V p=Links::surfaceAt({x+s*2.0,0,z});if(std::abs(p.z-Golf::creek(p.x))<6)continue;
         w.lamp(p+V{0,.03,0},{.15,.05,.15},0xffd796);turf(p,1.9,0xffb45c,.36);}}
+    // The bridge is edged with the same studs; the ship keeps a lantern at the stern, one at the bow and a light in the cabin.
+    for(int s:{-1,1})for(int k=-2;k<=2;k++){V p=Golf::bridgeWorld({s*(Golf::bridgeWide-.10),Golf::bridgeTop+.02,k*2.3});w.lamp(p,{.12,.04,.12},0xffd796);w.glow(p).lay(p+V{0,.03,0},V{.8,0,0},V{0,0,-.8},0xffb45c,.40);}
+    for(V p:{Links::aboard(.93,5.42,.9),Links::aboard(-.95,4.3,.35)}){w.lamp(p,{.20,.30,.20},0xffc860);w.glow(p).halo(p,2.6,0xffb040,.60);}
+    for(int k=0;k<3;k++){V p=Links::aboard(.64+k*.12,3.3,Golf::shipBeam*.95);w.glow(p).halo(p+V{0,0,.12},1.3,0xffb040,.42);}
+    for(int i=0;i<2;i++){auto &k=Golf::rocks[i];turf({k.x,0,k.z},7,0xbcd0ff,.30);}
     for(int i=0;i<8;i++){double a=i*M_PI_4+.39;V p={64*cos(a),0,64*sin(a)};p=Links::surfaceAt(p);w.mast(p,9.5,{0,0,0});}
     auto n=node(Links::car,nil,{},0);n.hidden=YES;[r.carried addObject:n];Glow g;
     for(double s:{-1.,1.}){V eye={s*.42,.77,-1.225};auto lens=oval(n,eye,{.088,.063,.037},0);lens.geometry.firstMaterial=shining(0xfff3d4);lens.eulerAngles=xyz({.25,0,0});
@@ -448,7 +453,7 @@ static void wireCourse(Rig &r){
 }
 // Where the cart's headlamps land. They follow the turf and fade as the nose leaves it: light does not hang in the air.
 static void shineBeams(Rig &r){
-    const Golf &g=Links::current();V fore=g.forward(),side=g.right();const double up=g.pos.y+g.lift-Golf::height(g.pos);
+    const Golf &g=Links::current();V fore=g.forward(),side=g.right();const double up=g.pos.y+g.lift-g.under(g.pos);
     beams.opacity=r.lit.opacity*(1-Game::ease(up/1.6))*Game::ease(((g.world({0,1,0})-g.world({})).y-.45)/.4);
     if(beams.opacity<=.001)return;
     constexpr int across=4,along=7;static std::vector<SCNVector3> at((across+1)*(along+1)*2);size_t k=0;

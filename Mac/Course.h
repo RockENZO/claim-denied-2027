@@ -126,6 +126,7 @@ static SCNShape *cutout(std::initializer_list<NSPoint> pts,double thick,SCNMater
 static SCNNode *standing(SCNNode *root,int k){auto n=setNodes[k]=node(root,nil,Golf::setBase(k),0);n.eulerAngles=xyz({0,-Golf::sets[k].yaw,0});return n;}
 static SCNNode *piece(SCNNode *root,int k,int j){auto n=blockNodes[k][j]=node(root,nil,{},0);n.hidden=YES;return n;}
 }
+#include "Harbour.h"
 #include "Grounds.h"
 namespace Links {
 static void firstTee(SCNNode *root){
@@ -279,11 +280,12 @@ static void backdrop(SCNNode *root){
             for(int j=0;j<6;j++){auto bulb=oval(arm,{0,.55+j*.55,.06},{.13,.13,.06},0xfff6da);bulb.geometry.firstMaterial.emission.contents=rgb(0xb8a878);}}
     }
     for(V at:Golf::huts)hut(root,at);
-    fortress(root);lighthouse(root);forest(root);
+    fortress(root);lighthouse(root);forest(root);footbridge(root);outcrops(root);blackShip(root);
     enclosure(root);
 }
 static void courseMoves(const Golf &g){
     sails.eulerAngles=xyz({0,0,g.clock*.55});
+    colours.eulerAngles=xyz({0,.35+.22*std::sin(g.clock*1.7)+.08*std::sin(g.clock*4.3),.05*std::sin(g.clock*2.9)});
     // Struck wire bellies out, swings back past straight and settles.
     static double shown=0;double t=g.clock-g.dent.time,out=t>=0&&t<1.6?g.dent.depth*std::exp(-t*3.2)*std::cos(t*17)*Game::ease(std::min(1.,t/.03+.2)):0;
     if(out!=shown){shown=out;auto v=[NSValue valueWithSCNVector4:SCNVector4Make(g.dent.at.x,g.dent.at.z,out,std::max(Golf::height(g.dent.at),-.1))];for(SCNMaterial *m in wire)[m setValue:v forKey:@"dent"];}
