@@ -84,7 +84,9 @@ static void spinWheels(SCNNode *car,double angle){
     for(SCNNode *child in car.childNodes)if([child.name isEqualToString:@"wheel"])child.eulerAngles=xyz({-angle,0,0});
 }
 // Push panels and glass in where somebody landed, from the untouched mesh every time.
-static void crumple(SCNNode *car,const Chassis::Dent *dents,int count){
+// core: how high up the middle of the body is that they are pushed towards. A cab is shorter and taller than a car.
+static double inward(double z,double low,double high){return low+.9>high-.9?(low+high)/2:std::clamp(z,low+.9,high-.9);}
+static void crumple(SCNNode *car,const Chassis::Dent *dents,int count,double core=.45){
     for(SCNNode *body in car.childNodes){
         if(!body.name||[body.name isEqualToString:@"wheel"])continue;
         bool pane=[body.name hasSuffix:@"Glass"];auto whole=geometry(body.name);
@@ -100,7 +102,7 @@ static void crumple(SCNNode *car,const Chassis::Dent *dents,int count){
             for(NSInteger i=0;i<n;i++){
                 float r=simd_length(p[i]-at)/.62f;if(r>=1)continue;
                 float w=(1-r*r)*(1-r*r)*(1+.35f*sinf(p[i].x*31+p[i].z*23));hit=true;
-                F3 in=simd_normalize(F3{0,.45f,std::clamp(p[i].z,low.z+.9f,high.z-.9f)}-p[i]);p[i]+=in*(deep*w);
+                F3 in=simd_normalize(F3{0,float(core),float(inward(p[i].z,low.z,high.z))}-p[i]);p[i]+=in*(deep*w);
                 q[i]=simd_normalize(q[i]+F3{.5f*sinf(p[i].z*40),0,.5f*cosf(p[i].x*37)}*w);
             }
         }

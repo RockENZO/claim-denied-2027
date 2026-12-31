@@ -84,11 +84,12 @@ static SCNGeometry *lawn(double from,double to,bool dirt){
     geo.firstMaterial.doubleSided=YES;return geo;
 }
 // Both trucks are flatbeds like the original's; the load decides how the landing goes.
+static constexpr double cabAt=2.42,cabCore=1.;
 static void flatbed(SCNNode *car,bool soft){
     int paint=soft?0x2d5f8a:0x6fa7ad;
     // A real cab on the box-built bed: it faces -z, the truck drives along +x.
-    auto cab=node(car,nil,{2.42,0,0},0);cab.eulerAngles=xyz({0,-M_PI_2,0});
-    prop(cab,@"Cab",coat(@"Cab",paint));prop(cab,@"CabGlass",[carGlass() copy]).renderingOrder=2;
+    auto cab=node(car,nil,{cabAt,0,0},0);cab.name=@"cab";cab.eulerAngles=xyz({0,-M_PI_2,0});
+    prop(cab,@"Cab",coat(@"Cab",paint)).name=@"Cab";auto pane=prop(cab,@"CabGlass",[carGlass() copy]);pane.name=@"CabGlass";pane.renderingOrder=2;
     auto rubber=coat(@"Cab",0);rubber.shaderModifiers=nil;rubber.emission.contents=NSColor.blackColor;rubber.clearCoat.contents=@0;
     oval(cab,{-.45,1.5,.15},{.24,.3,.15},0x39556e);oval(cab,{-.45,1.94,.13},{.09,.12,.105},0xc98f6b);oval(cab,{-.45,2.02,.13},{.11,.06,.13},0xb02a22);
     box(car,{-.3,.62,0},{5.6,.18,.86},0x24272b);box(car,{-.95,.95,0},{4.9,.14,2.24},0x7a6248);
@@ -506,7 +507,15 @@ static void syncYard(const Canyon &c){
         double turn=v.x*v.dir()/(v.kind?.42:.30);
         for(SCNNode *w in [n childNodesPassingTest:^BOOL(SCNNode *k,BOOL*){return [k.name isEqualToString:@"wheel"];}])w.eulerAngles=v.kind?xyz({0,0,-turn}):xyz({-turn,0,0});
         int mark=v.dents*1000;for(int k=0;k<v.dents;k++)mark+=int(v.dent[k].deep*400);
-        if(!v.kind&&mark!=dentsShown[i]){dentsShown[i]=mark;crumple(n.childNodes.firstObject,v.dent.data(),v.dents);smashLamps(n,v.dent.data(),v.dents);}
+        if(mark!=dentsShown[i]){
+            dentsShown[i]=mark;
+            if(!v.kind){crumple(n.childNodes.firstObject,v.dent.data(),v.dents);smashLamps(n,v.dent.data(),v.dents);}
+            else{
+                // The bed and its load are timber and do not give. What lands on the cab leaves its mark there.
+                Yard::Dent cab[5],own[5];int count=0;for(int k=0;k<v.dents;k++)if(v.dent[k].at.x>1.2){own[count]=cab[count]=v.dent[k];own[count++].at.x-=cabAt;}
+                crumple([n childNodeWithName:@"cab" recursively:NO],own,count,cabCore);smashLamps(n,cab,count);
+            }
+        }
     }
     int mark=y.parkedDents;if(mark!=dentsShown[Yard::vehicleCount]){dentsShown[Yard::vehicleCount]=mark;crumple(parkedCar,y.parkedDent.data(),mark);}
     liftCar.position=xyz({Yard::hoist.x+.03*y.liftShake*sin(now*31),y.lift,Yard::hoist.z});liftCar.eulerAngles=xyz({.03*y.liftShake*sin(now*23),0,.05*y.liftShake*sin(now*27)});

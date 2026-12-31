@@ -21,7 +21,7 @@ struct Dimmer {SCNMaterialProperty *map;double day,night;};
 struct Flood {SCNMaterial *paint;double night;};
 // Lamps on one vehicle, measured from its own outline. Bits of `broken`: front left, front right, tail left, tail right.
 struct Headset {
-    SCNNode *car=nil,*mount=nil;V nose;double front,back,mid,wide,high,reach;V lo,hi;unsigned broken=0;
+    SCNNode *car=nil,*mount=nil;V nose;double front,back,mid,wide,high,reach,core=.45;V lo,hi;unsigned broken=0;double lens=0;   // lens: radius of round headlamps, 0 for a bar
     V seat[4],at[4];   // where each lamp sits in the bodywork as built, and as it is now
     V place(double ahead,double side,double y)const{return std::abs(nose.x)>.5?V{nose.x*ahead,y,side}:V{side,y,nose.z*ahead};}
 };
@@ -31,6 +31,7 @@ struct Rig {
     double keyLevel=0,fillLevel=0,env=0,from=0,to=0;NSColor *keyTint=nil,*fillTint=nil,*haze=nil;SCNNode *day=nil;NSInteger order=0;BOOL deep=NO;
     NSMutableArray<SCNNode*> *carried=nil;std::vector<Dimmer> dimmers;std::vector<Flood> floods;
     double level=0;
+    std::vector<SCNNode*> thrown;std::vector<SCNNode*> people,things;   // light from the headlamps, and what it can fall on
 };
 static Rig rigs[5];
 static int hourOverride=-1;             // captures pick an hour without touching the career
@@ -190,7 +191,9 @@ static void fitLamps(Headset &h){
     for(SCNNode *old in [h.mount.childNodes copy])[old removeFromParentNode];
     bool along=std::abs(h.nose.x)>.5;V size=along?V{.05,.10,.17}:V{.17,.10,.05};Glow g;
     for(int k=0;k<4;k++)if(!(h.broken>>k&1)){
-        V p=h.at[k],out=h.nose*(k<2?1:-1);bulb(h.mount,p-out*.005,size,k<2?0xfff3d4:0xff2418);
+        V p=h.at[k],out=h.nose*(k<2?1:-1);
+        if(k<2&&h.lens)oval(h.mount,p,{along?.018:h.lens,h.lens,along?h.lens:.018},0).geometry.firstMaterial=shining(0xfff3d4);
+        else bulb(h.mount,p-out*.005,size,k<2?0xfff3d4:0xff2418);
         g.halo(p+out*.06,k<2?.95:.6,k<2?0xffe9bd:0xff2a1c,k<2?.55:.42);
     }
     g.hang(h.mount);
@@ -226,7 +229,7 @@ static void smashLamps(SCNNode *car,const Chassis::Dent *dents,int count){
                 V d=dents[i].at,q=along?V{d.x*h.nose.x,d.y,d.z*h.nose.x}:V{-d.z*h.nose.z,d.y,d.x*h.nose.z};
                 q={std::clamp(q.x,h.lo.x,h.hi.x),std::clamp(q.y,h.lo.y,h.hi.y),std::clamp(q.z,h.lo.z,h.hi.z)};
                 double u=(p-q).len()/.62;if(u>=1)continue;
-                double in=(1-u*u)*(1-u*u)*dents[i].deep*1.9;V core=along?V{std::clamp(p.x,h.lo.x+.9,h.hi.x-.9),.45,0}:V{0,.45,std::clamp(p.z,h.lo.z+.9,h.hi.z-.9)};
+                double in=(1-u*u)*(1-u*u)*dents[i].deep*1.9;V core=along?V{inward(p.x,h.lo.x,h.hi.x),h.core,0}:V{0,h.core,inward(p.z,h.lo.z,h.hi.z)};
                 p=p+unit(core-p)*in;pushed+=in;
             }
             if(pushed>.10)h.broken|=1u<<k;
@@ -342,7 +345,13 @@ static void wireDelivery(Rig &r){
         w.halo({x,5.55,-60.7},1.7,0xffb866,.45);w.spill({x,.065,-63.4},15,10.5,0xff9d45,.42);
     }
     for(double s:{-1.,1.})w.mast({s*13.8,0,-91.4},5.2,{0,0,-80});w.spill({-5,.09,-81.5},17,15,0xe3ebff,.24);
-    for(int i=0;i<Yard::vehicleCount;i++)vehicleLamps(r,vehicles[i],{1,0,0},10);
+    for(int i=0;i<Yard::vehicleCount;i++){
+        vehicleLamps(r,vehicles[i],{1,0,0},10);r.things.push_back(vehicles[i]);
+        // Only the cab of a flatbed gives, so its lamps go in by the outline of the cab and not of the whole truck.
+        if(Yard().traffic[i].kind){auto &h=r.headsets.back();SCNVector3 a,b;[geometry(@"Cab") getBoundingBoxMin:&a max:&b];h.lo={cabAt-b.z,a.y,a.x};h.hi={cabAt-a.z,b.y,b.x};h.core=cabCore;
+            for(int k=0;k<2;k++)h.seat[k]=h.at[k]={cabAt+.845,.765,k?.691:-.691};h.lens=.105;fitLamps(h);}   // in the glasses the cab was built with
+    }
+    for(auto n:looseNodes)r.things.push_back(n);r.people.push_back(hero);for(auto n:locals)r.people.push_back(n);
     w.finish();
 }
 static void wireAvenue(Rig &r){
@@ -370,6 +379,9 @@ static void wireAvenue(Rig &r){
     // Parked cars are dark. The pickup carries the camera crew's lamp, so its beam points up the road.
     for(int i=0;i<trafficCount;i++)if(traffic[i].speed>0)vehicleLamps(r,cars[i],{0,0,-1},10);
     vehicleLamps(r,tug,{0,0,-1},13);
+    for(auto n:cars)r.things.push_back(n);for(auto n:gates)r.things.push_back(n);r.things.push_back(tug);r.things.push_back(boardNode);
+    for(int i=0;i<Kerb::count;i++)for(auto n:{kerbProps[i],kerbPosts[i]})if(n)r.things.push_back(n);
+    r.people.push_back(skater);for(int i=0;i<Kerb::crowd;i++)for(auto n:{folk[i],folkGear[i]})if(n)r.people.push_back(n);
     w.finish();
 }
 static void wireDerby(Rig &r){
@@ -474,6 +486,7 @@ static void shineBeams(Rig &r){
     auto geo=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:at.data() count:at.size()],facing,uv,paint] elements:@[el]];
     geo.firstMaterial=glowPaint();beams.geometry=geo;beams.castsShadow=NO;
 }
+static constexpr double thrownLevel=620;
 // The drawn road under a beam: carriageway, pavement, and the plywood of a kicker.
 static double roadway(Set s,V p){
     if(s==Delivery)return std::abs(p.z+65)<4.35?.022:.07;
@@ -515,6 +528,33 @@ static void shineRoad(Rig &r,Set s){
         [SCNGeometrySource geometrySourceWithTextureCoordinates:uv.data() count:uv.size()],paint] elements:@[el]];
     g.firstMaterial=glowPaint();r.road.geometry=g;
 }
+// The painted pool only ever lies on the road. Whoever or whatever stands in the way is lit by a few real lamps without
+// shadows, which see nothing but the people, cars, bins and barriers marked for them. The nearest working cars get them.
+static constexpr int throws=3;
+static void mark(SCNNode *root){[root enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL*){if(!(n.categoryBitMask&Head::beamBit))n.categoryBitMask|=Head::beamBit;}];}
+static int marked=0;   // frames since the people were last gone over: heads, hats and stains are hung on them as they are drawn
+static void throwLight(Rig &r,Set s){
+    if(marked--<=0){marked=12;for(auto n:r.people)if(!n.hidden)mark(n);}
+    struct Near {double far;const Headset *h;double strong;};static std::vector<Near> near;near.clear();
+    for(auto &h:r.headsets){
+        if(h.car.hidden||(h.broken&3)==3)continue;
+        V spot={h.car.position.x,h.car.position.y,h.car.position.z};
+        const double strong=h.car.opacity*(1-Game::ease((spot.y-roadway(s,spot))/1.2));if(strong<.01)continue;
+        const double far=(beamPoint(h,0,.7,.5)-subject).len();if(far<60)near.push_back({far,&h,strong});
+    }
+    std::sort(near.begin(),near.end(),[](auto &a,auto &b){return a.far<b.far;});
+    // One that is about to lose its lamp to a nearer car has already faded by then.
+    const double edge=near.size()>throws?near[throws].far:60;
+    for(int k=0;k<throws;k++){
+        auto n=r.thrown[k];if(k>=int(near.size())){if(n.light.intensity)n.light.intensity=0;continue;}
+        auto &h=*near[k].h;const bool left=!(h.broken&1),right=!(h.broken&2);
+        const F3 lamp=point((left&&right?(h.at[0]+h.at[1])*.5:h.at[left?0:1])+h.nose*.06);
+        auto m=h.car.simdWorldTransform;auto q=simd_mul(m,simd_make_float4(lamp,1)),f=simd_mul(m,simd_make_float4(point(h.nose),0));
+        n.simdPosition=F3{q.x,q.y,q.z};[n lookAt:xyz(V{q.x+f.x,q.y+f.y-.05,q.z+f.z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        n.light.attenuationEndDistance=h.reach+9;
+        n.light.intensity=thrownLevel*(left&&right?1:.5)*near[k].strong*Game::ease((edge-near[k].far)/6)*r.lit.opacity;
+    }
+}
 static Rig &wired(Set s){
     auto &r=rig(s);auto scene=stageOf(s);if(r.scene==scene)return r;
     r=Rig{};r.scene=scene;auto stage=scene.rootNode;
@@ -549,6 +589,14 @@ static Rig &wired(Set s){
     }}];
     if(s==Checkout)wireCheckout(r);else if(s==Descent)wireDescent(r);else if(s==Delivery)wireDelivery(r);
     else if(s==Avenue)wireAvenue(r);else if(s==Derby)wireDerby(r);else wireCourse(r);
+    if(!r.headsets.empty()){
+        for(int k=0;k<throws;k++){
+            auto n=node(stage,nil,{},0);n.hidden=YES;auto l=n.light=[SCNLight light];l.type=SCNLightTypeSpot;l.intensity=0;l.color=rgb(0xffedc4);l.castsShadow=NO;
+            l.categoryBitMask=Head::beamBit;l.spotInnerAngle=16;l.spotOuterAngle=64;l.attenuationStartDistance=3;l.attenuationFalloffExponent=1.4;
+            r.thrown.push_back(n);[r.carried addObject:n];
+        }
+        for(auto n:r.things)mark(n);
+    }
     return r;
 }
 static void apply(Rig &r,const Look &k,double n){
@@ -583,7 +631,7 @@ static void follow(){
     r.lamp.position=xyz(at+side*k.stand.x+up-f*k.stand.z);
     [r.lamp lookAt:xyz(at+f*k.reach-V{0,.8,0})];
     if(s==Course)shineBeams(r);
-    if(!r.headsets.empty())shineRoad(r,s);
+    if(!r.headsets.empty()){shineRoad(r,s);throwLight(r,s);}
     // The banners glow in whatever colour they are flying.
     if(s==Descent)for(auto &gate:pennants)for(auto flag:gate){auto m=flag.geometry.firstMaterial;m.emission.contents=m.diffuse.contents;m.emission.intensity=.62*r.lit.opacity;}
 }
@@ -594,7 +642,7 @@ static void shoot(){
     Schedule at;at.clock=life.plan.clock;level=Schedule::darkness(hourOverride>=0?hourOverride:at.hour());
     auto s=current();if(level<=0&&rig(s).scene!=stageOf(s))return;   // never wired, still as built
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
-    apply(wired(s),looks[s],level);follow();
+    marked=0;apply(wired(s),looks[s],level);follow();
     [SCNTransaction commit];
 }
 }

@@ -1,4 +1,4 @@
-// --nights [event] [hour ...] | --nights cost [n] | --nights gpu [event] | --nights seen | --nights lamps
+// --nights [event] [hour ...] | --nights cost [n] | --nights gpu [event] | --nights seen | --nights lamps | --nights catch | --nights smash
 // Every event from the same lens at several hours, or snapshot cost by day and by night in turn.
 static int nightCheck(Play *view,int argc,char **argv){
     assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;padUI=false;helmet=false;
@@ -126,6 +126,68 @@ static int nightCheck(Play *view,int argc,char **argv){
             if(i%4==0){syncHill();[SCNTransaction flush];t=survey("airmail");}
         }
         print("airmail");return 0;
+    }
+    if(argc>2&&!strcmp(argv[2],"catch")){
+        // What the headlamps fall on: moments through a street run and of the throw into traffic, drawn with and without their light.
+        // The brightest moments are kept as pictures. Anything that changes has to be something marked for it, so the road must not.
+        auto frame=[&]{[SCNTransaction flush];(void)view.snapshot;return [NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];};
+        auto light=[](NSBitmapImageRep *rep,NSInteger x,NSInteger y){auto p=rep.bitmapData+y*rep.bytesPerRow+x*rep.samplesPerPixel;return .2126*p[0]+.7152*p[1]+.0722*p[2];};
+        auto look=[&](const char *name,int i,double &best,int &last){
+            auto &r=Dark::rig(Dark::current());double most=0;for(auto n:r.thrown)most=std::max(most,double(n.light.intensity));if(most<30)return;
+            auto with=frame();[SCNTransaction begin];[SCNTransaction setDisableActions:YES];std::vector<double> was;
+            for(auto n:r.thrown){was.push_back(n.light.intensity);n.light.intensity=0;}[SCNTransaction commit];auto without=frame();
+            for(size_t k=0;k<was.size();k++)r.thrown[k].light.intensity=was[k];
+            int count=0,burnt=0;double gain=0,before=0;for(NSInteger y=0;y<with.pixelsHigh;y++)for(NSInteger x=0;x<with.pixelsWide;x++){double a=light(with,x,y),b=light(without,x,y);if(a-b>6){count++;gain+=a-b;before+=b;burnt+=a>250&&b<=250;}}
+            double area=100.*count/(with.pixelsWide*with.pixelsHigh);if(area<.10)return;
+            printf("%-9s tick %4d   %5.2f%% of the frame brighter, from %5.1f by %5.1f, %d pixels newly burnt out\n",name,i,area,before/count,gain/count,burnt);best=std::max(best,area);
+            if(i-last<16)return;last=i;
+            for(int k=0;k<2;k++)[[k?with:without representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.94}]writeToFile:[NSString stringWithFormat:@".build/nights/catch-%s-%04d-%c.jpg",name,i,k?'b':'a'] atomically:YES];
+        };
+        Dark::hourOverride=1;[view selectEvent:23];double best=0;int last=-99;
+        for(int i=0;i<2100;i++)@autoreleasepool{
+            if(i==1)tow.jump();for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+            tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));if(i%40==0){syncTow();look("rushhour",i,best,last);}
+        }
+        assert(best>.1);best=0;last=-99;
+        [view selectEvent:21];hill.angle=32;for(int i=0;i<90;i++)hill.step(0,0);[view action:49];for(int i=0;i<98;i++)hill.step(0,0);hill.launch();
+        for(int i=0;i<1200&&hill.state==Canyon::Flying;i++)@autoreleasepool{
+            V q=hill.man.body[0],v=(q-hill.man.prev[0])*(1/dt);hill.step(std::clamp(-q.x*.6-v.x*.45,-1.,1.),0);if(i%12==0){syncHill();look("airmail",i,best,last);}
+        }
+        return 0;
+    }
+    if(argc>2&&!strcmp(argv[2],"smash")){
+        // Which crashes put a headlamp out: a street run for every line across the road, and what it left of the cars it met.
+        int runs=0,met=0,moving=0,out=0;
+        for(double lane=-5;lane<=5.01;lane+=.2)@autoreleasepool{
+            Dark::hourOverride=1;[view selectEvent:23];syncTow();auto &r=Dark::rig(Dark::Avenue);runs++;
+            for(int i=0;i<9840&&tow.phase!=Tow::Done;i++){
+                if(i==1)tow.jump();for(double d:hurdles)if(d-tow.distance()<=5.2&&d>tow.distance())tow.jump();
+                tow.step(std::clamp(Route(tow.station).bend*.5-(tow.lateral()-(tow.station>14?lane:0))*.5,-1.,1.));
+            }
+            for(int i=0;i<trafficCount;i++)if(auto &c=tow.cars[i];c.dents){met++;moving+=traffic[i].speed>0;
+                Dark::smashLamps(cars[i],c.dent.data(),c.dents);
+                for(auto &h:r.headsets)if(h.car==cars[i]){double in=0;for(int k=0;k<4;k++)in=std::max(in,(h.at[k]-h.seat[k]).len());out+=h.broken!=0;
+                    printf("line %+.1f  car %d (%s)  lamps out %x, furthest in %.3f m, dents",lane,i,trim(traffic[i].model).name.UTF8String,h.broken,in);for(int k=0;k<c.dents;k++)printf("  %.2f %.2f %+.2f / %.2f",c.dent[k].at.x,c.dent[k].at.y,c.dent[k].at.z,c.dent[k].deep);puts("");}
+                Dark::smashLamps(cars[i],nullptr,0);}
+        }
+        printf("street: %d runs, %d dented cars, %d of them with their lamps on, %d lost a lamp\n",runs,met,moving,out);
+        std::map<int,std::array<int,3>> tally;int shots=0;
+        for(double angle=24;angle<=44;angle+=2)for(double x=-1.6;x<=1.61;x+=.4)@autoreleasepool{
+            Dark::hourOverride=1;[view selectEvent:21];auto &r=Dark::rig(Dark::Delivery);hill.angle=angle;for(int i=0;i<90;i++)hill.step(0,0);[view action:49];for(int i=0;i<98;i++)hill.step(0,0);hill.launch();
+            for(int i=0;i<1200&&hill.state==Canyon::Flying;i++){V q=hill.man.body[0],v=(q-hill.man.prev[0])*(1/dt);hill.step(std::clamp((x-q.x)*.6-v.x*.45,-1.,1.),0);}
+            syncHill();for(int i=0;i<Yard::vehicleCount;i++){auto &v=hill.yard.traffic[i];if(!v.dents)continue;auto &t=tally[v.kind];t[0]++;
+                for(auto &h:r.headsets)if(h.car==vehicles[i]){t[1]+=h.broken!=0;t[2]+=std::any_of(v.dent.begin(),v.dent.begin()+v.dents,[](auto &d){return d.at.x>1.3;});
+                    if(h.broken&&v.kind&&shots<3){
+                        // The front of the cab from close by, as it is and as it would be without its dents.
+                        shots++;auto lens=node(view.scene.rootNode,nil,{},0);lens.camera=[SCNCamera camera];lens.camera.fieldOfView=42;lens.camera.zNear=.1;lens.camera.zFar=400;
+                        V at=v.at({3.3,1.1,0}),eye=v.at({7.2,1.9,h.broken&1?-2.2:2.2});lens.position=xyz(eye);[lens lookAt:xyz(at) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                        auto was=view.pointOfView;view.pointOfView=lens;picture([NSString stringWithFormat:@"cab-%d-a",shots],false);
+                        crumple([vehicles[i] childNodeWithName:@"cab" recursively:NO],nullptr,0,cabCore);Dark::smashLamps(vehicles[i],nullptr,0);Dark::follow();picture([NSString stringWithFormat:@"cab-%d-b",shots],false);
+                        view.pointOfView=was;[lens removeFromParentNode];h.broken=1;}
+                    if(h.broken){printf("throw %.0f deg, line %+.1f: vehicle %d kind %d lamps out %x\n",angle,x,i,v.kind,h.broken);}}}
+        }
+        for(auto &t:tally)printf("airmail: %s, %d dented, %d at the front, %d lost a lamp\n",t.first?"flatbed":"car",t.second[0],t.second[2],t.second[1]);
+        return 0;
     }
     if(argc>2&&!strcmp(argv[2],"seen")){
         // How far things stand out: draw the frame with and without each one and compare the pixels it covers.

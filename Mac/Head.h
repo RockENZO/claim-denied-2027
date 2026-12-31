@@ -330,7 +330,6 @@ static Anatomy& anatomy(int style,const std::vector<float> &v,const std::vector<
 // ---- One face on stage.
 // Skinned people carry this category and nothing else, so a ray through the set can leave them out: their meshes are new
 // every frame, and the first ray into a new mesh of 300,000 triangles takes a tenth of a second.
-constexpr NSUInteger figureBit=1u<<20;
 struct Lamp {__weak SCNNode *node;};
 struct Parts {
     // Blood that has let go of the face. Kept in the world, because it does not turn with the head.
@@ -521,7 +520,7 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
         for(int k=0;k<5;k++){
             const F3 a=at(k*slice),b=at((k+1)*slice);
             NSArray<SCNHitTestResult*> *hits=[top hitTestWithSegmentFromPoint:SCNVector3Make(a.x,a.y,a.z) toPoint:SCNVector3Make(b.x,b.y,b.z)
-                options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~figureBit&0x7fffffff))}];
+                options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(setBits)}];
             SCNHitTestResult *hit=hits.firstObject;if(!hit)continue;
             auto p=hit.worldCoordinates,n=hit.worldNormal;d.spot={float(p.x),float(p.y),float(p.z)};d.up=simd_normalize(F3{float(n.x),float(n.y),float(n.z)}+F3{0,1e-6f,0});
             if(simd_dot(d.up,b-a)>0)d.up=-d.up;

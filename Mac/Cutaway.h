@@ -64,7 +64,7 @@ static bool clear(SCNNode *world,const void *star,F3 head,F3 way){
     F3 to=head+simd_normalize(way)*.17f,from=head+way*1.12f;
     if(crowded(star,from,to))return false;
     auto hits=[&](SCNHitTestSearchMode mode){return [world hitTestWithSegmentFromPoint:SCNVector3Make(from.x,from.y,from.z) toPoint:SCNVector3Make(to.x,to.y,to.z)
-        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(mode),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~Head::figureBit&0x7fffffff))}];};
+        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(mode),SCNHitTestOptionCategoryBitMask:@(Head::setBits)}];};
     if(!hits(SCNHitTestSearchModeAny).count)return true;
     // Dust can be seen through.
     for(SCNHitTestResult *hit in hits(SCNHitTestSearchModeAll))if(hit.node.opacity>.5)return false;
@@ -80,7 +80,7 @@ static bool veiled(SCNNode *world,F3 head,F3 up,F3 way,int which,bool low){
     F3 off=(x*std::cos(a)+y*std::sin(a))*r,to=head+up*.045f+z*.08f+off,from=head+way+off*.12f;
     if(low)to.y=std::max(to.y,head.y+way.y-lying+.03f);
     for(SCNHitTestResult *hit in [world hitTestWithSegmentFromPoint:SCNVector3Make(from.x,from.y,from.z) toPoint:SCNVector3Make(to.x,to.y,to.z)
-        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeAll),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~Head::figureBit&0x7fffffff))}])if(hit.node.opacity>.5)return true;
+        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeAll),SCNHitTestOptionCategoryBitMask:@(Head::setBits)}])if(hit.node.opacity>.5)return true;
     return false;
 }
 // Before a cut the inside of the ring is looked at as well, because the wire of a cart is thin.
@@ -89,7 +89,7 @@ static bool open(SCNNode *world,const Beat &b,F3 way,bool low){for(int k=0;k<(lo
 // Height of whatever is underfoot at p, or NAN over nothing.
 static float under(SCNNode *world,F3 p){
     NSArray<SCNHitTestResult*> *hits=[world hitTestWithSegmentFromPoint:SCNVector3Make(p.x,p.y+.35,p.z) toPoint:SCNVector3Make(p.x,p.y-1.2,p.z)
-        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(NSUInteger(~Head::figureBit&0x7fffffff))}];
+        options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(Head::setBits)}];
     return hits.count?float(hits.firstObject.worldCoordinates.y):NAN;
 }
 constexpr float floorSeen=-.2f;              // a cheek is enough from down here

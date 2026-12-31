@@ -234,7 +234,7 @@ static int handover(Play *view,const char *only,int cast){
     if(!strcmp(only,"roof")){
         // Shoes, wheels and a fallen body from just above the roof: pushing, the first beats of the brake, the full hang, and after a bail.
         for(bool bail:{false,true}){
-            match.reset(game,true);game.phase=match.rival.phase=Game::Drive;
+            match.reset(game,true);game.phase=match.rival.phase=Game::Drive;Dark::shoot();   // CLAIMS_HOUR=1 for the shade by night
             for(int i=0;i<=(bail?900:360);i++)@autoreleasepool{
                 if(bail&&i==440)game.eject(true);
                 match.step(game,0,!bail&&i>=300);

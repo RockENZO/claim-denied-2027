@@ -44,10 +44,14 @@ static Body ownBody[4];
 static FaceMap runnerMap;
 static SCNGeometryElement *paintedEyes;   // the shared scan's own eyes, drawn when the face has no eyeballs of its own
 static bool independent(int style){return style>=0&&style<4&&ownBody[style].data;}
+namespace Head {
+constexpr NSUInteger figureBit=1u<<20,beamBit=1u<<21;   // drawn people; things the headlamps of passing cars fall on
+constexpr NSUInteger setBits=0x7fffffff&~(figureBit|beamBit);   // the set without its people
+}
 static void costume(SCNNode *target,int style){
     auto hat=[target childNodeWithName:@"cast" recursively:NO];
     if(!style){hat.hidden=YES;return;}
-    if(!hat||hat.categoryBitMask!=(NSUInteger)(1<<style)){
+    if(!hat||(hat.categoryBitMask&~Head::beamBit)!=(NSUInteger)(1<<style)){
         [hat removeFromParentNode];
         hat=node(target,nil,{},0);hat.name=@"cast";hat.categoryBitMask=1<<style;
         int tint=style==1?0xa62d17:style==2?0x1b543b:0x192441;
@@ -463,7 +467,7 @@ static void noteJoints(SCNNode *target,float size){
     Figure *f=nullptr;for(auto &k:figures)if(k.node==target){f=&k;break;}
     if(!f){figures.erase(std::remove_if(figures.begin(),figures.end(),[](auto &k){return !k.node;}),figures.end());figures.push_back({target,{}});f=&figures.back();}
     for(int i=0;i<24;i++){f->turn[i]=rig[i].simdOrientation;f->at[i]=rig[i].simdPosition+simd_act(f->turn[i],restPos[i]*size);}
-    if(target.categoryBitMask!=Head::figureBit)target.categoryBitMask=Head::figureBit;
+    if((target.categoryBitMask&~Head::beamBit)!=Head::figureBit)target.categoryBitMask=Head::figureBit;
 }
 static Lead& leadOf(SCNNode *target){
     for(auto &l:leads)if(l->target==target)return *l;
