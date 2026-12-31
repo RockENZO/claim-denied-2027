@@ -111,29 +111,42 @@ static void drape(SCNNode *skirt,const Game &g,bool brief){
     joints[0]={hips.x,hips.y,hips.z};joints[1]=joints[0]+V{up.x,up.y,up.z}*.4;
     Drape cloth(joints.data(),{right.x,right.y,right.z},brief);
     constexpr int cols=Drape::cols,rows=Drape::rows;
-    SCNVector3 p[rows*cols],n[rows*cols];
-    for(int r=0;r<rows;r++)for(int k=0;k<cols;k++){
-        auto &ring=cloth.point[r];
-        V tangent=ring[(k+1)%cols]-ring[(k+cols-1)%cols];
-        V seam=cloth.point[std::min(rows-1,r+1)][k]-cloth.point[std::max(0,r-1)][k];
+    // A slip closes a short skirt a little way inside the hem, sagging between the legs, so sitting up shows no more than that.
+    constexpr int inner=3,lined=8,total=std::max(rows*cols+inner*cols+1,Drape::finer*cols);
+    SCNVector3 p[total],n[total];
+    const int rings=brief?rows:Drape::finer;const V (*at)[cols]=brief?cloth.point:cloth.fine;
+    for(int r=0;r<rings;r++)for(int k=0;k<cols;k++){
+        V tangent=at[r][(k+1)%cols]-at[r][(k+cols-1)%cols];
+        V seam=at[std::min(rings-1,r+1)][k]-at[std::max(0,r-1)][k];
         V normal=Drape::perpendicular(tangent,seam);
-        p[r*cols+k]=xyz(ring[k]);
+        p[r*cols+k]=xyz(at[r][k]);
         n[r*cols+k]=xyz(normal.len()>1e-7?unit(normal):V{0,1,0});
     }
-    static SCNGeometryElement *el=nil;
-    if(!el){
+    constexpr int tip=rows*cols+inner*cols;
+    if(brief){
+        auto &ring=cloth.point[lined];V middle{};for(auto &q:ring)middle=middle+q*(1./cols);
+        const V in=unit(joints[0]-middle);const V deep=middle+in*.10;
+        for(int r=0;r<inner;r++)for(int k=0;k<cols;k++){
+            const double t=r/double(inner);V q=ring[k]*(1-t)+middle*t+in*(.10*(1-(1-t)*(1-t)));if(!r)q=q+unit(middle-ring[k])*.004;
+            q.y=std::max(.013,q.y);p[(rows+r)*cols+k]=xyz(q);n[(rows+r)*cols+k]=xyz(unit(in*(-1)+unit(middle-ring[k])*(.5*(1-t))));
+        }
+        p[tip]=xyz({deep.x,std::max(.013,deep.y),deep.z});n[tip]=xyz(in*(-1));
+    }
+    auto weave=[](int from,int to,int tip){
         std::vector<uint16_t> indices;
-        for(int r=1;r<rows;r++)for(int k=0;k<cols;k++){
+        for(int r=from+1;r<to;r++)for(int k=0;k<cols;k++){
             uint16_t a=(r-1)*cols+k,b=(r-1)*cols+(k+1)%cols,c=a+cols,d=b+cols;
             indices.insert(indices.end(),{a,b,c,b,d,c});
         }
-        el=[SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices.data() length:indices.size()*2]
+        if(tip)for(int k=0;k<cols;k++)indices.insert(indices.end(),{uint16_t((to-1)*cols+k),uint16_t((to-1)*cols+(k+1)%cols),uint16_t(tip)});
+        return [SCNGeometryElement geometryElementWithData:[NSData dataWithBytes:indices.data() length:indices.size()*2]
             primitiveType:SCNGeometryPrimitiveTypeTriangles primitiveCount:indices.size()/3 bytesPerIndex:2];
-    }
-    auto material=skirt.geometry.firstMaterial;
-    skirt.geometry=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p count:rows*cols],
-        [SCNGeometrySource geometrySourceWithNormals:n count:rows*cols]] elements:@[el]];
-    skirt.geometry.firstMaterial=material;
+    };
+    static SCNGeometryElement *shorter=weave(0,rows,0),*slip=weave(rows,rows+inner,tip),*longer=weave(0,Drape::finer,0);
+    NSArray *material=skirt.geometry.materials;const int used=brief?tip+1:rings*cols;
+    skirt.geometry=[SCNGeometry geometryWithSources:@[[SCNGeometrySource geometrySourceWithVertices:p count:used],
+        [SCNGeometrySource geometrySourceWithNormals:n count:used]] elements:brief?@[shorter,slip]:@[longer]];
+    skirt.geometry.materials=material;
 }
 // Spun steel: a shallow bowl with a rolled rim. The flat middle is where the soles go.
 static SCNGeometry *lathe(const std::vector<CGPoint> &profile,int around){
@@ -155,7 +168,8 @@ static void steelLid(SCNNode *parent){
 }
 static SCNNode *skirtFor(SCNNode *body,bool brief){
     auto skirt=node(body,nil,{},0);skirt.geometry=[SCNBox boxWithWidth:.01 height:.01 length:.01 chamferRadius:0];
-    auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(brief?0x3b1f1a:0x592b36);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;skirt.geometry.firstMaterial=cloth;return skirt;
+    auto cloth=[SCNMaterial material];cloth.diffuse.contents=rgb(brief?0x3b1f1a:0x592b36);cloth.doubleSided=YES;cloth.lightingModelName=SCNLightingModelPhysicallyBased;cloth.roughness.contents=@.92;
+    SCNMaterial *slip=[cloth copy];slip.diffuse.contents=rgb(0x24130f);skirt.geometry.materials=brief?@[cloth,slip]:@[cloth];return skirt;
 }
 // Origin in the middle of the grip. The shaft meets it ahead of the index finger, clear of the fist.
 static SCNNode *walkingStick(SCNNode *stage){
@@ -231,6 +245,7 @@ static void makeKerb(SCNNode *stage){
 static int folkDrawn=0;
 static V palmed[Kerb::crowd];   // where each drawn fist holds its stick
 static F3 palmedFore[Kerb::crowd];   // and which way the grip points in it
+static simd_quatf palmedTurn[Kerb::crowd],palmedArm[Kerb::crowd];   // for the checks: the drawn hand and forearm
 // Upright along the shaft, with the grip turned as near to `fore` as that allows.
 static simd_quatf alongShaft(F3 fore,F3 up){
     up=simd_normalize(up);fore-=up*simd_dot(fore,up);fore=simd_length(fore)>1e-4f?simd_normalize(fore):simd_normalize(simd_cross(up,F3{1,0,.01f}));
@@ -246,7 +261,7 @@ static void holdStick(const People::Walker &w,V tip,double fury){
     // The heel of the hand rests on top of the grip and the fingers go round its outer side.
     V grip=Kerb::Stick::handle(w);constexpr float over=.62f;
     F3 x={0,0,1},y={std::cos(over),std::sin(over),0};auto frame=simd_mul(stickFrame(w,grip,tip),simd_quaternion(simd_matrix(x,y,simd_cross(x,y))));
-    auto &c=extra.hold[1];c.radius=stickRadius;c.close=1;c.placed=true;c.at=point(grip-w.p);
+    auto &c=extra.hold[1];c.radius=stickRadius;c.close=1;c.placed=true;c.at=point(grip-w.p);c.shafted=true;c.foot=point(tip-w.p);
     // A wrist only goes so far. Past that the hand stays with the arm and the stick lies in it askew.
     auto &h=palmOf(-1,1);F3 arm=point(unit(w.body[6]-w.body[5])),fingers=simd_act(simd_mul(frame,railHand(h,1)),h.finger);
     float bent=std::acos(std::clamp(simd_dot(arm,fingers),-1.f,1.f));
@@ -335,7 +350,7 @@ static void syncKerb(const Tow &t){
             if(role==Kerb::Cane)Elder::portrait(n,i,Kerb::scarfed(i),w,t.kerb.grudge[i],t.time,(hip-t.board).len()<14);
             if(auto hair=folkHair[i]){hair.simdOrientation=rig[17].simdOrientation;hair.simdPosition=rig[17].simdPosition+simd_act(hair.simdOrientation,restPos[0]);}
             if(auto skirt=folkSkirt[i])drape(skirt,shown,!Kerb::scarfed(i));
-            if(role==Kerb::Cane){F3 q=inHand(1,stickRadius);palmed[i]=w.p+V{q.x,q.y,q.z};palmedFore[i]=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});}
+            if(role==Kerb::Cane){F3 q=inHand(1,stickRadius);palmed[i]=w.p+V{q.x,q.y,q.z};palmedFore[i]=simd_act(simd_mul(rig[23].simdOrientation,simd_conjugate(railHand(palmOf(-1,1),1))),F3{-1,0,0});palmedTurn[i]=rig[23].simdOrientation;palmedArm[i]=rig[22].simdOrientation;}
         }
         if(auto gear=folkGear[i]){
             if(role==Kerb::Cane){

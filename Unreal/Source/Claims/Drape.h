@@ -7,6 +7,10 @@ namespace Roof {
 struct Drape {
     static constexpr int rows=10,cols=36;
     V point[rows][cols];
+    // The rings of a long skirt are a hand's breadth apart, and the cloth between two of them cut through a raised knee.
+    // It is drawn from three times as many, each kept off the legs for itself.
+    static constexpr int between=3,finer=(rows-1)*between+1;
+    V fine[finer][cols];
     static V perpendicular(V a,V b){
         return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
     }
@@ -87,8 +91,26 @@ struct Drape {
             }
         }
         for(auto &ring:point)for(auto &p:ring)p.y=std::max(.013,p.y);
+        if(brief)return;
+        for(int row=0;row<finer;row++){
+            const int r=std::min(rows-2,row/between);const double t=double(row-r*between)/between,t2=t*t,t3=t2*t;
+            for(int j=0;j<cols;j++){
+                const V a=point[r][j],b=point[r+1][j],before=r?point[r-1][j]:a*2-b,after=r+2<rows?point[r+2][j]:b*2-a,out=unit(way[r][j]*(1-t)+way[r+1][j]*t);
+                V &at=fine[row][j];at=(before*(-t+2*t2-t3)+a*(2-5*t2+3*t3)+b*(t+4*t2-3*t3)+after*(t3-t2))*.5;
+                if(!row)continue;
+                for(int k=0;k<2;k++){cover(at,body[7+2*k],body[8+2*k],.090,.056,out);cover(at,body[7+2*k],body[7+2*k],.094,.094,out);}
+                for(int k=0;k<2;k++){lift(at,socket[k],body[7+2*k],.094,.084,out);lift(at,body[7+2*k],body[8+2*k],.084,.050,out);lift(at,body[7+2*k],body[7+2*k],.094,.094,out);}
+                at.y=std::max(.013,at.y);
+            }
+        }
     }
 private:
+    // Cloth that has ended up behind a limb, seen from outside, comes round in front of it. Too far behind, it belongs elsewhere.
+    static void cover(V &p,V a,V b,double ra,double rb,V out){
+        V d=b-a;double t=std::clamp(dot(p-a,d)/std::max(1e-9,dot(d,d)),0.,1.),r=ra+(rb-ra)*t;V away=p-a-d*t;
+        const double s=dot(away,out),h=(away-out*s).len();if(h>=r)return;
+        const double lack=std::sqrt(r*r-h*h)-s;if(lack>0)p=p+out*(lack*(1-Game::ease((lack-.17)/.09)));
+    }
     // The short way out of a tapered limb, but never to the far side of it.
     static void lift(V &p,V a,V b,double ra,double rb,V out){
         V d=b-a;double t=std::clamp(dot(p-a,d)/std::max(1e-9,dot(d,d)),0.,1.),r=ra+(rb-ra)*t;V away=p-a-d*t;double gap=away.len();if(gap>=r)return;

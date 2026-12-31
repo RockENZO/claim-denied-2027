@@ -494,7 +494,8 @@ static int closeUp=-1;                // tests: 1 always draws the working face,
 // along -z. turn: how far the hand has settled onto it. close: how far the fingers are round it.
 // placed: the wrist goes where this hand's shape needs it for the bar to pass through `at`; otherwise it stays put.
 struct Clasp {float turn=0,close=0,radius=.022f;simd_quatf frame=simd_quaternion(0.f,F3{0,1,0});bool placed=false;F3 at={};
-    float bend=0;F3 inward={};};   // bend: 1 / radius of a rim, curving toward `inward` in the bar's own frame
+    float bend=0;F3 inward={};   // bend: 1 / radius of a rim, curving toward `inward` in the bar's own frame
+    bool shafted=false;F3 foot={};};   // shafted: the bar is the handle of a stick whose other end is at `foot`
 struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0,planted[2]={0,0};std::function<float(F3)> rug;float toe[2]={0,0};
     Clasp hold[2];std::function<float(F3)> ground;float settle=1;
     float armStep=0; // max arm turn per drawing when skipping physics ticks, radians (zero disables)
@@ -1227,6 +1228,18 @@ static F3 inHand(int side,float radius,float size=1){
     const Palm &h=palmOf(-1,side);auto q=rig[side?23:15].simdOrientation;
     return rig[side?23:15].simdPosition+simd_act(q,restPos[side?23:15]*size)+simd_act(q,h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+radius));
 }
+// The handle of a stick is square to its shaft, so a hand closed round it has to be as well: turned at the wrist, the short
+// way, until it is. Otherwise the handle runs slantwise through the palm.
+static simd_quatf squared(const Clasp &c,const Palm &h,int side,F3 wrist,simd_quatf hand,float size){
+    const F3 middle=h.finger*h.knuckle*size+h.palm*((h.middle+h.half)*size+c.radius),bar=simd_act(simd_conjugate(railHand(h,side)),F3{1,0,0});
+    for(int k=0;k<4;k++){
+        const F3 shaft=simd_normalize(wrist+simd_act(hand,middle)-c.foot),along=simd_act(hand,bar);
+        const float off=std::asin(std::clamp(simd_dot(along,shaft),-1.f,1.f));const F3 about=simd_cross(shaft,along);const float len=simd_length(about);
+        if(std::abs(off)<1e-3f||len<1e-3f)break;
+        hand=simd_mul(simd_quaternion(off,about/len),hand);
+    }
+    return simd_normalize(hand);
+}
 static double gripStretch=0; // worst shoulder-to-grip distance over arm length while pushing
 static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *material=fabric,const V *shoe=nullptr,float stress=-1,int cast=-1){
     static bool settling=false;static Game lifted;static const Game *bare=nullptr;   // bare: as physics has it, before the lift
@@ -1534,6 +1547,7 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
         if(clasp.turn>0){
             // The palm settles on the handrail whatever the forearm does, and the forearm takes half of the twist.
             auto hand=simd_slerp(lower,simd_mul(clasp.frame,railHand(palm,s)),clasp.turn);
+            if(clasp.shafted)hand=squared(clasp,palm,s,wrist,hand,size);
             F3 d=simd_normalize(wrist-elbow);auto between=simd_mul(hand,simd_conjugate(lower));
             if(between.vector.w<0)between.vector=-between.vector;
             float twist=2*std::atan2(simd_dot(between.vector.xyz,d),between.vector.w);
@@ -1579,6 +1593,20 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
             Stance::unbury(size,loose?limp*(1-extra.keep):0);
             clear();
         });
+    }
+    // The ground and the joints' inertia have had their say about the arm; the hand still has hold of the stick.
+    for(int k=0;k<2;k++)if(auto &c=clasped[k];c.shafted&&c.turn>0){
+        const int b=k?23:15;const F3 wrist=rig[b].simdPosition+simd_act(rig[b].simdOrientation,restPos[b]*size);
+        rig[b].simdOrientation=squared(c,palmOf(performer&&independent(style)?style:-1,k),k,wrist,rig[b].simdOrientation,size);
+        rig[b].simdPosition=wrist-simd_act(rig[b].simdOrientation,restPos[b]*size);
+        // A wrist does not twist, the forearm does. It takes half of what is left, and lets go before a full half turn,
+        // where the short way round changes sides.
+        const F3 elbow=rig[b-1].simdPosition+simd_act(rig[b-1].simdOrientation,restPos[b-1]*size),d=simd_normalize(wrist-elbow);
+        auto between=simd_mul(rig[b].simdOrientation,simd_conjugate(rig[b-1].simdOrientation));if(between.vector.w<0)between.vector=-between.vector;
+        const float twist=2*std::atan2(simd_dot(between.vector.xyz,d),between.vector.w),over=std::max(0.f,std::abs(twist)-.9f);
+        const float give=std::copysign(.6f*over*float(1-Game::ease((std::abs(twist)-2.1)/1.0)),twist);
+        rig[b-1].simdOrientation=simd_mul(simd_quaternion(give,d),rig[b-1].simdOrientation);
+        rig[b-1].simdPosition=elbow-simd_act(rig[b-1].simdOrientation,restPos[b-1]*size);
     }
     Lead *lead=nullptr;
     if(performer&&!stranger&&Head::anatomies[independent(style)?style:0].made){

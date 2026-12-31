@@ -903,8 +903,12 @@ int main(int argc,char**argv){@autoreleasepool{
             else{V t={Golf::posts[0].x,0,Golf::posts[0].z};place({0,0,t.z+15},{0,0,-8});look=t+V{0,1,-1.5};Links::fixedEye=t+V{5.2,1.4,-1.8};}
             look.y+=Golf::height(look)-look.y+1;Links::fixedEye.y+=Golf::height(Links::fixedEye);Links::fixedAt=look;Links::fixedLens=true;
             if(!roll)[g.buttonA setValue:1];else [g.buttonA setValue:0];[view poll:g];
-            for(int i=0;i<72;i++)@autoreleasepool{
-                [view simulate:3*dt];
+            // "lady close": stays with her from the knock to the scolding, a frame every quarter of a second.
+            const bool close=lady&&argc>3&&!strcmp(argv[3],"close");
+            for(int i=0;i<(close?48:72);i++)@autoreleasepool{
+                [view simulate:close?.25:3*dt];
+                if(close){auto &w=roundGolf.people[Golf::lady];V at=w.body[0]*.5+w.body[1]*.5,f=facing(w);Links::fixedAt=at;Links::fixedEye=at+f*2.3+w.side*1.1+V{0,.7,0};
+                    Links::fixedEye.y=std::max(Links::fixedEye.y,Golf::height(Links::fixedEye)+.3);[view simulate:dt];}
                 [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
                 auto rep=[NSBitmapImageRep imageRepWithData:pic.TIFFRepresentation];
                 [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.92}] writeToFile:[NSString stringWithFormat:@".build/golf-%s-%03d.jpg",mode,i] atomically:YES];
