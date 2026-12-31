@@ -4,12 +4,23 @@
 namespace Tumbles {
 struct Event {const char *name;int variants,ticks;};
 static constexpr Event events[]={{"golf",12,440},{"bail",6,440},{"sling",6,900},{"spill",6,360},{"dodgem",4,360},{"hill",4,900},{"street",16,760}};
+// Whether a drawn wrist or the middle of a forearm is inside the rib cage, read off the joints: an oval a little slimmer
+// than the slimmest scan, so that a hand lying on the chest does not count.
+static bool buried(SCNNode *figure,float size){
+    for(auto &d:figures)if(d.node==figure){
+        for(int e:{14,22})for(float u:{.5f,1.f}){
+            const F3 q=simd_act(simd_conjugate(d.turn[11]),simd_mix(d.at[e],d.at[e+1],u)-d.at[11])/size+restPos[11];
+            if(q.y>1.02f&&q.y<1.40f&&std::pow(q.x/.135f,2)+std::pow((q.z-.005f)/.085f,2)<1)return true;
+        }
+    }
+    return false;
+}
 struct Frame {int tick;F3 body[11],joint[24];simd_quatf turn[24];};
 // shotAt: seven stills, two ticks apart, round that tick. The camera follows the physics, which no drawing change can move.
 static int beat=1;   // ticks between drawings: 2 is what a 60 Hz screen shows
 static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=-1){
     if(shotAt>=0)[NSFileManager.defaultManager createDirectoryAtPath:@".build/tumble" withIntermediateDirectories:YES attributes:nil error:nil];
-    view.scene=nil;motion.enabled=true;life.salt=721;wardrobe();int turn=-1;std::vector<float> every;double worst=0;int sharp=0,takes=0,own=0;
+    view.scene=nil;motion.enabled=true;life.salt=721;wardrobe();int turn=-1;std::vector<float> every;double worst=0;int inside=0;int sharp=0,takes=0,own=0;
     // CLAIMS_TAKES=n: that many downhill takes instead of four, to tell a worse drawing from an unlucky route.
     const char *more=getenv("CLAIMS_TAKES");
     for(auto &e:events)for(int v=0;v<(more&&!strcmp(e.name,"hill")?atoi(more):e.variants);v++){
@@ -18,7 +29,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
         if(++turn%n0!=k0)continue;
         Contact::Snap s;std::vector<Frame> kept;std::array<V,11> one{},two{};int seen=0;std::map<int,double> jolt;bool street=!strcmp(e.name,"street");
         auto shot=[&](SCNNode *figure,const std::array<V,11> &body,int i){
-            s.take(figure,i);
+            s.take(figure,i);inside+=buried(figure,street?1:float(life.performer().stature()));
             // How hard the physics itself changed speed on the same tick: a real blow, not the drawing.
             double hit=0;if(seen>1)for(int k=0;k<11;k++)hit=std::max(hit,(body[k]-one[k]*2+two[k]).len()*100);
             two=one;one=body;seen++;jolt[i]=hit;
@@ -32,7 +43,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
                 Contact::photograph(scene,space,{"",eye,{0,.1,0},44},[NSString stringWithFormat:@".build/tumble/%s-%d-%03d.jpg",e.name,v,i]);return;
             }
             if(variant<0)return;Frame f;f.tick=i;for(int k=0;k<11;k++)f.body[k]=point(body[k]);
-            auto &lead=leadOf(figure);for(int k=0;k<24;k++){f.joint[k]=street?Stance::joint(k,1):lead.joints[k];f.turn[k]=street?rig[k].simdOrientation:lead.turns[k];}kept.push_back(f);
+            for(auto &d:figures)if(d.node==figure)for(int k=0;k<24;k++){f.joint[k]=d.at[k];f.turn[k]=d.turn[k];}kept.push_back(f);
         };
         auto pool=[&](int lead,auto step,auto draw){for(int i=0;i<lead+e.ticks;i++)@autoreleasepool{if(!step(i))break;if(i>=lead-2&&(i-lead)%beat==0)draw(i-lead);}};
         if(!strcmp(e.name,"golf")){
@@ -84,7 +95,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
             }
         }
     }
-    if(variant<0&&!every.empty()){std::sort(every.begin(),every.end(),std::greater<float>());printf("TOTAL tumble: %d takes, %zu ticks, worst %.1f cm, %d ticks over 12 cm (%d of them more than the blow itself explains), 1 in 100 over %.1f, median %.2f\n",takes,every.size(),worst,sharp,own,every[every.size()/100],every[every.size()/2]);}
+    if(variant<0&&!every.empty()){std::sort(every.begin(),every.end(),std::greater<float>());printf("TOTAL tumble: %d takes, %zu ticks, worst %.1f cm, %d ticks over 12 cm (%d of them more than the blow itself explains), 1 in 100 over %.1f, median %.2f, a forearm inside the chest on %d\n",takes,every.size(),worst,sharp,own,every[every.size()/100],every[every.size()/2],inside);}
     return worst<30?0:1;
 }
 }

@@ -325,7 +325,7 @@ static void syncKerb(const Tow &t){
                 held.under=[at=w.p](F3 q){return Route::height(at+V{q.x,0,q.z})-at.y-q.y;};
             }
             if(down||rising)onGround([at=w.p](F3 q){return float(Route::height(at+V{q.x,0,q.z})-at.y)-q.y;},down?-1:risen);
-            if(role==Kerb::Cane){extra.shape=Lady::figure().mesh;holdStick(w,t.kerb.sticks[i].tip,t.kerb.grudge[i]);}
+            if(role==Kerb::Cane){extra.shape=Lady::figure().mesh;extra.skirt=true;holdStick(w,t.kerb.sticks[i].tip,t.kerb.grudge[i]);}
             else if(role==Kerb::Sweeper){
                 auto &hold=broomHeld[i];const float goal=!down&&!rising;
                 hold=passed<0||passed>.25?goal:hold+std::clamp(goal-hold,-float(passed*5),float(passed*5));

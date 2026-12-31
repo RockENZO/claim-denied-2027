@@ -391,7 +391,7 @@ static void sync(){
             },down?-1:risen);
         }
         const bool lady=k==Golf::lady;auto turf=[](V p){return Golf::height(p);};
-        if(lady){extra.shape=Lady::figure().mesh;holdStick(w,g.stick.tip,w.grudge);}
+        if(lady){extra.shape=Lady::figure().mesh;extra.skirt=true;holdStick(w,g.stick.tip,w.grudge);}
         animateRunner(cameo,n,keeperCloth[k],nullptr,float(down?.9:rising?.45:std::max(w.alarm*.8,w.grudge>0?.5:0.)));extra={};
         if(lady){
             Elder::portrait(n,2,false,w,w.grudge,g.clock,away<14);

@@ -8,6 +8,8 @@
 
 [碰碰车坠楼边缘与背包手臂的前后对照](Parapet.jpg)左旧右新，同机位、同一拍。上两行是碰碰车弃车后挂在女儿墙上的人：旧版身体会钻进楼里，再被弹到半空，新版搭在墙沿上。第三行是下山翻滚：旧版手臂压进背包，新版从身侧绕过去。
 
+[摔倒时四肢连贯的前后对照](FollowSwing.jpg)每两行一组，上行旧版、下行新版，同机位，相邻两格隔 1/60 秒。上组是高尔夫弃车翻滚：旧版手臂沉进胸口，下一格从脑后冒出来，新版从身前挥过去，中间约 0.1 秒小臂仍贴着胸口、只露出手。下组是推车跃出后落地：旧版右小腿一格之内换到地上，新版逐格放下。
+
 [摔倒时背包与倒地路人的前后对照](Slump.jpg)左旧右新，同机位、同一拍。从上到下依次为下山和高尔夫的背包角色、街区两名行人、园子里倒地的人。手搭在背包外侧，不再插进去；鞋和手贴着地面，不再陷进去。
 
 [弃车、蹬地与脱手的前后对照](Handover.jpg)左四格为上一版，右四格为当前版，同机位、同一拍。从上到下依次为碰碰车弃车、高尔夫弃车、推车蹬地的脚踝、滑板脱手。碰碰车弃车先撑起身体、收腿，约 0.3 秒后才越过车头。
@@ -249,6 +251,9 @@ ffmpeg -framerate 20 -i .build/derby/%04d.jpg -frames:v 194 -an -c:v libx264 -cr
 "$app" --contact tumble shots dodgem 0 330 kit
 "$app" --contact tumble shots dodgem 0 354 kit
 "$app" --contact tumble shots hill 3 253 kit
+# FollowSwing.jpg, old above new. The TOTAL line also counts drawings with a forearm inside the chest.
+"$app" --contact tumble shots golf 6 356 frames kit
+"$app" --contact tumble shots bail 1 182 frames kit
 # Handover.jpg: fixed-lens stills of the moment a body lets go, .build/handover/. A performer number may follow.
 "$app" --contact handover dodgem   # or golf, kick, lid
 # Grips.jpg: tumbling bodies against the ground, and hands on the four handles. Exit 1 past the limits.
