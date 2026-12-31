@@ -163,7 +163,7 @@ static std::vector<Cast> crowd(){
 // The braking pose as drawn: how straight the dragged leg is, how high the braced foot sits, and how far the dragged
 // shoe is still pointing its toe down once the brake is on.
 struct Hang {
-    double knee=0,left=0,spare=0,hip=0,peel=0,high=0;int frames=0;
+    double knee=0,left=0,spare=0,hip=0,peel=0,high=0,caught=0,hover=0;int frames=0;
     static F3 at(int j){return rig[j].simdPosition+simd_act(rig[j].simdOrientation,restPos[j]*bodySize);}
     void take(const Game &g,int since){
         const F3 heel=at(7),ball=at(8);
@@ -171,7 +171,8 @@ struct Hang {
             // Slope of the shoe against its slope on level ground.
             static const float flat=[]{F3 d=restPos[8]-restPos[7];return std::atan2(-d.y,std::hypot(d.x,d.z));}();
             const F3 d=ball-heel;if(since>=6)peel=std::max(peel,double(std::atan2(-d.y,std::hypot(d.x,d.z))-flat));
-            high=std::max(high,double(heel.y)-.145*bodySize);
+            // At the press the foot is wherever the stride had it; what counts is how far up it still is 0.05 s later.
+            (since<6?caught:high)=std::max(since<6?caught:high,double(heel.y)-.145*bodySize);
         }
         if(g.hang()<.98)return;
         const F3 thigh=simd_normalize(at(5)-at(6)),shin=simd_normalize(heel-at(6));
@@ -180,8 +181,8 @@ struct Hang {
         frames++;
     }
     void tell(const char *mode)const{
-        if(frames)printf("            %s: dragged knee %.0f degrees, braced ankle %.1f cm up, hips %.1f cm, arms %.3f of full length",mode,knee/frames,left*100/frames,hip*100/frames,spare);
-        if(high>0)printf("; first 0.3 s: shoe toe-down %.0f degrees at most, ankle lifted %.1f cm",peel*180/M_PI,high*100);
+        if(frames)printf("            %s: dragged knee %.0f degrees, braced ankle %.1f cm up, hips %.1f cm, arms %.3f of full length, dragged shoe %.1f cm off the roof at most",mode,knee/frames,left*100/frames,hip*100/frames,spare,hover*100);
+        if(caught>0)printf("; first 0.3 s: shoe toe-down %.0f degrees at most, ankle caught %.1f cm up in mid-stride, %.1f cm after 0.05 s",peel*180/M_PI,caught*100,high*100);
         printf("\n");
     }
 };
@@ -199,7 +200,7 @@ static void photograph(SCNScene *scene,SCNNode *space,const Shot &shot,NSString 
     auto rep=[NSBitmapImageRep imageRepWithData:image.TIFFRepresentation];
     if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.93}]writeToFile:file atomically:YES])abort();
 }
-// Moments where a body changes hands, from cameras that do not move between builds. One per run: dodgem, golf, kick or lid.
+// Moments where a body changes hands, from cameras that do not move between builds. One per run: dodgem, golf, kick, lid or roof.
 static int handover(Play *view,const char *only,int cast){
     [NSFileManager.defaultManager createDirectoryAtPath:@".build/handover" withIntermediateDirectories:YES attributes:nil error:nil];
     view.scene=nil;motion.enabled=true;life.salt=721;life.cast=cast;wardrobe();auto space=[SCNNode node];
@@ -228,6 +229,23 @@ static int handover(Play *view,const char *only,int cast){
         for(int i=0;i<=242;i++)@autoreleasepool{
             match.step(game,0,false);if(i<230)continue;syncScene(game);space.position=xyz(game.cart);
             if(among(i,{234,237,238,241}))save(roofScene,{"kick",{1.5,.55,2.3},{.1,.25,1.5},26},i);
+        }
+    }
+    if(!strcmp(only,"roof")){
+        // Shoes, wheels and a fallen body from just above the roof: pushing, the first beats of the brake, the full hang, and after a bail.
+        for(bool bail:{false,true}){
+            match.reset(game,true);game.phase=match.rival.phase=Game::Drive;
+            for(int i=0;i<=(bail?900:360);i++)@autoreleasepool{
+                if(bail&&i==440)game.eject(true);
+                match.step(game,0,!bail&&i>=300);
+                const bool near=!bail&&among(i,{270,300,304,308,316,360}),lying=bail&&among(i,{640,900});if(!near&&!lying)continue;
+                syncScene(game);
+                // Contact shade belongs on the roof. Any higher and it draws a line across soles and wheels.
+                for(auto &lane:shadows)for(auto n:lane)assert(n.position.y<.025);
+                if(near){space.position=xyz(game.cart);save(roofScene,{"roof",{-1.9,.22,.75},{0,.22,.62},30},i);save(roofScene,{"roof-back",{.55,.5,2.4},{.05,.12,.6},26},i);}
+                if(near&&i==270){space.position=xyz(match.rival.cart);save(roofScene,{"roof-rival",{-1.9,.22,.75},{0,.22,.62},30},i);}
+                if(lying){V p=game.body[0];space.position=xyz({p.x,0,p.z});save(roofScene,{"roof-down",{-2.6,1.3,2.2},{0,.2,0},40},i);}
+            }
         }
     }
     if(!strcmp(only,"lid")){
@@ -275,7 +293,7 @@ static int run(Play *view,bool shots,const char *only,int k0=0,int n0=1){
                     if(i%2&&!shot)continue;
                     timed([&]{syncScene(game);});
                     scan(actor,cart,part,cartSolid,r);
-                    if(take)pose.take(game,take==1?i-300:-1);
+                    if(take){pose.take(game,take==1?i-300:-1);if(game.hang()>.98){Reading none;double low=9;scan(actor,cart,part,[&](Part k,V p,Reading&){if(k==Feet)low=std::min(low,p.y);},none);pose.hover=std::max(pose.hover,low);}}
                     if(shot)for(auto &s:{Shot{"side",{-2.6,1.05,.75},{0,.82,.62},38},Shot{"rear",{-1.0,1.5,2.9},{0,.85,.5},36}})
                         photograph(roofScene,cart,s,[NSString stringWithFormat:@".build/contact/%s-%s-%d-%s.jpg",takes[take],c.why,i,s.tag]);
                 }

@@ -79,22 +79,24 @@ struct Game {
     double skim()const{return ease(hang()*2.5);}
     // Sole of the braced shoe: toes tipped up against the upright while skidding. Long feet tip further, or they reach the basket.
     double brace()const{return (1.05+2.5*std::max(0.,stature-1))*ease(hang());}
-    // Sole of the dragged shoe: up on its heel, toes clear of the roof.
-    double heel()const{return .24*ease(hang());}
+    // Sole of the dragged shoe: nearly flat, toes just off the roof, so it fits under the rack.
+    double heel()const{return .08*ease(hang());}
     // Braking is one pose however it starts, as in the original: sat right down behind the cart with the back straight,
-    // arms level and stretched, left sole up on the rear post, right leg nearly straight with its heel dragging between the casters.
+    // arms level and stretched, left sole up on the rear post, right leg nearly straight with its shoe dragging
+    // between the casters, toes under the rack.
     double hang()const{return std::max(skid,ease(drag)*ease(ride));}
-    static constexpr double hangLean=-.12;
+    // Tall people sit up a little more, or their knees fold.
+    double hangLean()const{return -.20+.3*std::max(0.,stature-1);}
     V hangHips()const{
-        const double size=stature,high=.58*size;
-        const V spine=rotate(pose[1]-pose[0],.59-hangLean)*size;
+        const double size=stature,high=.56*size;
+        const V spine=rotate(pose[1]-pose[0],.59-hangLean())*size;
         // As far back as the arms allow, with a trace of bend left in the elbows.
         const double arm=.89*size*((pose[3]-pose[1]).len()+(pose[4]-pose[3]).len()),rise=high+spine.y-pose[4].y;
         return cart+V{0,high,pose[4].z+std::sqrt(std::max(.01,arm*arm-pose[4].x*pose[4].x-rise*rise))-spine.z};
     }
     V hangFoot(int i)const{
         const double size=stature;
-        return cart+(i?V{.12*size,.13*size,.30+.19*size+.2*std::max(0.,size-1)}:V{-.265,.33+.11*size-.1*std::max(0.,size-1),.486+.18*size});
+        return cart+(i?V{.12*size,.141*size,.256+.19*size+.1*std::max(0.,size-1)}:V{-.265,.33+.11*size-.1*std::max(0.,size-1),.486+.18*size});
     }
     // How far a point of a shoe is below the roof, or below the rack when it is over it. Drawing only.
     double below(V p)const{
@@ -191,7 +193,7 @@ struct Game {
         lean=.59+.21*crouchAmount+(.05+.05*back)*drive*(1-crouchAmount);
         if(mounted&&rest>0)lean-=.05*(1-on);
         if(mounted)lean+=(.5-lean)*on;
-        lean+=(hangLean-lean)*hang();
+        lean+=(hangLean()-lean)*hang();
     }
     void seat(){
         for(int i=0;i<11;i++)body[i]=cart+stance(i);

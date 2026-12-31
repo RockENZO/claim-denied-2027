@@ -34,7 +34,7 @@ static std::vector<Game> tape;
 static size_t cursor=0;
 static const Game& opponent(){return replay&&cursor<rivalTape.size()?rivalTape[cursor]:match.rival;}
 static const Marshal& crewman(){return replay&&cursor<crewTape.size()?crewTape[cursor]:match.marshal;}
-static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[11];
+static SCNNode *root,*cam,*cart,*head,*segments[10],*cargo[30],*shadows[2][11];
 static SCNCamera *showLens(){
     auto camera=[SCNCamera camera];
     camera.screenSpaceAmbientOcclusionIntensity=.74;
@@ -69,6 +69,17 @@ static void casterContacts(const Game &g,int lane){
         n.scale=xyz({.32+gap,.40+gap,1});
     }
 }
+// The dark under a shoe or a fallen body. These were solid discs 5 cm up, which cut a pale band through soles and wheels.
+static void bodyContacts(const Game &g,int lane){
+    for(int i=0;i<11;i++){
+        const V p=g.body[i];auto n=shadows[lane][i];const bool shoe=(i==8||i==10)&&g.phase!=Game::Fall&&!(g.phase==Game::Result&&!g.stopped);
+        const double gap=std::max(0.,p.y-(shoe?.145*g.stature:.12)),near=std::max(0.,1-gap/(shoe?.30:.55));
+        n.hidden=near<=0;if(n.hidden)continue;
+        n.position=xyz({p.x,.0175+.0004*i,p.z-(shoe?.075*g.stature:0)});
+        n.scale=xyz(shoe?V{.26+.5*gap,.46+.5*gap,1}:V{.50+.5*gap,.50+.5*gap,1});
+        n.opacity=(shoe?.62:.34)*near*near;
+    }
+}
 static void makeWorld(SCNView *view){
     SCNScene *scene=[SCNScene scene];root=scene.rootNode;roofScene=scene;
     view.scene=scene;view.antialiasingMode=SCNAntialiasingModeMultisampling4X;
@@ -99,7 +110,11 @@ static void makeWorld(SCNView *view){
         [rivalRoot addChildNode:rivalCargo[i]];
     }
     box(rivalRoot,{0,.007,-13},{.075,.005,32},0xeac797);
-    for(auto &n:shadows){n=node(root,[SCNSphere sphereWithRadius:.22],{},dark);n.scale=xyz({1,.018,1});n.opacity=.25;}
+    for(int lane=0;lane<2;lane++)for(int i=0;i<11;i++){
+        auto &n=shadows[lane][i];n=node(lane?rivalRoot:root,[SCNPlane planeWithWidth:1 height:1],{},0);
+        n.eulerAngles=xyz({-M_PI_2,0,0});n.castsShadow=NO;
+        auto m=n.geometry.firstMaterial;m.lightingModelName=SCNLightingModelConstant;m.diffuse.contents=Ledge::softSpot();Ledge::shadeOnly(m);
+    }
 }
 static void syncScene(const Game &g){
     [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
@@ -122,10 +137,7 @@ static void syncScene(const Game &g){
             rivalCargo[i].eulerAngles=xyz({0,other.crates[i].spin,0});
         }
     }
-    for(int i=0;i<11;i++){
-        shadows[i].position=xyz({g.body[i].x,.055,g.body[i].z});
-        shadows[i].opacity=.32*std::max(0.,1.-g.body[i].y);
-    }
+    bodyContacts(g,0);if(match.enabled)bodyContacts(opponent(),1);
     for(int i=0;i<30;i++){
         cargo[i].position=xyz(g.crates[i].p);
         cargo[i].eulerAngles=xyz(g.crates[i].hit?V{0,g.crates[i].spin,0}:V{});
@@ -742,7 +754,7 @@ int main(int argc,char**argv){@autoreleasepool{
     // And the hour the take is shot at.
     if(const char *at=getenv("CLAIMS_HOUR"))Dark::hourOverride=atoi(at)%24;
     if(argc>1&&!strcmp(argv[1],"--contact")){
-        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair] | --contact handover [dodgem|golf|kick|lid] [performer] | --contact crew [shots|bar|bail|brake|ride|feint]
+        // --contact [shots] [cart|car|lid|golf] [piece/pieces] | --contact jumps [bail|ride|hill|sling|spill|golf|dodgem|street|walk|chair] | --contact handover [dodgem|golf|kick|lid|roof] [performer] | --contact crew [shots|bar|bail|brake|ride|feint]
         bool shots=false;const char *only=nullptr;int k=0,n=1;
         for(int i=2;i<argc;i++)if(!strcmp(argv[i],"shots"))shots=true;else if(strchr(argv[i],'/'))sscanf(argv[i],"%d/%d",&k,&n);else only=argv[i];
         if(argc>2&&!strcmp(argv[2],"handover"))return Contact::handover(view,argc>3?argv[3]:"dodgem",argc>4?atoi(argv[4]):0);
