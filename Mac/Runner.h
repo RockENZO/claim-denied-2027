@@ -1214,9 +1214,11 @@ struct Stance {
         if(fresh){for(int i=0;i<14;i++)n.by[i]=by[i];n.on=true;return;}
         n.on=false;
         for(int i=0;i<14;i++){
-            const float step=(i<6?14:9)*std::max(h,0.f);   // radians a second, arms and legs
+            // An arm kept off a rucksack is pushed out on one picture and let back in on the next. A screen slower than the
+            // physics shows that as a whip of the hand, so there it goes two thirds of the way at a time, and no faster than 11.
+            const bool slow=h>1.5f/120&&i<6;const float step=(i<6?(slow?11:14):9)*std::max(h,0.f);   // radians a second, arms and legs
             const F3 off=Momentum::turnOf(Momentum::shortest(simd_mul(by[i],simd_conjugate(n.by[i]))));const float a=simd_length(off);
-            if(a>step)by[i]=simd_mul(Momentum::by(off*(step/a)),n.by[i]);
+            if(slow||a>step)by[i]=simd_mul(Momentum::by(off*std::min(slow?.65f:1.f,step/std::max(a,1e-6f))),n.by[i]);
             n.by[i]=by[i];n.on|=Momentum::angle(by[i])>1e-4f;
         }
         for(auto &l:limbs){

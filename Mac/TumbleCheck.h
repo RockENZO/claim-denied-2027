@@ -15,12 +15,22 @@ static bool buried(SCNNode *figure,float size){
     }
     return false;
 }
+// How deep the skin of a hiker's arms is inside the rucksack, metres, by the same rings of points that keep it out.
+static float packed(SCNNode *figure,float size){
+    float deep=0;if(look!=1||!independent(1))return 0;
+    for(auto &d:figures)if(d.node==figure)for(int s=0;s<2;s++)for(auto &q:Stance::sleeve(s,bulk)){
+        F3 p={};for(int j=0;j<4;j++)if(q.share[j]>0)p+=q.share[j]*(d.at[q.bone[j]]+simd_act(d.turn[q.bone[j]],(q.p-restPos[q.bone[j]])*size));
+        const F3 in=simd_act(simd_conjugate(d.turn[11]),p-d.at[11])/size+restPos[11];
+        deep=std::max(deep,std::min({in.x-sackLow.x,sackHigh.x-in.x,in.y-sackLow.y,sackHigh.y-in.y,in.z-sackLow.z,sackHigh.z-in.z})*size);
+    }
+    return deep;
+}
 struct Frame {int tick;F3 body[11],joint[24];simd_quatf turn[24];};
 // shotAt: seven stills, two ticks apart, round that tick. The camera follows the physics, which no drawing change can move.
 static int beat=1;   // ticks between drawings: 2 is what a 60 Hz screen shows
 static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=-1){
     if(shotAt>=0)[NSFileManager.defaultManager createDirectoryAtPath:@".build/tumble" withIntermediateDirectories:YES attributes:nil error:nil];
-    view.scene=nil;motion.enabled=true;life.salt=721;wardrobe();int turn=-1;std::vector<float> every;double worst=0;int inside=0;int sharp=0,takes=0,own=0;
+    view.scene=nil;motion.enabled=true;life.salt=721;wardrobe();int turn=-1;std::vector<float> every;double worst=0;int inside=0,laden=0;float deepest=0;int sharp=0,takes=0,own=0;
     // CLAIMS_TAKES=n: that many downhill or golf takes instead of the usual few, to tell a worse drawing from an unlucky route.
     const char *more=getenv("CLAIMS_TAKES");
     for(auto &e:events)for(int v=0;v<(more&&(!strcmp(e.name,"hill")||!strcmp(e.name,"golf"))?atoi(more):e.variants);v++){
@@ -30,6 +40,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
         Contact::Snap s;std::vector<Frame> kept;std::array<V,11> one{},two{};int seen=0;std::map<int,double> jolt;bool street=!strcmp(e.name,"street");
         auto shot=[&](SCNNode *figure,const std::array<V,11> &body,int i){
             s.take(figure,i);inside+=buried(figure,street?1:float(life.performer().stature()));
+            const float in=packed(figure,street?1:float(life.performer().stature()));laden+=in>.02f;deepest=std::max(deepest,in);
             // How hard the physics itself changed speed on the same tick: a real blow, not the drawing.
             double hit=0;if(seen>1)for(int k=0;k<11;k++)hit=std::max(hit,(body[k]-one[k]*2+two[k]).len()*100);
             two=one;one=body;seen++;jolt[i]=hit;
@@ -95,7 +106,7 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
             }
         }
     }
-    if(variant<0&&!every.empty()){std::sort(every.begin(),every.end(),std::greater<float>());printf("TOTAL tumble: %d takes, %zu ticks, worst %.1f cm, %d ticks over 12 cm (%d of them more than the blow itself explains), 1 in 100 over %.1f, median %.2f, a forearm inside the chest on %d\n",takes,every.size(),worst,sharp,own,every[every.size()/100],every[every.size()/2],inside);}
+    if(variant<0&&!every.empty()){std::sort(every.begin(),every.end(),std::greater<float>());printf("TOTAL tumble: %d takes, %zu ticks, worst %.1f cm, %d ticks over 12 cm (%d of them more than the blow itself explains), 1 in 100 over %.1f, median %.2f, a forearm inside the chest on %d, an arm over 2 cm inside the rucksack on %d (deepest %.1f cm)\n",takes,every.size(),worst,sharp,own,every[every.size()/100],every[every.size()/2],inside,laden,deepest*100);}
     return worst<30?0:1;
 }
 }

@@ -2132,7 +2132,7 @@ int main(int argc,char**argv){@autoreleasepool{
             // --hill-take opening [side|front|rear]: the countdown, the boot and the way down, as the player sees it or from a camera nailed to the rock.
             const char *from=argc>3?argv[3]:"";const bool nailed=*from;auto spot=[SCNNode node];spot.position=xyz({0,2.0,-.1});
             [view selectEvent:20];int shot=0;motion.enabled=true;motion.reveal=0;if(nailed)view.scene=nil;
-            for(int tick=0;tick<=336+250;tick++){
+            for(int tick=0;tick<=336+430;tick++){
                 if(tick==336)[view action:49];
                 hill.step(0,0);if(tick<336)Booth::slate=tick/120.;
                 if(tick<336?tick%28:(tick-336)%(tick<336+120?6:12))continue;

@@ -44,17 +44,22 @@ static void normals(NSMutableData *data,const Weld &w0){
 template<size_t N,class Paint> static void overpaint(NSBitmapImageRep *out,const std::vector<std::array<float,N>> &zone,Paint paint){
     const int W=int(out.pixelsWide),H=int(out.pixelsHigh);uint8_t *px=out.bitmapData;const size_t tris=runnerFaces.length/12;
     auto src=(const float*)sourceData.bytes;auto idx=(const uint32_t*)runnerFaces.bytes;const std::vector<uint8_t> scan(px,px+4*size_t(W)*H);
-    std::vector<uint8_t> done(size_t(W)*H,0);
+    std::vector<uint8_t> done(size_t(W)*H,0);std::vector<float> gap(size_t(W)*H,9);
     bands(H,[&](int top,int end){for(size_t t=0;t<tris;t++){
         const uint32_t *f=idx+3*t;const float *a=src+13*f[0],*b=src+13*f[1],*c=src+13*f[2];
         float ax=a[6]*W,ay=a[7]*H,bx=b[6]*W,by=b[7]*H,cx=c[6]*W,cy=c[7]*H,area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax);if(std::abs(area)<1e-9f)continue;
-        // Two texels over the edge, so filtering at a seam finds the new colour.
-        float grow=std::min(1.5f,2.2f*(std::hypot(bx-ax,by-ay)+std::hypot(cx-bx,cy-by)+std::hypot(ax-cx,ay-cy))/3/std::abs(area));
+        // Two texels over the edge, so filtering at a seam finds the new colour. The nearest triangle has the say there: some are
+        // too thin to hold the middle of any texel, and whichever came first used to leave specks of skin along the sleeves.
+        const float tall[]={std::abs(area)/std::max(1e-4f,std::hypot(cx-bx,cy-by)),std::abs(area)/std::max(1e-4f,std::hypot(ax-cx,ay-cy)),std::abs(area)/std::max(1e-4f,std::hypot(bx-ax,by-ay))};
         int x0=std::max(0,int(std::min({ax,bx,cx}))-2),x1=std::min(W-1,int(std::max({ax,bx,cx}))+3),y0=std::max(top,int(std::min({ay,by,cy}))-2),y1=std::min(end-1,int(std::max({ay,by,cy}))+3);
         for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
             float sx=x+.5f,sy=y+.5f,w0=((bx-sx)*(cy-sy)-(by-sy)*(cx-sx))/area,w1=((cx-sx)*(ay-sy)-(cy-sy)*(ax-sx))/area,w2=1-w0-w1;
-            float low=std::min({w0,w1,w2});auto &mark=done[size_t(y)*W+x];
-            if(low<-grow||mark==2||(mark==1&&low<-.001f))continue;
+            float low=std::min({w0,w1,w2});auto &mark=done[size_t(y)*W+x];if(mark==2)continue;
+            if(low<-.001f){
+                const float out=std::max({-w0*tall[0],-w1*tall[1],-w2*tall[2]});auto &best=gap[size_t(y)*W+x];
+                if(out>2.2f||out>=best)continue;
+                best=out;w0=std::max(0.f,w0);w1=std::max(0.f,w1);w2=std::max(0.f,w2);const float all=w0+w1+w2;w0/=all;w1/=all;w2/=all;
+            }
             std::array<float,N> z;for(size_t k=0;k<N;k++)z[k]=std::clamp(w0*zone[f[0]][k]+w1*zone[f[1]][k]+w2*zone[f[2]][k],0.f,1.f);
             const size_t at=4*(size_t(y)*W+x);std::copy_n(&scan[at],3,px+at);
             paint(px+at,z,w0*F3{a[0],a[1],a[2]}+w1*F3{b[0],b[1],b[2]}+w2*F3{c[0],c[1],c[2]});mark=low>=-.001f?2:1;

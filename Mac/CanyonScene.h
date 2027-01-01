@@ -10,6 +10,7 @@ static SCNNode *pennants[3][2];
 static SCNNode *obstacles[19],*dust[18],*contactShade;
 #include "YardScene.h"
 #include "Ledge.h"
+#include "Scrub.h"
 static SCNGeometry *landscape(){
     std::vector<SCNVector3> pts,normals;
     std::vector<float> rgba;
@@ -56,16 +57,13 @@ static void makeValley(bool flat){
     sun.orthographicScale=13;sun.shadowMapSize=CGSizeMake(2048,2048);
     auto fill=node(stage,nil,{},0);fill.light=[SCNLight light];fill.light.type=SCNLightTypeAmbient;
     fill.light.intensity=610;fill.light.color=rgb(0xc6dafa);
-    if(!flat){[stage addChildNode:[SCNNode nodeWithGeometry:landscape()]];Ledge::make(stage);}
+    if(!flat){[stage addChildNode:[SCNNode nodeWithGeometry:landscape()]];Ledge::make(stage);Scrub::make(stage);}
     SCNMaterial *granite=nil;
     if(flat){makeYard(stage);fill.light.intensity=740;sun.intensity=1420;sunlight.position=xyz({-19,30,21});[sunlight lookAt:xyz({0,0,0})];sun.orthographicScale=24;sun.shadowMapSize=CGSizeMake(4096,4096);}
     else{
         auto face=skin(@"rock_face_01_diff_1k",@"rock_face_01_nor_gl_1k");
         granite=skin(@"namaqualand_boulder_03_diff_1k",@"namaqualand_boulder_03_nor_gl_1k");
         face.doubleSided=YES;granite.doubleSided=YES;
-        auto scrub=[SCNNode node];
-        for(int j=0;j<3;j++)
-            prop(scrub,[NSString stringWithFormat:@"Shrub%d",j],skin(@"wild_rooibos_bush_diff_1k",nil,j==2?nil:@"wild_rooibos_bush_opacity"));
         for(int i=0;i<56;i++){
             double side=i%2?1:-1,z=5.-i*2.65,x=side*(13+i*11%4);
             double h=Canyon::ground(side*9,z,false);
@@ -93,13 +91,6 @@ static void makeValley(bool flat){
                 V loc={px,Canyon::ground(px,pz,flat),pz};
                 auto rock=prop(stage,@"Boulder",granite,loc);
                 rock.scale=xyz({scale,scale*.68,scale*1.3});rock.eulerAngles=xyz({0,i+k*.65,0});
-                if(k==0){
-                    auto plant=[scrub clone];[stage addChildNode:plant];
-                    double sz=1.1+.85*cos(i*19);
-                    double lateral=side*(7.8+.53*sin(i));
-                    plant.position=xyz({lateral,Canyon::ground(lateral,pz-1,flat)-.04,pz-1});
-                    plant.eulerAngles=xyz({0,i*2.39,0});plant.scale=xyz({sz,sz,sz});
-                }
             }
         }
     }
@@ -183,8 +174,9 @@ static void syncHill(){
         extra.ground=toGround;extra.from=&crouched;extra.keep=float(leaving);
     }
     extra.strapped=c.cradled();
+    if(!c.sling&&!c.perched()&&c.state==Canyon::Flying)extra.armStep=.2f;   // about 11 degrees per drawing, as on the golf course
     animateRunner(pose,hero,fabric,nullptr,c.perched()?Ledge::dread(c):strain);extra=Extra{};held={};
-    if(!c.sling)Ledge::sync(c);
+    if(!c.sling){Ledge::sync(c);Scrub::sync(c,onAir()>.5);}
     V hip=c.man.body[0],p=hip;
     if(c.sling)syncYard(c);
     double h=c.sling?Yard::surfaceAt(p.x,p.z):Canyon::floor(p.x,p.z);
@@ -196,7 +188,7 @@ static void syncHill(){
     contactShade.scale=xyz({.62,1,.8});contactShade.opacity=c.sling&&!Yard::inPool(p.x,p.z)&&!Yard::inPond(p.x,p.z)?std::clamp(.39-(p.y-h)*.24,0.,.36):0;
     for(int i=0;i<18;i++){
         auto n=dust[i];double age=c.time-c.last-.008*i;
-        n.hidden=age<0||age>.51||c.zone<0||(c.sling&&(c.wet||c.hitLocation.y>.45));
+        n.hidden=!c.sling||age<0||age>.51||c.zone<0||c.wet||c.hitLocation.y>.45;
         if(n.hidden)continue;
         double strength=std::clamp(c.hitSpeed/8.,.25,1.4);
         V q=c.hitLocation+c.hitVelocity*(.09*age)+V{sin(i*12.)*age*1.7,age*(1.+.4*sin(i)),cos(i*4.)*age*1.6}*strength;
@@ -225,8 +217,11 @@ static void syncHill(){
     }
     if(c.sling)filmYard(c);
     else{
-        lens.position=xyz(eye);lens.camera.fieldOfView=32+12*coming;
-        [lens lookAt:xyz({p.x+1.65*std::sin(turn),p.y-.55*coming-.25*(1-coming),p.z+.25*(1-coming)-1.65*coming*std::cos(turn)}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+        // Until the boot is off him the camera stands back and higher, as the original's does: the whole slab with what grows round
+        // it, the first boulders, the red rock and the way down, and both men clear of each other.
+        const double back=1-coming;eye.y+=2.4*back;eye.z+=1.2*back;
+        lens.position=xyz(eye);lens.camera.fieldOfView=40+4*coming;
+        [lens lookAt:xyz({p.x+1.65*std::sin(turn),p.y-.55*coming-.95*back,p.z-1.95*back-1.65*coming*std::cos(turn)}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
     }
     Cutaway::film(lens,valley.rootNode,hero);
     distant.position=lens.position;sunlight.position=xyz((c.sling?V{p.x*.5,0,p.z-5}:p)+(c.sling?V{-19,30,21}:V{-9,12,4}));

@@ -97,16 +97,13 @@ static void make(SCNNode *stage){
         i++;
     }
     [stage addChildNode:fused(set)];road(stage);
-    // What the weather has left on the slab, and what grows round it.
+    // What the weather has left on the slab. What grows round it is in Scrub.h.
     auto grit=skin(@"namaqualand_boulder_03_diff_1k",@"namaqualand_boulder_03_nor_gl_1k");auto rubble=[SCNNode node];
     for(int k=0;k<46;k++){
         double x=.5+2.7*std::sin(k*2.4)*std::sqrt((k+4)/50.),z=1.7+2.2*std::cos(k*2.4)*std::sqrt((k+4)/50.),s=.018+.05*std::pow(.5+.5*std::sin(k*7.7),3);
         if(Canyon::inside(x,z)<.10||(std::abs(x)<.75&&z<2.6))continue;
         auto n=prop(rubble,@"Boulder",grit,{x,Canyon::slab+s*.15,z});n.scale=xyz({s,s*.6,s*1.2});n.eulerAngles=xyz({0,k*1.9,0});
     }
-    constexpr double brush[][3]={{-2.35,.35,.62},{-2.75,1.7,.85},{3.55,.35,.7},{3.75,1.9,.9},{2.3,-.95,.42},{-1.75,-.55,.38}};
-    for(int k=0;k<6;k++)for(int j=0;j<3;j++){auto n=prop(rubble,[NSString stringWithFormat:@"Shrub%d",j],skin(@"wild_rooibos_bush_diff_1k",nil,j==2?nil:@"wild_rooibos_bush_opacity"),{brush[k][0],Canyon::ground(brush[k][0],brush[k][1])-.03,brush[k][1]});
-        double s=brush[k][2];n.scale=xyz({s,s,s});n.eulerAngles=xyz({0,k*2.1,0});}
     [stage addChildNode:fused(rubble)];
     boss=node(stage,nil,{0,Canyon::slab,0},0);boss.name=@"boss";
     if(!overalls){overalls=[fabric copy];overalls.shaderModifiers=nil;overalls.multiply.contents=NSColor.whiteColor;overalls.diffuse.contents=Stagehand::figure(true).paint;overalls.normal.intensity=.3;}
