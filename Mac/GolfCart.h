@@ -202,6 +202,23 @@ static void settle(SCNNode *driver,double size){
     const int files=fit.sole<.02?0:std::min(3,int(std::ceil(fit.sole/.055)));
     for(int k=0;k<3;k++){binders[k].hidden=k>=files;if(k>=files)continue;double thick=fit.sole/files;binders[k].position=xyz({seatX+(k==1?.008:-.004),floorY+k*thick,fit.ball});binders[k].scale=xyz({1,thick,1});}
 }
+// The shortest way out of the bodywork for a leg that is leaving through the doorway, in cart space.
+static V berth(V p){
+    const double x=std::abs(p.x),side=p.x<0?-1:1;
+    if(x>.7575||p.z<-1.3||p.z>1.28||p.y>.985||p.y<0)return {};
+    // Front mudguard with the wheel in it: back inside, back into the doorway, over it, or on outward.
+    const double back=Golf::guard(std::max(.34,p.y))-p.z,over=.985-p.y;
+    if(x>.5385&&back>0){
+        const double in=x-.5385,out=.7575-x,by=std::min({in,out,back,over});
+        return by==in?V{-side*in,0,0}:by==out?V{side*out,0,0}:by==back?V{0,0,back}:V{0,over,0};
+    }
+    // Cowl and dash in front of the feet.
+    if(x<=.5385&&p.z<-.722)return p.y>.32?over<-.722-p.z?V{0,over,0}:V{0,0,-.722-p.z}:V{};
+    // Seat and side panel: up over them, or off the front edge.
+    if(x>.68&&p.z>-.15&&p.z<.30){const double up=(p.z<0?.68:.705)-p.y,out=.7575-x;return up<=0?V{}:up<out?V{0,up,0}:V{side*out,0,0};}
+    if(x<.67&&p.z>-.12&&p.z<.34){const double up=roll(p.z)-.02-p.y,ahead=p.z+.12;return up<=0?V{}:up<ahead?V{0,up,0}:V{0,0,-ahead};}
+    return {};
+}
 // How far a point has gone into the bodywork, with the name of the part.
 template<class F> static void solids(V p,F hit){
     struct Part {V lo,hi;const char *name;};

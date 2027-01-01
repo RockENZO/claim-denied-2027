@@ -283,12 +283,21 @@ struct Golf {
         const double back=guard(q.y-(foot?.06:0))+r+toe-q.z,over=.985+r-q.y,out=.7555+(foot?.16*man.stature:r)-std::abs(q.x),up=bench+r+(foot?.02*man.stature:0)-q.y,ahead=q.z+.14+r;
         V n{};double by=0;
         if(out<=0||q.z<-1.2)return;
-        if(back>0&&over>0&&std::abs(q.x)>.54-r){by=std::min({out,back,over});n=by==out?V{q.x<0?-1.:1.,0,0}:by==back?V{0,0,1}:V{0,1,0};}
+        // From the cab the mudguard is a wall first: the shoe slides back along its inner face until it is past the edge.
+        const double in=std::abs(q.x)+(foot?.055*man.stature:r)-.5405;
+        if(back>0&&over>0&&in>0){by=std::min({out,back,over,in});n=by==in?V{q.x<0?1.:-1.,0,0}:by==out?V{q.x<0?-1.:1.,0,0}:by==back?V{0,0,1}:V{0,1,0};}
         // Drawn back too far, they would go into the seat: up over the cushion, or forward off its edge.
         else if(foot&&up>0&&ahead>0&&q.z<.4){by=std::min(up,ahead);n=by==up?V{0,1,0}:V{0,0,-1};}
         else return;
         n=world(n)-world({});V v=(p-man.prev[i])*(1/dt);
         p=p+n*std::min(by,.012);man.prev[i]=p-(v+n*std::max(0.,dot(vel-v,n)))*dt;
+    }
+    // The seat back behind whoever is getting up: the hips go no further into it than they sat, the shoulders 3 cm.
+    void upright(int i){
+        V &p=man.body[i];V q=local(p);const double most=i?.13-.05*man.stature:.1;
+        if(q.z<=most||std::abs(q.x)>.70||q.y>1.45||q.z>.5)return;
+        V n=world({0,0,-1})-world({}),v=(p-man.prev[i])*(1/dt);
+        p=p+n*std::min(q.z-most,.012);man.prev[i]=p-(v+n*std::max(0.,dot(vel-v,n)))*dt;
     }
     // Arms are held, not hung: until something hits them the elbows stay bent. Pulls a hand in toward its own shoulder.
     void hold(double strength){
@@ -722,6 +731,7 @@ struct Golf {
             for(size_t k=0;k<folded.size();k++)man.constrain(braces[k],.22,folded[k]+(man.stature*(pose[braces[k].b]-pose[braces[k].a]).len()-folded[k])*unfold);
             if(tense>0)hold(.12*tense);
             man.jointLimits();man.torsoContacts();
+            if(age<.3&&!ejected&&std::abs(roll)<=.5)for(int i=0;i<2;i++)upright(i);
             if(age<.45&&std::abs(roll)<=.5)for(int i=7;i<11;i++)clear(i);
             for(int i=0;i<11;i++){
                 V &p=man.body[i];double r=man.stature*(i==2?.183:i<2?.15:.09);
@@ -734,8 +744,9 @@ struct Golf {
                 }
                 if(std::abs(roll)<=.5){
                 V local=p-pos;
-                double headroom=1.947-dot(local,roofUp);
-                if(age<.35&&headroom<r&&std::abs(dot(local,roofSide))<.89&&std::abs(dot(local,roofBack))<1.26){
+                // The head is drawn a little above its joint, and has to be all the way out before it may come up past the edge.
+                double headroom=1.947-(i==2?.05*man.stature:0)-dot(local,roofUp);
+                if(age<.35&&headroom<r&&std::abs(dot(local,roofSide))<.89+(i==2?.2:0)&&std::abs(dot(local,roofBack))<1.26){
                     V v=(p-man.prev[i])*(1/dt);
                     p=p-roofUp*(r-headroom);
                     man.prev[i]=p-(v-roofUp*std::max(0.,dot(v-vel,roofUp)))*dt;

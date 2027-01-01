@@ -1,5 +1,6 @@
 #include "../Unreal/Source/Claims/Golf.h"
 #include "GolfCart.h"
+#include "Spray.h"
 static bool golf=false;
 static Golf roundGolf;
 static GolfTape golfTape;
@@ -7,7 +8,7 @@ namespace Links {
 static SCNScene *scene;
 static SCNNode *grove[std::size(Golf::trees)],*markers[std::size(Golf::stamps)];
 static SCNNode *patches[4],*lake;
-static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6][10],*keepers[Golf::crowd],*caps[Golf::crowd],*ladySkirt,*ladyStick,*ladyShade;
+static SCNNode *splinters[9][6],*balls[3],*shellNodes[3][8],*rings[6],*spray[6],*keepers[Golf::crowd],*caps[Golf::crowd],*ladySkirt,*ladyStick,*ladyShade;
 static SCNMaterial *keeperCloth[Golf::crowd];
 static SCNNode *setNodes[Golf::setCount],*blockNodes[Golf::setCount][Golf::blockCount],*dustNodes[8][9];
 static WalkerShade keeperShade[Golf::crowd];
@@ -31,7 +32,7 @@ static void veil(SCNNode *n){
         m.shaderModifiers=all;
     }}];
 }
-static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*boards[9],*pins[Golf::pinCount],*shadow,*splash[16];
+static SCNNode *lens,*dome,*sun,*horizon,*car,*driver,*boards[9],*pins[Golf::pinCount],*shadow,*wake;
 // Offline captures can hold the lens on a spot instead of chasing the cart.
 static bool fixedLens=false;static V fixedEye,fixedAt;
 static const Golf &current(){return replay?golfTape.shown:roundGolf;}
@@ -186,7 +187,7 @@ static void make(){
         patch=slab(root,{},.85,1.02,m);
     }
     shadow=oval(root,{}, {1.07,.014,1.58},blackInk);shadow.opacity=.32;shadow.castsShadow=NO;
-    for(auto &n:splash)n=oval(root,{},{.048,.09,.05},0xb5e0e3);
+    wake=Spray::wake(root);
     int i=0;
     for(auto at:Golf::signs){
         for(int j=0;j<6;j++)splinters[i][j]=box(root,{}, {.34,1.09,.065},j%3?0xfce5bd:0xb12639);
@@ -251,8 +252,7 @@ static void make(){
         puff=[SCNNode nodeWithGeometry:plane];[root addChildNode:puff];puff.constraints=@[facing];puff.hidden=YES;puff.castsShadow=NO;puff.renderingOrder=10;
     }
     for(int k=0;k<6;k++){
-        rings[k]=node(root,[SCNTorus torusWithRingRadius:1 pipeRadius:.035],{},0xe6f6f6);rings[k].hidden=YES;rings[k].castsShadow=NO;
-        for(int j=0;j<10;j++){spray[k][j]=oval(root,{},{.05,.09,.05},0xd8eeef);spray[k][j].hidden=YES;spray[k][j].castsShadow=NO;}
+        rings[k]=Spray::ripple(root);spray[k]=Spray::crown(root);
     }
     // Groundskeepers in blue with caps, members in polo shirts.
     static const float shirts[Golf::crowd][3]={{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.15f,.27f,.62f},{.93f,.80f,.30f},{.80f,.27f,.33f},{0,0,0},{.17f,.24f,.22f}};
@@ -341,11 +341,8 @@ static void sync(){
         auto &s=g.splashes[k];double age=g.clock-s.time;bool on=s.time>0&&age>=0&&age<1.6;
         rings[k].hidden=!on;
         if(on){double r=.25+age*(.9+.05*s.size);rings[k].position=xyz({s.at.x,.015,s.at.z});rings[k].scale=xyz({r,1,r});rings[k].opacity=.65*(1-age/1.6);}
-        for(int j=0;j<10;j++){
-            auto n=spray[k][j];double a=j*.628+k,out=(.2+.07*s.size)*(.7+.3*sin(j*3.1)),lift=1.2+.32*s.size*(.6+.4*cos(j*2.3));
-            V q={s.at.x+cos(a)*out*age*2.2,lift*age-4.9*age*age,s.at.z+sin(a)*out*age*2.2};
-            n.hidden=!on||q.y<-.02;if(!n.hidden){n.position=xyz(q);double z=.8+.05*s.size;n.scale=xyz(V{.05,.09,.05}*z);}
-        }
+        spray[k].hidden=!on;
+        if(on){spray[k].position=xyz({s.at.x,0,s.at.z});spray[k].opacity=std::min(1.,age*25)*(1-Game::ease((age-1)/.6));Spray::set(spray[k],age,s.size,0,0);}
     }
     for(int i=0;i<Golf::pinCount;i++){
         bool struck=g.flags&(1u<<i);
@@ -359,11 +356,8 @@ static void sync(){
         double scale=1-Golf::smooth((t-.62)/.38);
         pins[i].scale=xyz({scale,scale,scale});
     }
-    for(int i=0;i<16;i++){
-        auto n=splash[i];double t=fmod(i*.183+g.clock*2.7,1.);
-        n.hidden=p.y>=0||g.vel.len()<1;
-        n.position=xyz(p+g.right()*((i%2?1:-1)*(.77+t*.54))-g.vel*(t*.22)+V{0,.38+2.3*t*(1-t),0});
-    }
+    wake.hidden=p.y>=0||g.vel.len()<1;
+    if(!wake.hidden){wake.position=xyz({p.x,0,p.z});wake.eulerAngles=xyz({0,-g.yaw,0});Spray::set(wake,std::fmod(g.clock,64),dot(g.vel,g.right()),dot(g.vel,g.forward()),0);}
     static Game cameo;
     for(int k=0;k<Golf::crowd;k++){
         auto &w=g.people[k];auto n=keepers[k];bool down=w.state==Golf::Person::Down,rising=w.state==Golf::Person::Rise;
@@ -424,7 +418,9 @@ static void sync(){
         // a folded elbow on contact. The shoulders still travel with the torso.
         extra.armStep=.267f; // about 15 degrees per drawing
         extra.whole=true;
-        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.armStep=0;extra.ground=nullptr;extra.whole=false;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
+        const double near=std::abs(g.roll)<=.5?1-Game::ease((g.age-.45)/.15):0;
+        if(near>0)extra.berth=[&g,near](F3 p){V d=Buggy::berth(g.local({p.x,p.y,p.z}));return d.len()>0?point(g.world(d)-g.world({}))*float(near):F3{};};
+        driver.simdTransform=matrix_identity_float4x4;animateRunner(actor,driver,fabric,nullptr,strain);extra.berth=nullptr;extra.armStep=0;extra.ground=nullptr;extra.whole=false;extra.grab(0,0);extra.limp=-1;extra.seated=0;extra.from=nullptr;extra.keep=0;
     }
     double follow=Game::ease(g.age/.48);
     V front={sin(g.cam),0,-cos(g.cam)};

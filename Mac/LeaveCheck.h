@@ -43,7 +43,7 @@ template<class F> static void body(V p,F hit){
     Buggy::solids(p,[&](double d,const char *name){if(strcmp(name,"cowl")&&strcmp(name,"tray"))hit(d,name);});
     hit(Buggy::rimDepth(p),"steering wheel");
 }
-struct Tally {double deep[Contact::PartCount]={};const char *where[Contact::PartCount]={};int tick[Contact::PartCount]={},bad=0,legs=0,frames=0;double straight[2]={},flat[2]={};};
+struct Tally {double deep[Contact::PartCount]={};const char *where[Contact::PartCount]={};int tick[Contact::PartCount]={},bad=0,legs=0,panels=0,rim=0,frames=0;double body=0;double straight[2]={},flat[2]={};};
 static int run(Play *view,int who,bool builds,int beat,bool trace,int k0,int n0){
     view.scene=nil;motion.enabled=true;life.salt=721;Tally all;int turn=-1;
     auto crew=Falls::bodies();if(!builds)crew={Contact::Cast{std::max(0,who),"chosen"}};
@@ -55,16 +55,21 @@ static int run(Play *view,int who,bool builds,int beat,bool trace,int k0,int n0)
             if(i==at)roundGolf.bail();roundGolf.step(.3*sin(i*.01),1);
             if(i<at-2||(i-at)%beat)continue;
             Links::sync();if(i<at)continue;
-            auto s=Falls::drawn(Links::driver);auto in=simd_inverse(Links::car.simdWorldTransform);double now=0,leg=0;const char *what="";
+            auto s=Falls::drawn(Links::driver);auto in=simd_inverse(Links::car.simdWorldTransform);double now=0,leg=0,panel=0;const char *what="";
             for(size_t k=0;k<s.p.size();k+=2){
                 F3 q=simd_mul(in,simd_make_float4(s.p[k],1)).xyz;const int p=part[k];
                 body({q.x,q.y,q.z},[&](double d,const char *name){
                     // Someone sitting is let into the cushion by as much as the driving check allows.
                     if(d<=0)return;if(d>t.deep[p]){t.deep[p]=d;t.where[p]=name;t.tick[p]=i-at;}
                     now=std::max(now,d);if((p==Contact::Legs||p==Contact::Feet)&&d>leg){leg=d;what=name;}
+                    if((p==Contact::Legs||p==Contact::Feet)&&strcmp(name,"steering wheel"))panel=std::max(panel,d);
                 });
             }
-            t.frames++;t.bad+=now>.01;t.legs+=leg>.01;auto &lead=leadOf(Links::driver);double bend[2];
+            // Skin meets the rim only at its thin tube. Whether a whole thigh has it inside shows in the bones.
+            auto &limbs=leadOf(Links::driver).joints;bool ringed=false;
+            for(int b:{1,2,5,6})for(int k=0;k<=12;k++){F3 a=simd_mul(in,simd_make_float4(simd_mix(limbs[b],limbs[b+1],k/12.f),1)).xyz;ringed|=Buggy::rimDepth({a.x,a.y,a.z})>.0155-.045;}
+            t.rim+=ringed;
+            t.frames++;t.bad+=now>.01;t.legs+=leg>.01;t.panels+=panel>.01;t.body=std::max(t.body,panel);auto &lead=leadOf(Links::driver);double bend[2];
             for(int a=0;a<2;a++){
                 auto &j=lead.joints;F3 u=simd_normalize(j[14+8*a]-j[13+8*a]),f=simd_normalize(j[15+8*a]-j[14+8*a]);bend[a]=std::acos(std::clamp(simd_dot(u,f),-1.f,1.f))*180/M_PI;
                 t.straight[a]+=bend[a];t.flat[a]+=bend[a]<20;
@@ -73,15 +78,17 @@ static int run(Play *view,int who,bool builds,int beat,bool trace,int k0,int n0)
                 auto to=[&](F3 p){return simd_mul(in,simd_make_float4(p,1)).xyz;};
                 printf("  %2d legs %4.1f %-10s elbows %3.0f %3.0f |",i-at,leg*100,what,bend[0],bend[1]);
                 for(int j:{0,2,3,6,7}){F3 q=to(lead.joints[j]);printf(" %5.2f %4.2f %5.2f |",q.x,q.y,q.z);}
-                printf(" physics feet");for(int j:{8,10}){F3 q=to(point(roundGolf.man.body[j]));printf(" %5.2f %4.2f %5.2f |",q.x,q.y,q.z);}printf("\n");
+                {F3 h=to(lead.joints[16]),c=to(lead.head);printf(" neck %5.2f %4.2f %5.2f head %5.2f %4.2f %5.2f |",h.x,h.y,h.z,c.x,c.y,c.z);}
+                printf(" physics neck, feet");for(int j:{2,8,10}){F3 q=to(point(roundGolf.man.body[j]));printf(" %5.2f %4.2f %5.2f |",q.x,q.y,q.z);}printf("\n");
             }
         }
         printf("leave %-10s %2d | legs in the cart %2d of %d, anything %2d |",c.why,v,t.legs,t.frames,t.bad);
         for(int k=0;k<Contact::PartCount;k++)if(t.deep[k]>.005)printf(" %s %.1f (%s, %d)",Contact::partNames[k],t.deep[k]*100,t.where[k],t.tick[k]);
         printf(" | elbows bent %.0f and %.0f degrees, nearly straight %.0f and %.0f ticks\n",t.straight[0]/t.frames,t.straight[1]/t.frames,t.flat[0],t.flat[1]);fflush(stdout);
         for(int k=0;k<Contact::PartCount;k++)if(t.deep[k]>all.deep[k]){all.deep[k]=t.deep[k];all.where[k]=t.where[k];}
-        all.legs+=t.legs;all.bad+=t.bad;all.frames+=t.frames;for(int a=0;a<2;a++){all.straight[a]+=t.straight[a];all.flat[a]+=t.flat[a];}
+        all.legs+=t.legs;all.bad+=t.bad;all.panels+=t.panels;all.rim+=t.rim;all.body=std::max(all.body,t.body);all.frames+=t.frames;for(int a=0;a<2;a++){all.straight[a]+=t.straight[a];all.flat[a]+=t.flat[a];}
     }
+    printf("Apart from the steering wheel: legs deeper than 1 cm in %d frames, at most %.1f cm; the rim right inside a leg in %d\n",all.panels,all.body*100,all.rim);
     printf("TOTAL leave: legs deeper than 1 cm in %d of %d frames, anything %d;",all.legs,all.frames,all.bad);
     for(int k=0;k<Contact::PartCount;k++)printf(" %s %.1f",Contact::partNames[k],all.deep[k]*100);
     printf(" cm; elbows bent %.1f and %.1f degrees, nearly straight in %.0f and %.0f\n",all.straight[0]/all.frames,all.straight[1]/all.frames,all.flat[0],all.flat[1]);

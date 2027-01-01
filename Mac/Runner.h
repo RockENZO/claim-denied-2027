@@ -501,7 +501,7 @@ struct Clasp {float turn=0,close=0,radius=.022f;simd_quatf frame=simd_quaternion
     float bend=0;F3 inward={};   // bend: 1 / radius of a rim, curving toward `inward` in the bar's own frame
     bool shafted=false;F3 foot={};};   // shafted: the bar is the handle of a stick whose other end is at `foot`
 struct Extra {int body=-1,head=1;SCNMaterial *dress=nil;float flat[2]={0,0};bool turf=false;float hem=0,planted[2]={0,0};std::function<float(F3)> rug;float toe[2]={0,0};
-    Clasp hold[2];std::function<float(F3)> ground;float settle=1;
+    Clasp hold[2];std::function<float(F3)> ground;std::function<F3(F3)> berth;float settle=1;   // berth: how a point has to move to be clear of whatever somebody is getting out of
     float armStep=0; // max arm turn per drawing when skipping physics ticks, radians (zero disables)
     float stride=0;V ball[2];float limp=-1,seated=0;bool firm=false,whole=false,strapped=false;
     const struct Stance *from=nullptr;float keep=0;bool still=false,skirt=false;NSData *shape=nil;   // shape: this passer-by's own cut of the shared scan; skirt: cloth hangs on the legs
@@ -1133,6 +1133,53 @@ struct Stance {
             }
         }
     }
+    // Skin of the legs of any scan: rings round the thigh and the shin, and the outermost points of the shoe.
+    static const std::vector<Rub>& legging(int style,int side,float girth){
+        struct Made {float girth=-9;std::vector<Rub> skin;};static Made made[5][2];auto &m=made[style+1][side];
+        if(m.girth==girth)return m.skin;
+        m.girth=girth;m.skin.clear();const int b=1+4*side;NSData *mesh=style<0?sourceData:ownBody[style].data;
+        const F3 at[]={restPos[b],restPos[b+1]},way[]={simd_normalize(restPos[b+1]-restPos[b]),simd_normalize(restPos[b+2]-restPos[b+1])};
+        const float len[]={simd_distance(restPos[b],restPos[b+1]),simd_distance(restPos[b+1],restPos[b+2])};
+        std::vector<std::pair<float,Rub>> best(2*6*8+27,{-9.f,{}});auto v=(const float*)mesh.bytes;
+        for(size_t i=0;i<mesh.length/52;i++,v+=13){
+            auto ids=(const unsigned char*)(v+8);int most=0;for(int j=1;j<4;j++)if(v[9+j]>v[9+most])most=j;
+            const int part=ids[most]-b;if(part<0||part>3)continue;
+            Rub q;q.p=girth?build(v,girth):F3{v[0],v[1],v[2]};q.part=std::min(part,2);for(int j=0;j<4;j++){q.bone[j]=ids[j];q.share[j]=v[9+j];}
+            auto offer=[&](int slot,float far){if(auto &to=best[slot];far>to.first)to={far,q};};
+            if(part>1){for(int k=0;k<27;k++)if(k!=13)offer(96+k,simd_dot(q.p,simd_normalize(F3{float(k%3-1),float(k/3%3-1),float(k/9-1)})));continue;}
+            F3 d=q.p-at[part];const float along=simd_dot(d,way[part]);d-=way[part]*along;
+            offer((part*6+std::clamp(int(along/len[part]*6),0,5))*8+(int((std::atan2(d.x,d.z)/M_PI+1)*4)&7),simd_length(d));
+        }
+        for(auto &q:best)if(q.first>-8)m.skin.push_back(q.second);
+        return m.skin;
+    }
+    // Legs on their way out past something solid: the ankle and the knee give until the skin is clear of it. Bones keep
+    // their length and the shoe the way it points.
+    static void sidle(float size,int style,float girth,const std::function<F3(F3)> &berth){
+        for(int s=0;s<2;s++){
+            const int a=1+4*s;auto &skin=legging(style,s,girth);
+            for(int pass=0;pass<4;pass++){
+                F3 at[4];for(int k=0;k<4;k++)at[k]=joint(a+k,size);
+                const float upper=simd_distance(at[0],at[1]),lower=simd_distance(at[1],at[2]);
+                F3 sum[2]={};float total[2]={};
+                for(auto &q:skin){
+                    F3 p={};for(int j=0;j<4;j++)if(q.share[j]>0)p+=q.share[j]*(rig[q.bone[j]].simdPosition+simd_act(rig[q.bone[j]].simdOrientation,q.p*size));
+                    F3 d=berth(p);float n=simd_length(d);if(n<1e-4f)continue;
+                    // What moving the knee or the ankle by one does to this point.
+                    const int end=q.part>0;if(q.part<2)d/=std::max(.35f,simd_dot(p-at[q.part],simd_normalize(at[q.part+1]-at[q.part]))/(q.part?lower:upper));
+                    float w=n*n;w*=w;sum[end]+=d*w;total[end]+=w;
+                }
+                if(total[0]+total[1]<=0)break;
+                const F3 shove=total[0]>0?sum[0]/total[0]:F3{},pull=shove+(total[1]>0?sum[1]/total[1]:F3{});
+                F3 end=at[2]+pull,mid=hinge(at[0],end,upper,lower,at[1]+shove-(at[0]+end)*.5f);
+                auto aim=[](F3 from,F3 to){return simd_quaternion(simd_normalize(from),simd_normalize(to));};
+                simd_quatf turn[4];for(int k=0;k<4;k++)turn[k]=rig[a+k].simdOrientation;
+                turn[0]=simd_mul(aim(at[1]-at[0],mid-at[0]),turn[0]);turn[1]=simd_mul(aim(at[2]-at[1],end-mid),turn[1]);
+                const F3 moved=end-at[2];at[1]=mid;at[2]=end;at[3]+=moved;
+                for(int k=0;k<4;k++){rig[a+k].simdOrientation=turn[k];rig[a+k].simdPosition=at[k]-simd_act(turn[k],restPos[a+k]*size);}
+            }
+        }
+    }
     // A forearm on its way back must not pass through the ribs with only the hand showing. The arm swings at the shoulder until
     // the forearm lies on the outside of an oval chest. For nudged(), which also evens out the change of side in the middle.
     static void unbury(float size,float weight){
@@ -1587,6 +1634,8 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
     // The joints' own limits may push an arm back in, so the two take turns.
     auto clear=[&]{if(worn>0)for(int k=0;k<3;k++){Stance::unload(size,material==fabric?bulk:0,worn,2);Stance::unfold(size);}};
     clear();
+    auto sidle=[&]{if(extra.berth&&performer&&loose)Stance::sidle(size,independent(style)?style:-1,material==fabric?bulk:0,extra.berth);};
+    sidle();
     if(momentous){
         auto &by=leadOf(target);
         Stance::carry(by.momentum,g.time,target.simdWorldOrientation,size,loose&&(limp>0||extra.turf||extra.from||g.released),extra.armStep,letting||extra.seated>0,extra.skirt);
@@ -1595,7 +1644,7 @@ static void animateRunner(const Game &given,SCNNode *target=actor,SCNMaterial *m
             Stance::unwind(size);
             Stance::settle(by.momentum,size,loose&&!stranger?whole:0,extra.ground?extra.ground:stranger?std::function<float(F3)>([](F3 p){return -p.y;}):nullptr);
             Stance::unbury(size,loose?limp*(1-extra.keep):0);
-            clear();
+            clear();sidle();
         });
     }
     // The ground and the joints' inertia have had their say about the arm; the hand still has hold of the stick.

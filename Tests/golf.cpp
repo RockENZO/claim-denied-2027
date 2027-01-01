@@ -377,17 +377,20 @@ int main(){
     }
     {
         // Out of the seat: a sitting body must not be snapped straight over the bonnet.
-        double hips=9;int takes=0;
+        double hips=9,caught=0,rest=-9;int takes=0;
         for(double size:{.90,1.,1.09})for(int v=0;v<12;v++){
             Golf g;g.phase=Golf::Drive;g.man.stature=size;const int at=300+50*v;
             for(int i=0;i<at+20;i++){
                 if(i==at){assert(g.phase==Golf::Drive);g.bail();takes++;}
                 g.step(.3*sin(i*.01),1);if(i<at)continue;
                 if(i<at+10)hips=std::min(hips,g.local(g.man.body[0]).z);
+                // Nor may an ankle cut through the front mudguard, or the shoulders through the seat back.
+                if(i<at+14)for(int k:{8,10}){V q=g.local(g.man.body[k]);if(q.y<.985)caught=std::max(caught,std::min({std::abs(q.x)-.5405,.7555-std::abs(q.x),Golf::guard(q.y)-q.z}));}
+                if(i<at+14){V q=g.local(g.man.body[1]);if(std::abs(q.x)<.67&&q.y<1.45)rest=std::max(rest,q.z);}
             }
         }
-        printf("Out of the seat: %d takes, hips at most %.2f m ahead of the cart's middle in the first ten ticks\n",takes,-hips);
-        assert(hips>-.25);
+        printf("Out of the seat: %d takes, hips at most %.2f m ahead of the cart's middle in the first ten ticks, an ankle %.3f m into the mudguard, shoulders back to %.2f m\n",takes,-hips,caught,rest);
+        assert(hips>-.25&&caught<.01&&rest<.1);
     }
     printf("Golf: 36 exits, max limb error %.3f, penetration %.3f, air %.2f s, coast sand/grass/water %.2f %.2f %.2f m/s, frame %zu bytes\n",worst,deep,straight.longest,slow.vel.len(),grass.vel.len(),water.vel.len(),sizeof(Golf));
     assert(deep<.02&&worst<.35);
