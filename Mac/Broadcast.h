@@ -71,6 +71,7 @@ static void headshot(double x,double y,double w,double angle,double stress=0,dou
         if(trace){auto &f=FaceCam::face;printf("face %.3f %.3f %d %.3f %.3f %.3f %.3f %.3f\n",clock,stress,stress>.74?2:stress>.26?1:0,f.tense,f.shock,f.squint,f.pain,f.blink);}
         return;
     }
+    if(liveFaces&&FaceCam::developing)return;
     static NSImage *portraits[4][3];
     int state=stress>.74?2:stress>.26?1:0;
     auto &portrait=portraits[look][state];

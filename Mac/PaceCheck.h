@@ -130,7 +130,7 @@ static int run(Play *view,int argc,char **argv){
     assert(!saveEnabled);Booth::level=0;motion.enabled=false;motion.reveal=0;padUI=false;helmet=false;
     const bool stills=argc>2&&!strcmp(argv[2],"stills");const bool count=argc>2&&!strcmp(argv[2],"draws");const bool paced=argc>2&&!strcmp(argv[2],"beat");const char *only=nullptr;int frames=120;bool full=false;
     for(int i=stills||count||paced?3:2;i<argc;i++)if(isdigit(argv[i][0]))frames=std::max(10,atoi(argv[i]));else if(!strcmp(argv[i],"face"))full=true;else only=argv[i];
-    FaceCam::adaptive=!full&&!stills;FaceCam::ahead=!stills;view.rendersContinuously=NO;
+    FaceCam::adaptive=!full&&!stills;FaceCam::ahead=!stills;view.rendersContinuously=NO;view.hidden=YES;
     const int wide=stills?1152:2304,high=stills?648:1296;auto device=view.device;auto queue=[device newCommandQueue];
     auto kind=[MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatBGRA8Unorm_sRGB width:wide height:high mipmapped:NO];
     kind.usage=MTLTextureUsageRenderTarget;kind.storageMode=MTLStorageModePrivate;auto flat=[device newTextureWithDescriptor:kind];
@@ -146,7 +146,8 @@ static int run(Play *view,int argc,char **argv){
     bool found=false;
     for(auto &t:takes){
         if(only&&strcmp(only,t.name))continue;
-        found=true;open(view,t);
+        found=true;const double from=CACurrentMediaTime();open(view,t);const double opened=(CACurrentMediaTime()-from)*1e3;
+        if(paced&&getenv("PACE_TRACE"))printf("  %s opened in %.0f ms\n",t.name,opened);
         if(count){for(int f=0;f<60;f++)play(t,f);draw(t);[SCNTransaction flush];census(t,view.scene.rootNode);continue;}
         std::vector<double> part[5],sum;
         // The hidden view draws on its own thread and would hold the scene's lock, so it lets go of it for the whole run.
@@ -154,6 +155,8 @@ static int run(Play *view,int argc,char **argv){
         auto take=[&]{shownScene=view.scene;eye=view.pointOfView;view.scene=nil;};
         draw(t);[SCNTransaction flush];take();auto before=filming;filming=[]{return eye;};
         auto renderer=[SCNRenderer rendererWithDevice:device options:nil];renderer.scene=shownScene;renderer.pointOfView=eye;
+        // This renderer stands in for the view, which stays out of it: a set readied for both is a fifth of a millisecond dearer a frame.
+        readySet(renderer,shownScene);
         if(paced){
             auto r=beat(t,view,renderer,page,pass,queue,wide,high,frames);renderer.scene=nil;view.scene=shownScene;view.pointOfView=eye;filming=before;
             printf("%-9s",t.name);for(auto &v:{r.busy,r.portrait,r.chip})printf(" %7.2f (%5.2f, %5.2f)",middle(v),middle(v,.95),middle(v,1));

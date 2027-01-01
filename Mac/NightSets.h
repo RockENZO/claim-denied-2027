@@ -244,12 +244,14 @@ static void smashLamps(SCNNode *car,const Chassis::Dent *dents,int count){
 static void trained(Rig &r,SCNMaterial *m,V toward,int tint,double strength,double from=0,double gloss=0){
     for(auto &f:r.floods)if(f.paint==m)return;
     auto mods=[NSMutableDictionary dictionaryWithDictionary:m.shaderModifiers?:@{}];V d=unit(toward);F3 c=linear(tint);
-    NSString *was=[mods[SCNShaderModifierEntryPointSurface]?:@"" stringByReplacingOccurrencesOfString:@"#pragma body\n" withString:@""];
-    mods[SCNShaderModifierEntryPointSurface]=[NSString stringWithFormat:@"#pragma arguments\nfloat flood;\n#pragma body\n%@"
+    NSString *was=mods[SCNShaderModifierEntryPointSurface]?:@"",*given=@"";
+    auto cut=[was rangeOfString:@"#pragma body\n"];
+    if(cut.length){given=[[was substringToIndex:cut.location] stringByReplacingOccurrencesOfString:@"#pragma arguments\n" withString:@""];was=[was substringFromIndex:NSMaxRange(cut)];}
+    mods[SCNShaderModifierEntryPointSurface]=[NSString stringWithFormat:@"#pragma arguments\nfloat flood;\n%@#pragma body\n%@"
         "float facing=dot(_surface.normal,normalize((scn_frame.viewTransform*float4(%.4f,%.4f,%.4f,0.0)).xyz));\n"
         "_surface.emission.rgb+=_surface.diffuse.rgb*float3(%.4f,%.4f,%.4f)*(flood*smoothstep(-0.15,1.0,facing)*smoothstep(%.3f,%.3f,-_surface.position.z)*%s);\n"
         "float3 half0=normalize(normalize((scn_frame.viewTransform*float4(%.4f,%.4f,%.4f,0.0)).xyz)-normalize(_surface.position));\n"
-        "_surface.emission.rgb+=float3(%.4f,%.4f,%.4f)*(flood*%.3f*pow(max(dot(_surface.normal,half0),0.0),30.0));\n",was,d.x,d.y,d.z,c.x,c.y,c.z,from-.01,from*2.2,from>0?"clamp(-_surface.position.z/30.0,1.0,2.4)":"1.0",d.x,d.y,d.z,c.x,c.y,c.z,gloss];
+        "_surface.emission.rgb+=float3(%.4f,%.4f,%.4f)*(flood*%.3f*pow(max(dot(_surface.normal,half0),0.0),30.0));\n",given,was,d.x,d.y,d.z,c.x,c.y,c.z,from-.01,from*2.2,from>0?"clamp(-_surface.position.z/30.0,1.0,2.4)":"1.0",d.x,d.y,d.z,c.x,c.y,c.z,gloss];
     m.shaderModifiers=mods;[m setValue:@0.f forKey:@"flood"];r.floods.push_back({m,strength});
 }
 // ---- Set by set ----

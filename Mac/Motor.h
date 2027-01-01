@@ -15,26 +15,32 @@ static SCNMaterial *coat(NSString *name,int paint,int band=-1,double low=0,doubl
     m.metalness.contents=packed;m.metalness.textureComponents=SCNColorMaskBlue;
     m.emission.contents=packed;m.doubleSided=YES;
     m.clearCoat.contents=@1;m.clearCoatRoughness.contents=@.06;
-    auto linear=[](int hex){auto c=rgb(hex);return [NSString stringWithFormat:@"float3(%.4f,%.4f,%.4f)",pow(c.redComponent,2.2)*1.1,pow(c.greenComponent,2.2)*1.1,pow(c.blueComponent,2.2)*1.1];};
-    m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:[NSString stringWithFormat:
-        @"#pragma body\n"
+    // One text for every car, with its own colours and door lines handed over as numbers. Written into the text, they gave each
+    // car a shader to itself, and the first time one drove into the picture the game stopped while it was being built.
+    m.shaderModifiers=@{SCNShaderModifierEntryPointSurface:
+        @"#pragma arguments\n"
+        "float4 belt;\nfloat4 coatTone;\nfloat4 bandTone;\nfloat4 doorLines;\nfloat4 flanks;\n"
+        "#pragma body\n"
         "float3 at=(scn_node.inverseModelViewTransform*float4(_surface.position,1.)).xyz;\n"
         "float paint=smoothstep(.2,.8,_surface.emission.r);_surface.emission=float4(0.);\n"
-        "float two=%.1f*smoothstep(%.3f,%.3f,at.y)*(1.-smoothstep(%.3f,%.3f,at.y));\n"
+        "float two=bandTone.w*smoothstep(belt.x,belt.y,at.y)*(1.-smoothstep(belt.z,belt.w,at.y));\n"
         "float blot=sin(at.x*5.1+at.z*3.7)*sin(at.z*7.3-at.y*6.1)*sin(at.y*11.+at.x*8.3)*.5+.5;\n"
-        "float3 tone=mix(%@,%@,two)*_surface.diffuse.rgb*(.93+.11*blot);\n"
+        "float3 tone=mix(coatTone.rgb,bandTone.rgb,two)*_surface.diffuse.rgb*(.93+.11*blot);\n"
         "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,tone,paint);\n"
-        "float flank=step(%.3f,abs(at.x))*step(.30,at.y)*step(at.y,%.3f);\n"
-        "float gap=min(abs(at.z-(%.3f)),min(abs(at.z-(%.3f)),abs(at.z-(%.3f))));\n"
-        "float sill=abs(at.y-.31)+step(at.z,%.3f)+step(%.3f,at.z)+step(abs(at.x),%.3f);\n"
+        "float flank=step(flanks.x,abs(at.x))*step(.30,at.y)*step(at.y,flanks.y);\n"
+        "float gap=min(abs(at.z-doorLines.x),min(abs(at.z-doorLines.y),abs(at.z-doorLines.z)));\n"
+        "float sill=abs(at.y-.31)+step(at.z,doorLines.x)+step(doorLines.z,at.z)+step(abs(at.x),flanks.x);\n"
         "float seam=max(flank*(1.-smoothstep(.004,.010,gap)),1.-smoothstep(.004,.010,sill));\n"
         "float flake=sin(at.x*61.+at.z*43.)*sin(at.z*77.-at.y*53.)*.5+.5;\n"
-        "float rot=%.2f*paint*smoothstep(.60,.30,at.y)*smoothstep(.62,.86,blot*.75+flake*.4);\n"
+        "float rot=coatTone.w*paint*smoothstep(.60,.30,at.y)*smoothstep(.62,.86,blot*.75+flake*.4);\n"
         "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.17,.062,.022)*(.7+.6*flake),rot);_surface.diffuse.rgb*=1.-.82*seam*paint;\n"
         "float dirt=smoothstep(.62,.18,at.y)*(.35+.55*blot);\n"
         "_surface.diffuse.rgb=mix(_surface.diffuse.rgb,float3(.115,.092,.068),dirt*.62);\n"
-        "_surface.roughness=mix(_surface.roughness,.88,max(dirt*.8,rot));_surface.clearCoat=paint*(1.-max(dirt,rot));\n",
-        band<0?0.:1.,low-.006,low+.006,high-.006,high+.006,linear(paint),linear(std::max(0,band)),door.side,door.top,door.front,door.middle,door.rear,door.front,door.rear,door.side,door.rust]};
+        "_surface.roughness=mix(_surface.roughness,.88,max(dirt*.8,rot));_surface.clearCoat=paint*(1.-max(dirt,rot));\n"};
+    auto give=[&](NSString *key,double a,double b,double c,double d){[m setValue:[NSValue valueWithSCNVector4:SCNVector4Make(a,b,c,d)] forKey:key];};
+    auto tone=[&](NSString *key,int hex,double last){auto c=rgb(hex);give(key,pow(c.redComponent,2.2)*1.1,pow(c.greenComponent,2.2)*1.1,pow(c.blueComponent,2.2)*1.1,last);};
+    give(@"belt",low-.006,low+.006,high-.006,high+.006);tone(@"coatTone",paint,door.rust);tone(@"bandTone",std::max(0,band),band<0?0:1);
+    give(@"doorLines",door.front,door.middle,door.rear,0);give(@"flanks",door.side,door.top,0,0);
     return m;
 }
 static SCNMaterial *carGlass(){

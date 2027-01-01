@@ -99,6 +99,7 @@
 - **夜班**，[对比图](NightShift.jpg)，前四行左旧右新，后两行为新增内容。街区白天和夜里各有四名行人，会让路，被冲撞时会躲开，撞不倒。有新通告、改期或被换掉时，进街区或睡醒会听到一句配音，同一条只响一次。原版没有这些内容，全部是追加。
 - **下山场务**，[对比图](Collar.jpg)，每两列左旧右新。白领和袖口的边缘不再破碎，人滚远后他仍坐在岩台上；演员的手折到背后会马上抽出来。
 - **跳车动作**，[对比图](BailOut.jpg)，左旧右新。弃高尔夫球车时先收腿、绕过前翼子板再跳出去，不再绷直身体压过车头；手臂在空中保持弯曲。
+- **第一局不再卡顿**，[对比图](FirstRun.jpg)，左旧右新。更新后第一次玩时，车开进画面、身上第一次受伤、落地扬尘都不再让画面停顿；下坡第一次骨折那一下的停顿也没有了。代价是每个项目第一次打开时多等一小会儿。
 - **第二座金字塔和围栏小路**，[对比图](GreyPath.jpg)，左旧右新。高尔夫球场按原片补上火山旁的小金字塔（撞碎 $600）、围栏里的灰色小路和围栏外的圆灌木；球车过木桥有木板声，人撞到圆石和船身有各自的闷响。跳车后落在车头、印章底座或茅草亭顶上，不会再被横着弹飞。
 - **岩台远景和尘土**，[对比图](WideSlab.jpg)，每两列左旧右新。下山开场能看到整块岩台、两侧的枯枝和草丛，落地会扬起一团尘土。最后一行是场务袖子上去掉的亮点，以及背包客连续三格的手臂动作。夜间部分是追加内容。
 - **收腿和水花**，[对比图](TuckedLegs.jpg)，每两列左旧右新。弃车时鞋和小腿从车门口收出来，不再穿过前翼子板，背包也不再压进椅背。落水时溅起的是细小水滴和水雾，水面荡开柔和的圆圈。
@@ -321,6 +322,7 @@ ffmpeg -framerate 24 -i .build/dodge-%03d.jpg -frames:v 48 -an -c:v libx264 -pix
 # Where a frame goes, off screen, so it also works behind the lock screen: physics, posing, graphics, encoding, GPU.
 "$app" --pace                # every event, or add one name and a number of frames
 "$app" --pace beat parole   # a new frame every 60th of a second without waiting for the chip: refreshes missed, worst frame; PACE_TRACE=1 says where a slow one went
+scripts/first-run.sh --pace beat rushhour 330   # the same with no shaders kept from earlier runs, as after an update; writes only to a temporary folder
 "$app" --pace portrait       # the reaction window drawn without waiting against snapshotAtTime, exit 1 unless identical
 "$app" --pace draws rushhour # how many pieces the set hands SceneKit, and which branches they come from
 "$app" --pace stills parole  # five fixed frames in .build/pace/, for comparing two builds pixel by pixel

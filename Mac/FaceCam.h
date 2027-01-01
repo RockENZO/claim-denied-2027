@@ -210,9 +210,19 @@ static void collect(bool wait=false){
         prints.erase(prints.begin(),prints.begin()+k+1);return;
     }
 }
+// The first portrait after a start builds the studio and its shaders, clean skin and bruised skin apiece. Better while an event
+// is being set up than on the tick of the first knock. Nothing of it is shown, and no face is changed.
+static void ready(){
+    static int done[5]={};if(!ahead||look<0||look>4||done[look]++||!prepare())return;
+    dress();for(float hurt:{0.f,.5f}){pose(hurt);if(!send(0))return;}
+    prints.clear();
+}
+// A portrait that pops up mid-take was sent off this tick and is not back yet: leave its place empty for now.
+static bool developing=false;
 // Advance the face on the given clock (simulation seconds), or on wall time when
 // the caller has none. A clock that runs backwards (replay restart) resets it.
 static NSImage *image(double stress,double clock,bool reduced,double injury=0,double hitAge=-1){
+    developing=false;
     if(!prepare())return nil;
     double now=CACurrentMediaTime();
     static Claims::Face painted;
@@ -224,6 +234,7 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
         p.light.intensity=late>0?p.day+(p.night-p.day)*late:p.day;
         p.light.color=late>0?[p.noon blendedColorWithFraction:late ofColor:rgb(p.dark)]:p.noon;
     }
+    const bool popup=ahead&&now-shownAt>.5&&(hitAge>=0||(clock<0&&!frame));   // clock<0: the bill, which fades in
     bool restart=clock>=0&&(clock<lastClock-1e-6||lastClock<0||now-shownAt>.5);
     double dt;
     if(clock<0){dt=lastWall>0?now-lastWall:0;}
@@ -246,7 +257,7 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     face.reduced=reduced;
     // Sub-step so the filters behave the same at 60 Hz and 120 Hz.
     for(dt=std::min(dt,.25);dt>1e-6;dt-=1./120)face.step(stress,std::min(dt,1./120));
-    dress();collect();
+    dress();collect(!frame);
     // Always integrate at simulation speed. Reuse only a quiet portrait for
     // one 60 Hz beat. Capture runs retain every requested sample.
     if(adaptive&&!restart&&frame&&paintedSkin==skin&&paintedInjury==injury&&paintedBulk==bulk&&paintedLate==late&&
@@ -256,8 +267,11 @@ static NSImage *image(double stress,double clock,bool reduced,double injury=0,do
     painted=face;paintedSkin=skin;paintedInjury=injury;paintedBulk=bulk;paintedLate=late;
     double start=CACurrentMediaTime();
     pose(std::clamp(injury/80.,0.,1.));
-    // A new face, a replay from the top or a window that has just opened starts with the finished picture.
-    if(!ahead||restart||!frame||prints.size()>2||paintedCast!=look||!send(face.clock)){
+    // A new face, a replay from the top or a window that has just opened starts with the finished picture, except that a
+    // window thrown up by a knock opens one tick later: waiting for it held up the whole game at the moment of impact.
+    if(popup){prints.clear();frame=nil;developing=send(face.clock);paintedCast=look;}
+    if(developing);
+    else if(!ahead||restart||!frame||prints.size()>2||paintedCast!=look||!send(face.clock)){
         prints.clear();paintedCast=look;
         frame=[renderer snapshotAtTime:face.clock withSize:CGSizeMake(across,across) antialiasingMode:SCNAntialiasingModeMultisampling4X];
     }

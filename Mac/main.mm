@@ -309,6 +309,37 @@ static void drawPlayback(){
 @interface Play:SCNView
 @property HUD *hud;
 @end
+// Has the shaders of a whole set built ahead of time. SceneKit's own preparation passes over whatever is hidden or wholly clear
+// at the moment, such as a car that has yet to fade in. It cannot know either that dust will be thrown up half clear, or that
+// the performer's skin takes on colour with the first bruise. So it is given a copy of the set, sharing every material, in
+// which all of that is out at once, first solid and then faded. The set itself is not touched, so nothing can flash up.
+static void readySet(id<SCNSceneRenderer> where,SCNScene *set){@autoreleasepool{
+    const double from=CACurrentMediaTime();
+    [SCNTransaction flush];
+    [SCNTransaction begin];[SCNTransaction setDisableActions:YES];
+    auto copy=[SCNScene scene];copy.fogColor=set.fogColor;copy.fogStartDistance=set.fogStartDistance;copy.fogEndDistance=set.fogEndDistance;copy.fogDensityExponent=set.fogDensityExponent;
+    copy.lightingEnvironment.contents=set.lightingEnvironment.contents;copy.lightingEnvironment.intensity=set.lightingEnvironment.intensity;
+    auto all=[set.rootNode clone];[copy.rootNode addChildNode:all];
+    auto shy=[NSMutableArray<SCNNode*> array],clean=[NSMutableArray<SCNNode*> array];
+    [all enumerateHierarchyUsingBlock:^(SCNNode *n,BOOL*){
+        if(n.hidden||n.opacity<1){n.hidden=NO;[shy addObject:n];}
+        SCNMaterial *m=n.geometry.firstMaterial;
+        if(m&&(m==fabric||m==ownDress||(look<4&&m==ownBody[look].material))&&![n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticColor].count)[clean addObject:n];
+    }];
+    for(SCNNode *n in clean){
+        const NSInteger count=[n.geometry geometrySourcesForSemantic:SCNGeometrySourceSemanticVertex].firstObject.vectorCount;if(!count)continue;
+        auto paint=[NSMutableData dataWithLength:count*12];
+        auto marks=[SCNGeometrySource geometrySourceWithData:paint semantic:SCNGeometrySourceSemanticColor vectorCount:count floatComponents:YES componentsPerVector:3 bytesPerComponent:4 dataOffset:0 dataStride:12];
+        auto skin=[SCNGeometry geometryWithSources:[n.geometry.geometrySources arrayByAddingObject:marks] elements:n.geometry.geometryElements];skin.firstMaterial=n.geometry.firstMaterial;
+        [n addChildNode:[SCNNode nodeWithGeometry:skin]];
+    }
+    [SCNTransaction commit];
+    for(double clear:{1.,.5}){
+        [SCNTransaction begin];[SCNTransaction setDisableActions:YES];for(SCNNode *n in shy)n.opacity=clear;[SCNTransaction commit];
+        [SCNTransaction flush];[where prepareObject:copy shouldAbortBlock:nil];
+    }
+    static const bool trace=getenv("PACE_TRACE");if(trace)printf("  set readied in %.0f ms\n",(CACurrentMediaTime()-from)*1e3);
+}}
 static bool resultVisible(){
     return !menu&&!town&&!replay&&!life.unconscious()&&(golf?roundGolf.phase==Golf::Done:bumper?matchCars.phase==Bumper::Done:
         street?tow.phase==Tow::Done:outdoors?hill.state==Canyon::Done:match.done(game));
@@ -320,6 +351,14 @@ static bool resultVisible(){
     padUI=false;self.hud.needsDisplay=YES;
     if(e.keyCode==12&&(e.modifierFlags&NSEventModifierFlagCommand))[NSApp terminate:nil];
     [self action:e.keyCode];
+}
+// Once for every set by day and once under the lamps. Left alone, SceneKit builds each shader the moment something first comes
+// into the picture, and on the first run after an update that stopped the game for 80 ms a time.
+-(void)readyScene{
+    if(!Ink::live||!self.scene||self.hidden)return;
+    static NSMapTable<SCNScene*,NSNumber*> *seen=[NSMapTable weakToStrongObjectsMapTable];
+    const int had=[seen objectForKey:self.scene].intValue,now=Dark::level>0?2:1;if(had&now)return;
+    [seen setObject:@(had|now) forKey:self.scene];readySet(self,self.scene);
 }
 -(void)selectEvent:(int)key{
     Receipt::reset();Booth::clear();Sheet::close();
@@ -357,6 +396,8 @@ static bool resultVisible(){
         match.reset(game,key==19);syncScene(game);
     }
     Dark::shoot();readyToFall();
+    if(Ink::live){readyFilms();FaceCam::ready();}
+    [self readyScene];
     self.hud.needsDisplay=YES;
 }
 -(void)enterTown{
@@ -372,7 +413,7 @@ static bool resultVisible(){
     Dark::rest();if(!neighborhood)makeTown();
     self.scene=neighborhood;self.pointOfView=localCamera;
     if(!district.indoors)Sheet::phone(.7);
-    syncTown();
+    syncTown();[self readyScene];
     self.hud.needsDisplay=YES;
 }
 -(void)action:(int)k{
@@ -414,7 +455,7 @@ static bool resultVisible(){
         townAction(k);
         if(!town||jobs||confirmBuy||district.indoors)[Booth::host stop];
         if(!town&&resumeDuel){
-            menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);Dark::shoot();
+            menu=false;self.scene=roofScene;self.pointOfView=cam;syncScene(game);Dark::shoot();[self readyScene];
         }
         if(menu)motion.reveal=motion.enabled?0:1;
         return;

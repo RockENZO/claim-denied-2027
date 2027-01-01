@@ -24,3 +24,10 @@ static void film(int part,double x,double y,double side,double angle,double alph
              operation:NSCompositingOperationSourceOver fraction:alpha respectFlipped:YES hints:nil];
     [NSGraphicsContext restoreGraphicsState];
 }
+// The plates are only unpacked when first drawn, about 20 ms, which used to land on the very tick a bone broke.
+static void readyFilms(){
+    static bool done=false;if(done)return;done=true;
+    auto rep=[[NSBitmapImageRep alloc]initWithBitmapDataPlanes:nil pixelsWide:174 pixelsHigh:174 bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:0];
+    [NSGraphicsContext saveGraphicsState];NSGraphicsContext.currentContext=[NSGraphicsContext graphicsContextWithBitmapImageRep:rep];
+    film(1,0,0,174,0,1);[NSGraphicsContext.currentContext flushGraphics];[NSGraphicsContext restoreGraphicsState];
+}
