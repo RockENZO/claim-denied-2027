@@ -307,6 +307,47 @@ static void paths(SCNNode *root,SCNMaterial *lawn,SCNMaterial *stone){
         lay();
     }
 }
+// The grey path along the inside of the fence, past the back of the huts, as in the original. It stops at the creek.
+static constexpr double lap=65.0;
+static void perimeter(SCNNode *root,SCNMaterial *stone){
+    std::vector<V> run;auto lay=[&]{if(run.size()>4)strip(root,run,-.62,.62,.012,0,stone,1.9);run.clear();};
+    constexpr double turn=7,flat=2*(lap-turn),bend=turn*M_PI_2,round=4*(flat+bend);const int steps=int(round/.4);
+    for(int i=0;i<=steps;i++){
+        double u=round*i/steps;int side=std::min(3,int(u/(flat+bend)));u-=side*(flat+bend);
+        // One side runs from corner to corner, then a quarter of a circle.
+        V p=u<flat?V{u-flat/2,0,-lap}:V{flat/2+turn*std::sin((u-flat)/turn),0,-lap+turn-turn*std::cos((u-flat)/turn)};
+        for(int k=0;k<side;k++)p={-p.z,0,p.x};
+        bool gap=Golf::height(p)<.06;for(V h:Golf::huts)gap|=std::hypot(h.x-p.x,h.z-p.z)<2.75;
+        if(gap)lay();else run.push_back(p);
+    }
+    lay();
+}
+// A clipped-looking round bush, grey-green, leaves standing out all over it.
+static Painted globe(int seed){
+    Painted m;const V mid{0,.66,0};
+    // A dark heart, so that the wood behind does not show between the leaves.
+    constexpr int rings=7,around=12;unsigned first=unsigned(m.p.size());
+    for(int j=0;j<=rings;j++)for(int k=0;k<=around;k++){double e=j*M_PI/rings,a=k*2*M_PI/around;V o{std::sin(e)*std::cos(a),std::cos(e),std::sin(e)*std::sin(a)};m.add(mid+o*.66,o,o.y>.2?0x55753a:0x35502a);}
+    for(int j=0;j<rings;j++)for(int k=0;k<around;k++){unsigned i=first+j*(around+1)+k,n=i+around+1;m.tri.insert(m.tri.end(),{i,i+1,n+1,i,n+1,n});}
+    for(int i=0;i<260;i++){
+        double a=i*2.39996+seed,y=1-1.7*(i+.5)/260,r=std::sqrt(std::max(0.,1-y*y));V out{r*std::cos(a),y,r*std::sin(a)};
+        double reach=.24+.06*std::sin(3*a+seed)+.05*std::sin(i*5.1);V across=unit({-out.z+1e-6,.5*std::sin(i*1.7),out.x});
+        m.blade(mid+out*.58,unit(out+across*(.5*std::sin(i*2.9))+V{0,.25,0})*reach,across*.075,out,0x4c6b38,i%4==0?0xa0b878:i%2?0x7f9c58:0x6d8c4c);
+    }
+    return m;
+}
+// Just outside the wire, wherever neither cliff, castle, ship nor windmill stands there.
+static void hedgehogs(Meadow &field){
+    static const Painted kinds[]={globe(0),globe(3),globe(7)};
+    for(int side=0;side<4;side++)for(int i=0;i<19;i++){
+        double u=-63+i*7+1.6*std::sin(i*2.3+side*1.9),d=70.1+.35*std::sin(i*3.7+side);const bool far=side<2;const double way=side%2?1:-1;V p=far?V{u,0,way*d}:V{way*d,0,u};bool stone;Golf::outer(p,far,way,stone);
+        if(Golf::height(p)<.05||(far&&way<0&&Golf::walled(p.x))||std::hypot(p.x-Golf::windmill.x,p.z-Golf::windmill.z)<4)continue;
+        if(p.z<-Golf::fence&&std::abs(p.x-Golf::ship.x)<Golf::shipLong+2)continue;
+        bool clear=true;for(auto &k:Golf::rocks)clear&=std::hypot(p.x-k.x,p.z-k.z)>std::max(k.hx,k.hz)+1;
+        for(int j=0;j<Golf::beltCount;j++)clear&=!Golf::beltStands(j)||(p-Golf::belt(j)).len()>.9;
+        if(!clear)continue;double s=1.0+.18*std::sin(i*1.3+side*2);field.add(kinds[(i+side)%3],surfaceAt(p)-V{0,.06,0},i*1.7,{s,s*.95,s},0);
+    }
+}
 static SCNMaterial *grass;
 static void banks(Meadow &field){
     static const Painted kinds[]={cushion(0),cushion(2),cushion(5),cushion(8)};int seed=0;std::vector<V> put;
@@ -328,5 +369,6 @@ static void banks(Meadow &field){
     auto row=[&](V from,V to,double size){double l=(to-from).len();for(double u=0;u<=l;u+=.66)plant(from+(to-from)*(u/l)+V{0,0,.12*std::sin(u*5)},size);};
     row({-21.5,0,-34.2},{-10.8,0,-33.6},1.0);row({40,0,-13.4},{44,0,-19.6},1.0);row({-35.5,0,33.6},{-28,0,35.8},1.0);row({31.8,0,-57.6},{39,0,-57.2},.9);row({56.4,0,-37},{57.2,0,-44},.9);
     for(int side=0;side<4;side++)for(int i=0;i<13;i++){double u=-60+i*10+4*std::sin(i*2.+side);V p=side==0?V{u,0,-66.4}:side==1?V{66.4,0,u}:side==2?V{u,0,66.4}:V{-66.4,0,u};plant(p,1.25);}
+    hedgehogs(field);
 }
 }

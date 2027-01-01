@@ -70,6 +70,31 @@ int main(){
         assert((g.man.body[0]-copy.man.body[0]).len()==0);
     }
 
+    // GOLF-12. Nobody is slung: dropped on a stamp, on a hut or across the nose and tail of the empty cart, no joint ever moves
+    // much faster than the fall gave it, and the blow on record is the fall's.
+    {
+        double fastest=0,blow=0;int n=0,rung=0;
+        auto drop=[&](Golf &g,V at,double turn){
+            g.bail();g.age=1.2;double c=std::cos(turn),s=std::sin(turn);
+            // Lying flat, 60 cm above whatever is there.
+            for(int i=0;i<11;i++){V q=pose[i]-pose[0];q={q.x,q.z,-q.y};q=q*g.man.stature;V p=at+V{q.x*c-q.z*s,q.y,q.x*s+q.z*c};g.man.body[i]=g.man.prev[i]=p;}
+            g.man.impact=0;n++;
+            for(int i=0;i<280;i++){g.step(0,0);for(int k=0;k<11;k++)fastest=std::max(fastest,(g.man.body[k]-g.man.prev[k]).len()/dt);}
+            blow=std::max(blow,g.man.impact);rung+=g.thud.time>0;
+        };
+        for(double turn:{0.,.8,1.6,2.4}){
+            for(double out:{1.7,2.2,2.6})for(V at:{Golf::stamps[0],Golf::stamps[1],Golf::huts[0],Golf::huts[1]}){
+                auto g=start({0,0,48});const bool hut=Golf::height(at)>0&&std::abs(at.x)>35;V p=at+V{out*std::cos(turn),0,out*std::sin(turn)};p.y=Golf::height(at)+(hut?3.2:1.6)+.8;drop(g,p,turn*2);
+            }
+            for(double z:{-1.5,-1.2,-.9,.9,1.2,1.5})for(double x:{-.3,0.,.3}){
+                auto g=start({0,0,48});V p=g.world({x,1.3,z});drop(g,p,turn);
+            }
+        }
+        printf("Dropped %d times on stamps, huts, bonnet and tail: no joint over %.1f m/s, hardest blow %.1f\n",n,fastest,blow);
+        assert(fastest<16&&blow<12&&!rung);
+        auto g=start({0,0,48});V p=Golf::rockBase(Golf::rocks[0])+V{0,2.2,0};drop(g,p,0);assert(rung==1&&!g.thud.hull);
+    }
+
     // GOLF-02. The straight run meets the braced groundskeeper first: down, thrown forward, back on their feet and home.
     {
         auto g=start();double flew=0,upAt=-1,homeAt=-1,hitAt=-1;V home=g.people[0].home;
@@ -296,7 +321,7 @@ int main(){
     {
         Golf live;live.phase=Golf::Count;GolfTape tape;
         for(int i=0;i<11200&&live.phase!=Golf::Done;i++)
-            tape.step(live,sin(i*.0043),.67);
+            tape.step(live,sin(i*.0038),.67);
         assert(live.ticks==10800&&live.phase==Golf::Done&&!live.ejected);
         tape.rewind();while(tape.advance()){}
         assert(tape.shown.phase==Golf::Done&&tape.shown.ticks==10800&&tape.shown.score()==live.score());

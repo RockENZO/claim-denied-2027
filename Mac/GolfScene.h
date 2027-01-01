@@ -286,7 +286,7 @@ static void make(){
     }
     // Not the cart's body: baked, it drops out of the ambient occlusion and the tray and the ground behind it turn pale.
     for(auto w:Buggy::wheels)settled(w);settled(Buggy::steering);
-    for(auto n:pins)settled(n);for(auto n:markers)settled(n);for(auto n:boards)settled(n);settled(setNodes[Golf::Keep]);settled(setNodes[Golf::Cousin]);
+    for(auto n:pins)settled(n);for(auto n:markers)settled(n);for(auto n:boards)settled(n);settled(setNodes[Golf::Keep]);settled(setNodes[Golf::Cousin]);settled(setNodes[Golf::Annex]);
     for(auto n:grove)veil(n);for(auto n:markers)veil(n);for(auto n:boards)veil(n);for(auto n:pins)veil(n);for(auto n:balls)veil(n);for(auto n:setNodes)veil(n);
     for(auto &set:splinters)for(auto n:set)veil(n);for(auto &set:shellNodes)for(auto n:set)veil(n);for(auto &set:blockNodes)for(auto n:set)veil(n);
 }

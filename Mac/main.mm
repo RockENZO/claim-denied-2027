@@ -825,6 +825,16 @@ int main(int argc,char**argv){@autoreleasepool{
             auto wire=Links::jangle();auto player=[[AVAudioPlayer alloc] initWithData:wire error:nil];assert(player&&fabs(player.duration-1.4)<.001);
             [wire writeToFile:@".build/golf-wire.wav" atomically:YES];assert(Links::jangleLevel({{},1,.5})>1.5*Links::jangleLevel({{},1,.1}));
         }
+        for(bool hull:{false,true}){
+            auto thump=Links::bump(hull);auto player=[[AVAudioPlayer alloc] initWithData:thump error:nil];assert(player&&fabs(player.duration-.7)<.001);
+            [thump writeToFile:hull?@".build/golf-hull.wav":@".build/golf-rock.wav" atomically:YES];assert(Links::bumpLevel({1,10,hull})>1.5*Links::bumpLevel({1,2,hull}));
+        }
+        {
+            // On the planks the boards take over from the turf; down in the creek below them there is only water.
+            Golf over;over.phase=Golf::Drive;over.pos=Golf::bridge;over.pos.y=Golf::bridgeTop;over.vel={0,0,-7};auto on=Links::mixCart(over);
+            over.pos.y=-.3;auto below=Links::mixCart(over);over.pos={0,0,30};over.pos.y=Golf::height(over.pos);auto off=Links::mixCart(over);
+            assert(on.gain[Links::Planks]>2*on.gain[Links::Tyres]&&!below.gain[Links::Planks]&&!off.gain[Links::Planks]&&off.gain[Links::Tyres]>on.gain[Links::Tyres]);
+        }
         Golf probe;probe.phase=Golf::Drive;probe.vel={0,0,-9};
         auto turf=Links::mixCart(probe);assert(turf.gain[Links::Tyres]>0&&turf.gain[Links::Motor]>0);
         probe.air=.5;assert(!Links::mixCart(probe).gain[Links::Tyres]);
@@ -832,7 +842,7 @@ int main(int argc,char**argv){@autoreleasepool{
         assert(!creek.gain[Links::Tyres]&&creek.gain[Links::Water]>0);
         probe.phase=Golf::Bail;probe.age=2;assert(Links::mixCart(probe).gain[Links::Motor]<.05*turf.gain[Links::Motor]);
         probe.phase=Golf::Done;for(double v:Links::mixCart(probe).gain)assert(v==0);
-        auto setMode=[](const char *name){const char *all[]={"fort","shark","pyramid","volcano","elephant","keep","cousin"};for(int k=0;k<7;k++)if(!strcmp(name,all[k]))return k;return -1;};
+        auto setMode=[](const char *name){const char *all[]={"fort","shark","pyramid","volcano","elephant","keep","cousin","annex"};for(int k=0;k<8;k++)if(!strcmp(name,all[k]))return k;return -1;};
         auto shot=[&](int frame,bool clean=false){
             [SCNTransaction flush];auto pic=view.snapshot;pic.size=view.bounds.size;
             if(!clean){[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];}
@@ -873,7 +883,7 @@ int main(int argc,char**argv){@autoreleasepool{
             // dense: small frames every tenth of a second, on past the rollover, to look for anything crossing the lens.
             bool dense=argc>3&&!strcmp(argv[3],"dense");
             for(int i=0;i<5400&&(roundGolf.phase==Golf::Drive||(dense&&roundGolf.phase==Golf::Bail));i++)@autoreleasepool{
-                pad.x=sin(stress?roundGolf.clock*.48:i*.0062);pad.y=stress?.67:.55;
+                pad.x=sin(stress?roundGolf.clock*.48:i*.0071);pad.y=stress?.67:.55;
                 [view simulate:2*dt];
                 auto q=Links::lens.position;V eye={q.x,q.y,q.z};
                 if(i)jump=std::max(jump,(eye-prev).len());

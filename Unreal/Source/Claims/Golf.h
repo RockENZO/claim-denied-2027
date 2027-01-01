@@ -20,12 +20,13 @@ struct Golf {
     // The bench and the notice at the first tee are matchwood: they break at a touch and nobody is paid for them.
     // Boxes for physics: centre on the ground (or the water), yaw, half sizes. taper: how far the walls have closed in at the top.
     struct Set {double x,z,yaw,hx,hy,hz,sink,taper;};
-    // Keep and Cousin: the original has its castles and its elephants in pairs.
-    enum {Fort,Shark,Pyramid,Volcano,Elephant,Keep,Cousin,Bench,Notice};
-    static constexpr int setCount=9,paidSets=7,blockCount=10;
+    // Keep, Cousin and Annex: the original has its castles, its elephants and its pyramids in pairs.
+    enum {Fort,Shark,Pyramid,Volcano,Elephant,Keep,Cousin,Annex,Bench,Notice};
+    static constexpr int setCount=10,paidSets=8,blockCount=10;
     static constexpr Set sets[setCount]={{-31,28,.35,2.3,1.9,2.3,0,0},{26,-3.92,M_PI_2,.75,1.25,2.35,.5,0},
         {-16,-40,-.3,3.4,2.4,3.4,.4,1},{-50,-50,-.6,3.7,2.5,3.7,.15,.76},{-24,-28,.45,1.05,1.65,1.9,.05,0},
         {48,-18,-.55,2.3,1.9,2.3,0,0},{-33,-26,.8,.95,1.49,1.71,.05,0},
+        {-43,-59.5,.3,3.1,2.2,3.1,.4,1},
         {6.5,39.7,.12,.80,.23,.21,0,0},{3.7,43.0,.2,.34,.60,.05,0,0}};
     // Half the thickness of a piece as it lies: thin slabs and beams, a gorilla or an elephant's head whole.
     static bool trunked(int k){return k==Elephant||k==Cousin;}
@@ -174,6 +175,9 @@ struct Golf {
     // How far a planter holds the cart up, and the last dent in the fence.
     double raised=0;
     struct Dent {V at;double time=-9,depth=0;} dent;
+    // The last body to hit something that answers with a sound of its own: a boulder, or the hollow side of the ship.
+    struct Thud {double time=-9,hard=0;bool hull=false;} thud;
+    void knell(double hard,bool hull){if(hard>1.5&&(clock-thud.time>.18||hard>thud.hard*1.5))thud={clock,hard,hull};}
     bool ejected=false;
     // How far apart the braced joints were in the seat. The braces are cut for a standing body: used at full length at once
     // they snap a sitting one straight, hips over the bonnet and elbows out.
@@ -421,8 +425,15 @@ struct Golf {
             worst=std::max(worst,-dot(v,n));
             p=p+n*(reach-gap);old=p-groundImpact(v,n,.12,.5)*dt;
         };
+        // Wide and low: whoever comes down on top stays on top instead of being shoved metres sideways. fall: how steeply the lid slopes.
+        auto drum=[&](V at,double radius,double top,double fall){
+            V d=p-at;d.y=0;double gap=d.len(),side=radius+r-gap,up=height(at)+top+r-p.y;if(side<=0||up<=0)return;
+            V out=gap>1e-6?d*(1/gap):V{1,0,0},n=up<side?unit(out*fall+V{0,1,0}):out,v=(p-old)*(1/dt);
+            worst=std::max(worst,-dot(v,n));
+            p=p+n*(up<side?up*n.y:side);old=p-groundImpact(v,n,.12,.5)*dt;
+        };
         for(auto t:trees)post(t,.3,3.4);
-        for(auto s:stamps)post(s,2.6,1.6);
+        for(auto s:stamps)drum(s,2.6,1.6,0);
         for(auto s:stamps)post(s,.55,5.6);
         for(int i=0;i<3;i++){
             post(statues[i],.32,teeHeight);
@@ -432,14 +443,14 @@ struct Golf {
             worst=std::max(worst,-dot(v,n));
             p=c+n*reach;old=p-groundImpact(v,n,.2,.4)*dt;
         }
-        for(auto h:huts)post(h,hutRadius,3.2);
-        for(auto &k:rocks)worst=std::max(worst,boulder(k,p,old,r));
+        for(auto h:huts)drum(h,hutRadius,3.2,.45);
+        for(auto &k:rocks){double hard=boulder(k,p,old,r);knell(hard,false);worst=std::max(worst,hard);}
         worst=std::max(worst,flank(p,old,r));
         if(std::max(std::abs(p.x),std::abs(p.z))>fence-1){
             worst=std::max(worst,netting(p,old,r,from));
             if(std::max(std::abs(p.x),std::abs(p.z))>fence){
                 post(windmill,1.25,6.4);
-                worst=std::max(worst,aboard(p,old,r));post({ship.x+mastAt*shipLong,0,ship.z},.25,mastHigh-1);
+                {double hard=aboard(p,old,r);knell(hard,true);worst=std::max(worst,hard);}post({ship.x+mastAt*shipLong,0,ship.z},.25,mastHigh-1);
                 for(int i=0;i<beltCount;i++)if(beltStands(i))post(belt(i),.2,3);
                 // Cliffs down the left side and half way along the far end, castle walls beyond them, brush everywhere else.
                 for(int k=0;k<2;k++){
@@ -753,11 +764,13 @@ struct Golf {
                 }
                 // The unoccupied cart can still catch a tumbling performer.
                 if(age>.24&&p.y>pos.y&&p.y<pos.y+.78){
-                    V d=p-pos;double x=dot(d,right()),z=dot(d,forward());
-                    if(std::abs(x)<.73+r&&std::abs(z)<1.24+r){
-                        V n=right()*(x<0?-1:1);
+                    // Out by the nearest face. Always sideways would sling whoever lies across the bonnet half a metre in one step.
+                    V d=p-pos;double x=dot(d,right()),z=dot(d,forward()),side=.73+r-std::abs(x),end=1.24+r-std::abs(z),over=pos.y+.78-p.y;
+                    if(side>0&&end>0){
+                        const double least=std::min({side,end,over});
+                        V n=least==side?right()*(x<0?-1:1):least==end?forward()*(z<0?-1:1):V{0,1,0};
                         V v=(p-man.prev[i])*(1/dt);
-                        p=p+n*(.73+r-std::abs(x));
+                        p=p+n*least;
                         man.prev[i]=p-(v+n*std::max(0.,dot(vel-v,n)))*dt;
                     }
                 }

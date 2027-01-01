@@ -99,6 +99,7 @@
 - **夜班**，[对比图](NightShift.jpg)，前四行左旧右新，后两行为新增内容。街区白天和夜里各有四名行人，会让路，被冲撞时会躲开，撞不倒。有新通告、改期或被换掉时，进街区或睡醒会听到一句配音，同一条只响一次。原版没有这些内容，全部是追加。
 - **下山场务**，[对比图](Collar.jpg)，每两列左旧右新。白领和袖口的边缘不再破碎，人滚远后他仍坐在岩台上；演员的手折到背后会马上抽出来。
 - **跳车动作**，[对比图](BailOut.jpg)，左旧右新。弃高尔夫球车时先收腿、绕过前翼子板再跳出去，不再绷直身体压过车头；手臂在空中保持弯曲。
+- **第二座金字塔和围栏小路**，[对比图](GreyPath.jpg)，左旧右新。高尔夫球场按原片补上火山旁的小金字塔（撞碎 $600）、围栏里的灰色小路和围栏外的圆灌木；球车过木桥有木板声，人撞到圆石和船身有各自的闷响。跳车后落在车头、印章底座或茅草亭顶上，不会再被横着弹飞。
 - **岩台远景和尘土**，[对比图](WideSlab.jpg)，每两列左旧右新。下山开场能看到整块岩台、两侧的枯枝和草丛，落地会扬起一团尘土。最后一行是场务袖子上去掉的亮点，以及背包客连续三格的手臂动作。夜间部分是追加内容。
 - **收腿和水花**，[对比图](TuckedLegs.jpg)，每两列左旧右新。弃车时鞋和小腿从车门口收出来，不再穿过前翼子板，背包也不再压进椅背。落水时溅起的是细小水滴和水雾，水面荡开柔和的圆圈。
 - **被车灯照到**，[对比图](Beams.jpg)，每两列左旧右新。街区和弹弓马路上，迎面开来的车会照亮演员、停着的车、垃圾桶、路障和靠近车道的人，以前灯光只落在地面。平板卡车的灯装进车头圆灯里，车头被撞会凹陷，灯被撞坏就熄灭。夜间部分和卡车凹痕是追加内容。
@@ -120,7 +121,7 @@
 | Roof riot | 楼顶碰碰车，90 秒内将三辆对手车撞出场地并留在楼顶 | 6 |
 | Parole in One | 高尔夫车自由驾驶，撞安全牌、收旗、飞跃和涉水，主动跳车结束 | 7 |
 
-### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg) · [侧翻对照](GolfImpact.jpg) · [九号旗](GolfPins.jpg) · [开场与新布景，左旧右新](Tee.jpg) · [花坛、围栏和茅草亭，左旧右新](Fence.jpg) · [密林、城堡、灯塔和长草带，左旧右新](Woods.jpg) · [海盗船、木桥和圆石，左旧右新](ShipAndBridge.jpg)
+### [Parole in One 实机图](Golf.jpg) · [球车改前与改后](GolfCart.jpg) · [侧翻对照](GolfImpact.jpg) · [九号旗](GolfPins.jpg) · [开场与新布景，左旧右新](Tee.jpg) · [花坛、围栏和茅草亭，左旧右新](Fence.jpg) · [密林、城堡、灯塔和长草带，左旧右新](Woods.jpg) · [海盗船、木桥和圆石，左旧右新](ShipAndBridge.jpg) · [第二座金字塔、灰色小路和圆灌木，左旧右新](GreyPath.jpg)
 
 第六张卡或键盘 **7** 进入。空格 / Xbox A 开拍，倒数结束后有 90 秒。W / A 加速，S / LT 制动和倒车，A、D / 左摇杆转向。E / RB 从驾驶侧跳车，镜头跟随演员，空车继续滑行。等落地镜头播完后按 I / RT 看收据、P / Y 看半速回放。倒计时结束也会结算。
 
@@ -201,7 +202,7 @@ ffmpeg -framerate 24 -start_number 10 -i .build/golf%04d.jpg -frames:v 226 -vf s
 "$app" --golf lady close   # stays with her from the knock until she is up again
 "$app" --golf lady     # past the notice and into the woman with the cane by the bench; also pyramid, volcano, elephant
 "$app" --golf look 4.6 1.4 41.4 5.3 1 39.3   # still from a lens at x y z aimed at x y z, heights above the turf; repeat the six numbers for more
-"$app" --golf keep     # the second stone castle by the creek; cousin is the second pink elephant
+"$app" --golf keep     # the second stone castle by the creek; cousin is the second pink elephant, annex the second pyramid
 "$app" --golf wood Assets/Scenery   # bake woods_diff.jpg and woods_mask.jpg again from the bundled tree
 "$app" --golf planter  # over the stone planter by the first tee, flowers go down; also fence (into the chain link) and hut
 "$app" --golf bridge   # over the plank bridge from a fixed lens, .build/golf-bridge-000.jpg on; brink goes off the side of it into the creek

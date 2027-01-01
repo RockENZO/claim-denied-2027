@@ -443,7 +443,7 @@ static void wireCourse(Rig &r){
         trained(r,Links::keeperCloth[i],{0,1,.35},0xf0f6ff,2.4,16);
     }
     for(auto at:Golf::statues)turf(at,9,0xffb0a0,.34);
-    static constexpr int washes[Golf::setCount]={0xffc27a,0x63c8e8,0xffd08a,0xff6a2a,0xff8ad0,0xffc27a,0xff8ad0,0xffd796,0xffd796};
+    static constexpr int washes[Golf::setCount]={0xffc27a,0x63c8e8,0xffd08a,0xff6a2a,0xff8ad0,0xffc27a,0xff8ad0,0xffd08a,0xffd796,0xffd796};
     for(int k=0;k<Golf::setCount;k++)turf(Golf::setBase(k),k<Golf::paidSets?13:5,washes[k],.40);
     // Flush studs: down both banks of the creek and along the path. Nothing here can be driven into.
     for(double x=-64;x<=64;x+=4)for(double s:{-1.,1.}){V p=Links::surfaceAt({x,0,Golf::creek(x)+s*5.4});V b=Golf::bridgeLocal(p);if(std::abs(b.x)<2.2&&std::abs(b.z)<Golf::bridgeLong+2.6)continue;w.lamp(p+V{0,.03,0},{.17,.05,.17},0x53d6ff);turf(p,1.7,0x38b4e4,.42);}

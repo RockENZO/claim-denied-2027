@@ -142,7 +142,7 @@ static void firstTee(SCNNode *root){
     strip(bedding,path,-1.45,1.45,.018,0,lawn,2.6);
     std::vector<V> lower(path.begin()+17,path.end());
     auto kerb=stone(0xf6eee0);for(double s:{-1.,1.})strip(bedding,lower,s*1.62-.17,s*1.62+.17,.004,.05,kerb,1.9);
-    ways.clear();ways.push_back(path);paths(bedding,lawn,kerb);auto laid=fused(bedding);laid.castsShadow=NO;[root addChildNode:laid];
+    ways.clear();ways.push_back(path);paths(bedding,lawn,kerb);perimeter(bedding,stone(0xaab0ba));auto laid=fused(bedding);laid.castsShadow=NO;[root addChildNode:laid];
     // Hedges of long grass down both sides, leaning away from a cart that brushes them.
     const Painted tufts[3]={tuft(0),tuft(2),tuft(5)};Meadow field;int seed=0;
     auto plant=[&](V at,double size){seed++;at=surfaceAt(at);double yaw=seed*2.1;field.add(tufts[seed%3],at,yaw,{size,size,size},1.25);};
@@ -173,15 +173,15 @@ static void firstTee(SCNNode *root){
     }
 }
 static void landmarks(SCNNode *root){
-    {   // Pyramid.
-        auto &b=Golf::sets[Golf::Pyramid];auto n=standing(root,Golf::Pyramid);double high=2*b.hy;
-        auto body=[SCNPyramid pyramidWithWidth:2*b.hx height:high length:2*b.hz];auto solid=[SCNNode nodeWithGeometry:body];body.firstMaterial=shingles(3.4,3.2);[n addChildNode:solid];
+    for(int k:{Golf::Pyramid,Golf::Annex}){   // The pyramids: a big one, and a smaller one between the volcano and the boulders.
+        auto &b=Golf::sets[k];auto n=standing(root,k);double high=2*b.hy;const double size=b.hx/Golf::sets[Golf::Pyramid].hx;
+        auto body=[SCNPyramid pyramidWithWidth:2*b.hx height:high length:2*b.hz];auto solid=[SCNNode nodeWithGeometry:body];body.firstMaterial=shingles(3.4*size,3.2*size);[n addChildNode:solid];
         for(int x:{-1,1})for(int z:{-1,1})pipe3(n,{x*b.hx,0,z*b.hz},{0,high+.02,0},.05,0x6f6d69);
-        placard(n,{0,1.35,b.hz+.55},0,2.5,@"PYRAMID SCHEME",@"ask us how");
+        if(k==Golf::Pyramid)placard(n,{0,1.35,b.hz+.55},0,2.5,@"PYRAMID SCHEME",@"ask us how");else placard(n,{0,1.25,b.hz+.5},0,2.2,@"DOWNLINE",@"same scheme, smaller");
         SCNNode *slab[4];auto tile=shingles(.55,.55);
         slab[0]=[SCNNode nodeWithGeometry:cutout({{-1.0,-.75},{1.0,-.75},{.35,.85},{-.35,.85}},.07,tile)];slab[1]=[SCNNode nodeWithGeometry:cutout({{-.95,-.6},{.95,-.6},{0,1.15}},.07,tile)];
         slab[2]=[SCNNode nodeWithGeometry:cutout({{-.8,-.8},{.9,-.6},{.5,.9},{-.6,.5}},.07,tile)];slab[3]=[SCNNode nodeWithGeometry:cutout({{-.7,-.9},{.6,-.7},{.75,.8},{-.15,.95}},.07,tile)];
-        for(int j=0;j<Golf::blockCount;j++){auto p=piece(root,Golf::Pyramid,j);if(j<7)[p addChildNode:[slab[j%4] clone]];else box(p,{},{.11,2.3,.11},0x3f3a37,.01);}
+        for(int j=0;j<Golf::blockCount;j++){auto p=piece(root,k,j);if(j<7){auto s=[slab[j%4] clone];s.scale=xyz({size,size,1});[p addChildNode:s];}else box(p,{},{.11,2.3*size,.11},0x3f3a37,.01);}
     }
     {   // Volcano.
         auto n=standing(root,Golf::Volcano);auto rock=skin(@"rock_face_01_diff_1k",@"rock_face_01_nor_gl_1k");rock.multiply.contents=rgb(0xb5a493);
