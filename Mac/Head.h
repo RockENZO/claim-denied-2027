@@ -331,6 +331,8 @@ static Anatomy& anatomy(int style,const std::vector<float> &v,const std::vector<
 // Skinned people carry this category and nothing else, so a ray through the set can leave them out: their meshes are new
 // every frame, and the first ray into a new mesh of 300,000 triangles takes a tenth of a second.
 struct Lamp {__weak SCNNode *node;};
+// Something to land on or to hide behind, rather than dust or the soft shadow under a body. Those fade with their parents.
+static bool solid(SCNNode *n){double left=1;for(;n;n=n.parentNode)left*=n.opacity;return left>.5;}
 struct Parts {
     // Blood that has let go of the face. Kept in the world, because it does not turn with the head.
     struct Drop {double born;F3 at,v;double lands=9;F3 spot={},up={};__weak SCNNode *on=nil;};
@@ -517,16 +519,18 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
     void aim(Drop &d){
         SCNNode *top=root;while(top.parentNode)top=top.parentNode;constexpr float slice=.13f;
         auto at=[&](float t){return d.at+d.v*t-F3{0,4.905f*t*t,0};};
-        for(int k=0;k<5;k++){
+        for(int k=0;k<8;k++){              // about a second: one flung off a head in the air goes up first
             const F3 a=at(k*slice),b=at((k+1)*slice);
             NSArray<SCNHitTestResult*> *hits=[top hitTestWithSegmentFromPoint:SCNVector3Make(a.x,a.y,a.z) toPoint:SCNVector3Make(b.x,b.y,b.z)
-                options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeClosest),SCNHitTestOptionCategoryBitMask:@(setBits)}];
-            SCNHitTestResult *hit=hits.firstObject;if(!hit)continue;
+                options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeAll),SCNHitTestOptionCategoryBitMask:@(setBits)}];
+            // The shadow under the body lies a few centimetres up. It used to catch whatever fell there, and carry it along.
+            SCNHitTestResult *hit=nil;float near=0;
+            for(SCNHitTestResult *h in hits){auto w=h.worldCoordinates;const float way=simd_distance(a,F3{float(w.x),float(w.y),float(w.z)});if((!hit||way<near)&&solid(h.node)){hit=h;near=way;}}
+            if(!hit)continue;
             auto p=hit.worldCoordinates,n=hit.worldNormal;d.spot={float(p.x),float(p.y),float(p.z)};d.up=simd_normalize(F3{float(n.x),float(n.y),float(n.z)}+F3{0,1e-6f,0});
             if(simd_dot(d.up,b-a)>0)d.up=-d.up;
             d.lands=(k+simd_distance(a,d.spot)/std::max(1e-5f,simd_distance(a,b)))*slice;
-            if(hit.node.opacity>.5)d.on=hit.node;
-            return;
+            d.on=hit.node;return;
         }
     }
     // A splash with an uneven edge, longer the way the drop was going. A second one on the same spot makes it bigger.
@@ -556,7 +560,7 @@ _surface.emission.rgb+=float3(.62*glint*lashes.z)*(1.-smoothstep(-1.2,.2,e.y-las
         bled=now;for(auto b:beads)b.hidden=YES;
         const bool runs=amount>.3f&&!tips.empty();
         F3 lowest={};if(runs)for(size_t i=0;i<tips.size();i++){F3 p=simd_mul(world,simd_make_float4(tips[i],1)).xyz;if(!i||p.y<lowest.y)lowest=p;}
-        for(size_t i=0;i<drops.size();)if(now-drops[i].born>std::min(.65,drops[i].lands)){if(drops[i].lands<9)stain(drops[i]);drops.erase(drops.begin()+i);}else i++;
+        for(size_t i=0;i<drops.size();)if(now-drops[i].born>std::min(1.04,drops[i].lands)){if(drops[i].lands<9)stain(drops[i]);drops.erase(drops.begin()+i);}else i++;
         if(runs){
             if(f.joltAge<.05&&nextDrop-now>.06&&(drops.empty()||now-drops.back().born>.25))nextDrop=now;
             if(now>=nextDrop&&step>1e-6){

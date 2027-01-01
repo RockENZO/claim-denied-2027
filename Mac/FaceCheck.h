@@ -86,6 +86,19 @@ static int bloodCheck(){
     }
     printf("blood: %d wrong\n",bad);return bad?1:0;
 }
+// How much of the face is behind something of the set, from where the lens really is: 37 lines to a disc over the features.
+static float hidden(SCNNode *world,SCNNode *lens,const Lead &l,SCNNode *who,bool low){
+    const F3 eye=lens.simdWorldPosition,up=simd_normalize(simd_mul(who.simdWorldTransform,simd_make_float4(simd_act(l.turns[17],F3{0,1,0}),0)).xyz);
+    const F3 mid=l.headIn(who)+up*.045f,z=simd_normalize(eye-mid),x=simd_normalize(simd_cross(F3{0,1,0},z)),y=simd_cross(z,x);int lost=0,n=0;
+    for(int ring=0;ring<4;ring++)for(int k=0;k<std::max(1,ring*6);k++){
+        const float a=k*float(M_PI)/(3*std::max(1,ring)),r=ring*.026f;F3 to=mid+z*.085f+(x*std::cos(a)+y*std::sin(a))*r,from=eye+simd_normalize(to-eye)*.08f;   // nearer than that is not drawn
+        if(low&&to.y<eye.y-.12f)continue;                // the ground it lies on
+        n++;
+        for(SCNHitTestResult *hit in [world hitTestWithSegmentFromPoint:SCNVector3Make(from.x,from.y,from.z) toPoint:SCNVector3Make(to.x,to.y,to.z)
+            options:@{SCNHitTestBackFaceCullingKey:@NO,SCNHitTestOptionSearchMode:@(SCNHitTestSearchModeAll),SCNHitTestOptionCategoryBitMask:@(Head::setBits)}])if(hit.node.opacity>.5){lost++;break;}
+    }
+    return n?float(lost)/n:0;
+}
 // --cutaway [event [seconds before the performer lets go]]: plays a short take of each event, replays it, and saves what the replay cuts to.
 static int cutawayCheck(Play *view,const char *only,double leave){
     assert(!saveEnabled);Booth::level=0;motion.enabled=true;
@@ -106,18 +119,30 @@ static int cutawayCheck(Play *view,const char *only,double leave){
         }
         if(!over()||Cutaway::on)printf("%s: over %d after %.1f s, cut %d\n",k.name,over(),n*dt,Cutaway::on);
         // CLAIMS_PLAIN=1 leaves the small knocks out, for comparison.
-        assert(over()&&!Cutaway::on);life=fresh;life.injury=getenv("CLAIMS_HURT")?atof(getenv("CLAIMS_HURT")):45;int felt=0;for(auto &l:leads)if(l->target&&!l->guest)felt=std::max(felt,l->knocks);
+        assert(over()&&!Cutaway::on);life=fresh;life.injury=getenv("CLAIMS_HURT")?atof(getenv("CLAIMS_HURT")):45;for(auto &mark:streetTape.marks)mark.startInjury=int(life.injury);int felt=0;for(auto &l:leads)if(l->target&&!l->guest)felt=std::max(felt,l->knocks);
         printf("%s: %d knocks showed on the face\n",k.name,felt);
         for(auto &l:leads)l->knocks=0;
         SCNNode *lens=view.pointOfView;[SCNTransaction flush];
         const double near=lens.camera.zNear;const auto balance=life.cash;
-        int before=Cutaway::shots,lowBefore=Cutaway::lows,held=0,frames=0;std::string lengths;double worst=0,sum=0;
+        int before=Cutaway::shots,lowBefore=Cutaway::lows,held=0,frames=0;std::string lengths;double worst=0,sum=0;int veiled=0,buried=0,seen=0,marks=0,spotted=0;float most=0;
         [view action:35];keys[35]=false;assert(replay);
         while(replay&&frames<40000)@autoreleasepool{
             double from=CACurrentMediaTime();[view simulate:2*dt];double ms=(CACurrentMediaTime()-from)*1e3;
             frames++;sum+=ms;worst=std::max(worst,ms);
+            // The set is wiped for the next take as soon as this is over, so look at the blood while it runs.
+            for(auto &l:leads)if(l->target&&!l->guest&&!l->parts.stains.empty()){
+                const int lying=int(l->parts.stains.size());if(lying>marks){marks=lying;spotted=0;}
+                if(Cutaway::on||++spotted!=10)continue;
+                // Standing over the latest of them; the last picture taken is the one that stays.
+                const F3 s=l->parts.stains.back().simdWorldPosition;const auto was=lens.simdWorldTransform;const double wide=lens.camera.fieldOfView,close=lens.camera.zNear;
+                lens.simdWorldPosition=s+F3{.45f,1.25f,.6f};lens.camera.fieldOfView=34;lens.camera.zNear=.05;[lens lookAt:xyz({s.x,s.y,s.z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
+                view.hud.alphaValue=0;[SCNTransaction flush];(void)view.snapshot;auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];view.hud.alphaValue=1;
+                [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cutaway/%s-floor.jpg",k.name] atomically:YES];
+                lens.simdWorldTransform=was;lens.camera.fieldOfView=wide;lens.camera.zNear=close;
+            }
             if(!Cutaway::on){if(held){lengths+=" "+std::to_string(held*17);assert(held*17>=500);}held=0;continue;}   // never a flash
             assert(replay&&lens.camera.zNear<.1);
+            for(auto &l:leads)if(l->filmed&&l->target){const float part=hidden(view.scene.rootNode,lens,*l,l->target,Cutaway::low);seen++;veiled+=part>.2f;buried+=part>.5f;most=std::max(most,part);if(getenv("CLAIMS_VEIL"))printf("  shot %d frame %d: %.0f%% hidden\n",Cutaway::shots-before,held+1,part*100);}
             if(++held==4||held==24||held==44){
                 [SCNTransaction flush];(void)view.snapshot;NSImage *pic=view.snapshot;
                 pic.size=view.bounds.size;[pic lockFocusFlipped:YES];[view.hud drawRect:view.bounds];[pic unlockFocus];
@@ -125,16 +150,9 @@ static int cutawayCheck(Play *view,const char *only,double leave){
                 if(![[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cutaway/%s-%d-%02d.jpg",k.name,Cutaway::shots-before,held] atomically:YES])return 1;
             }
         }
-        int again=0,marks=0;for(auto &l:leads)if(l->target&&!l->guest)again=std::max(again,l->knocks),marks+=int(l->parts.stains.size());
+        int again=0;for(auto &l:leads)if(l->target&&!l->guest)again=std::max(again,l->knocks);
         printf("%s: %d knocks in the replay, %d drops on the ground\n",k.name,again,marks);
-        for(auto &l:leads)if(l->target&&!l->guest&&!l->parts.stains.empty()){
-            // Down on one knee beside the first of them.
-            const F3 s=l->parts.stains.front().simdWorldPosition;const auto was=lens.simdWorldTransform;const double wide=lens.camera.fieldOfView,close=lens.camera.zNear;
-            lens.simdWorldPosition=s+F3{.25f,.55f,.35f};lens.camera.fieldOfView=26;lens.camera.zNear=.05;[lens lookAt:xyz({s.x,s.y,s.z}) up:xyz({0,1,0}) localFront:xyz({0,0,-1})];
-            view.hud.alphaValue=0;[SCNTransaction flush];(void)view.snapshot;auto rep=[NSBitmapImageRep imageRepWithData:view.snapshot.TIFFRepresentation];view.hud.alphaValue=1;
-            [[rep representationUsingType:NSBitmapImageFileTypeJPEG properties:@{NSImageCompressionFactor:@.9}]writeToFile:[NSString stringWithFormat:@".build/cutaway/%s-floor.jpg",k.name] atomically:YES];
-            lens.simdWorldTransform=was;lens.camera.fieldOfView=wide;lens.camera.zNear=close;break;
-        }
+        printf("%s: of %d frames on a face, %d have over a fifth of it behind the set and %d over half, worst %.0f%%\n",k.name,seen,veiled,buried,most*100);
         assert(!replay&&!Cutaway::on&&std::abs(lens.camera.zNear-near)<1e-6&&life.cash==balance);
         printf("%s: take %.1f s, %d face shots, %d from the ground (ms:%s), replay step mean %.2f worst %.2f ms\n",k.name,n*dt,Cutaway::shots-before,Cutaway::lows-lowBefore,lengths.c_str(),sum/std::max(1,frames),worst);total+=Cutaway::shots-before;
     }

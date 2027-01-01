@@ -190,7 +190,7 @@ static void syncScene(const Game &g){
         cam.camera.fieldOfView=cam.camera.fieldOfView*(1-out)+27*out;
     }
     V eye={cam.position.x,cam.position.y,cam.position.z};
-    Cutaway::film(cam,roofScene.rootNode,actor);
+    Cutaway::film(cam,roofScene.rootNode,actor,cart);
     sky.position=cam.position;
     keyLight.position=xyz(p+V{-12,12,-7});nightFollow(p,{0,0,-1});
     // Keep the runner visible if the tracking camera moves behind a service unit.
