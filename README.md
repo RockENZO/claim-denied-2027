@@ -99,6 +99,7 @@
 - **夜班**，[对比图](NightShift.jpg)，前四行左旧右新，后两行为新增内容。街区白天和夜里各有四名行人，会让路，被冲撞时会躲开，撞不倒。有新通告、改期或被换掉时，进街区或睡醒会听到一句配音，同一条只响一次。原版没有这些内容，全部是追加。
 - **下山场务**，[对比图](Collar.jpg)，每两列左旧右新。白领和袖口的边缘不再破碎，人滚远后他仍坐在岩台上；演员的手折到背后会马上抽出来。
 - **跳车动作**，[对比图](BailOut.jpg)，左旧右新。弃高尔夫球车时先收腿、绕过前翼子板再跳出去，不再绷直身体压过车头；手臂在空中保持弯曲。
+- **泳池边不再把人弹飞**，[对比图](PoolEdge.jpg)，每两格左旧右新。弹弓落到泳池边沿时，以前大约每九次就有一次被池边猛地顶上天，贴着池壁时衣服和头发还会被拉成长条伸到池沿。现在碰到圆角池沿会滑进水里或滚上岸。泳池是原版就有的落点。
 - **回放特写不再被推车挡脸**，[对比图](ClearView.jpg)，左旧右新。摔下推车后，推车常常从镜头和脸之间滚过去。现在选机位时会先算好推车接下来滚到哪里，避开它；挡住了就换一边，实在不行就切回全景。身体下方的血滴也会留在地上，以前会被人影接住，跟着人滑走或消失。特写镜头和地面血点是自创内容，原片没有。
 - **第一局不再卡顿**，[对比图](FirstRun.jpg)，左旧右新。更新后第一次玩时，车开进画面、身上第一次受伤、落地扬尘都不再让画面停顿；下坡第一次骨折那一下的停顿也没有了。代价是每个项目第一次打开时多等一小会儿。
 - **第二座金字塔和围栏小路**，[对比图](GreyPath.jpg)，左旧右新。高尔夫球场按原片补上火山旁的小金字塔（撞碎 $600）、围栏里的灰色小路和围栏外的圆灌木；球车过木桥有木板声，人撞到圆石和船身有各自的闷响。跳车后落在车头、印章底座或茅草亭顶上，不会再被横着弹飞。
@@ -295,6 +296,8 @@ ffmpeg -framerate 24 -i .build/screen-timeline-%03d.jpg -frames:v 36 -an -c:v li
 "$app" --cutaway roof 2.9
 CLAIMS_HURT=78 "$app" --cutaway roof 2.2   # Nosebleed.jpg: with a bleeding nose (45 points by default), plus the blood on the ground as roof-floor.jpg
 CLAIMS_HURT=78 CLAIMS_VEIL=1 "$app" --cutaway roof 2.4   # ClearView.jpg: also prints, frame by frame, how much of the face is behind the cart or the set
+"$app" --contact tumble rim      # eight slingshot throws onto the edge of the pool; add kit, or frames for 60 Hz
+"$app" --contact tumble shots rim 1 325   # PoolEdge.jpg, top row: seven stills round that tick, .build/tumble/
 "$app" --reaction video  # 145 frames per actor, 60 Hz simulation, .build/f02/
 "$app" --lighting face   # tow HUD off/on for live portraits, reports window visibility
 # Reproduce Dodge.jpg (right column). The approach is scripted and off camera.

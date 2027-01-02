@@ -162,7 +162,7 @@ static void syncHill(){
     Game pose=c.man;pose.time=c.time;
     float strain=c.state==Canyon::Charging?c.power:c.state==Canyon::Flying?
         std::max(.18,std::clamp(c.hitSpeed*.2*(1-(c.time-c.last)/.7),0.,1.)):0.;
-    extra.ground=[sling=c.sling](F3 p){return float(sling?Canyon::ground(p.x,p.z,true):Canyon::floor(p.x,p.z))-p.y;};
+    extra.ground=[sling=c.sling](F3 p){return sling?float(Yard::depth({p.x,p.y,p.z})):float(Canyon::floor(p.x,p.z))-p.y;};
     const double leaving=c.sling||c.perched()||c.state!=Canyon::Flying?0:1-Game::ease((c.time-Canyon::freed)/.3);
     static Stance crouched;
     if(c.perched())Ledge::squat(c);

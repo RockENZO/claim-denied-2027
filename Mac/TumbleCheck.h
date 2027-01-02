@@ -3,7 +3,9 @@
 // With `frames` it draws every other tick, as a 60 Hz screen does. With a variant, the ticks round the worst jump are printed joint by joint.
 namespace Tumbles {
 struct Event {const char *name;int variants,ticks;};
-static constexpr Event events[]={{"golf",12,440},{"bail",6,440},{"sling",6,900},{"spill",6,360},{"dodgem",4,360},{"hill",4,900},{"street",16,760}};
+static constexpr Event events[]={{"golf",12,440},{"bail",6,440},{"sling",6,900},{"spill",6,360},{"dodgem",4,360},{"hill",4,900},{"street",16,760},{"rim",8,900}};
+// Throws that come down at the edge of the pool: launch angle, ticks of draw, and the line steered for.
+static constexpr double rims[][3]={{24,76,5},{36,68,-3},{20,84,-3},{28,72,5},{60,72,5},{64,80,-3},{20,82,5},{32,70,3}};
 // Whether a drawn wrist or the middle of a forearm is inside the rib cage, read off the joints: an oval a little slimmer
 // than the slimmest scan, so that a hand lying on the chest does not count.
 static bool buried(SCNNode *figure,float size){
@@ -63,9 +65,9 @@ static int run(Play *view,const char *only,int variant,int k0,int n0,int shotAt=
         }else if(!strcmp(e.name,"bail")){
             const int at=420+20*v;match.reset(game,false);game.phase=Game::Drive;
             pool(at,[&](int i){if(i==at)game.eject(true);match.step(game,i>120&&i<400?.5*sin(i*.05):0,false);return true;},[&](int i){syncScene(game);shot(actor,game.body,i);});
-        }else if(!strcmp(e.name,"sling")||!strcmp(e.name,"hill")){
-            const bool sling=e.name[0]=='s';[view selectEvent:sling?21:20];view.scene=nil;hill.press();if(sling){for(int i=0;i<50+10*v;i++)hill.step(0,0);hill.launch();}
-            pool(0,[&](int){hill.step(sling?0:sin((v%2?1:-1)*hill.time*(1+.3*(v/2))),0);return hill.state==Canyon::Flying;},[&](int i){syncHill();shot(hero,hill.man.body,i);});
+        }else if(!strcmp(e.name,"sling")||!strcmp(e.name,"hill")||!strcmp(e.name,"rim")){
+            const bool rim=e.name[0]=='r',sling=rim||e.name[0]=='s';[view selectEvent:sling?21:20];view.scene=nil;if(rim)hill.angle=rims[v][0];hill.press();if(sling){for(int i=0;i<(rim?int(rims[v][1]):50+10*v);i++)hill.step(0,0);hill.launch();}
+            pool(0,[&](int){V q=hill.man.body[0],w=(q-hill.man.prev[0])*(1/dt);hill.step(rim?std::clamp((rims[v][2]-q.x)*.6-w.x*.45,-1.,1.):sling?0:sin((v%2?1:-1)*hill.time*(1+.3*(v/2))),0);return hill.state==Canyon::Flying;},[&](int i){syncHill();shot(hero,hill.man.body,i);});
         }else if(!strcmp(e.name,"spill")){
             const int at=250+50*v;[view selectEvent:23];view.scene=nil;
             pool(at,[&](int i){if(i==1)tow.jump();if(i==at)tow.spill(true);tow.step(std::clamp(Route(tow.station).bend*.5-tow.lateral()*.37,-1.,1.));return tow.phase!=Tow::Done;},[&](int i){syncTow();shot(skater,tow.man.body,i);});

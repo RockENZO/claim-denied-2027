@@ -36,6 +36,11 @@ struct Yard {
     static constexpr double poolA=5,poolB=3.1,poolDeep=1.9,pondA=6,pondB=4.3,pondDeep=.75;
     static double oval(double x,double z,V c,double a,double b){double u=(x-c.x)/a,v=(z-c.z)/b;return u*u+v*v;}
     static bool inPool(double x,double z){return oval(x,z,pool,poolA,poolB)<1;}
+    // Metres outside the pool's edge, negative over the water, and which way is out. Good near the edge, where it is asked.
+    static double rim(V p,V &out){
+        const double u=(p.x-pool.x)/poolA,v=(p.z-pool.z)/poolB,k=std::max(1e-6,std::hypot(u,v));
+        V slope={u/(poolA*k),0,v/(poolB*k)};const double steep=slope.len();out=slope*(1/steep);return (k-1)/steep;
+    }
     static bool inPond(double x,double z){return oval(x,z,pond,pondA,pondB)<1;}
     static double ground(double x,double z){
         if(inPool(x,z))return -poolDeep;
@@ -43,6 +48,14 @@ struct Yard {
         if(q<1)return -pondDeep*std::min(1.,(1-q)*2.2);
         double m=oval(x,z,{12.2,0,-83.5},3.4,4.2);
         return m<1?1.7*(1-m)*(1-m):0;
+    }
+    // How far a point of a drawn body is under the ground, negative above it. ground() falls 1.9 m at the pool's edge, and a
+    // sleeve or a lock of hair a centimetre past it was pulled all the way up to the deck. Here both sides meet at the edge.
+    static double depth(V p){
+        V out;const double beyond=rim(p,out);
+        if(beyond>1)return ground(p.x,p.z)-p.y;
+        if(beyond>=0)return p.y<0?std::min(-p.y,beyond):-p.y;
+        return std::max(-poolDeep-p.y,-std::hypot(3*beyond,std::max(0.,p.y)));
     }
     static double surfaceAt(double x,double z){return inPool(x,z)?pool.y:inPond(x,z)?pond.y:ground(x,z);}
     static constexpr V mat={7.6,.95,-14.2};           // trampoline bed
@@ -371,7 +384,7 @@ struct Yard {
         bool road=-w.body[0].z>kerb&&-w.body[0].z<verge;
         if(w.still>.7&&!road)return;
         static thread_local Game m;Report r;bool wet=false,bed=false;
-        m.body=w.body;m.prev=w.prev;m.side=w.side;m.stature=1;m.phase=Game::Fall;
+        const auto began=w.body;m.body=w.body;m.prev=w.prev;m.side=w.side;m.stature=1;m.phase=Game::Fall;
         for(int i=0;i<11;i++){
             V v=(m.body[i]-m.prev[i])*.9998,a=force(m,i,v*(1/dt),wet,bed);
             m.prev[i]=m.body[i];m.body[i]=m.body[i]+v+(a+V{0,-gravity,0})*(dt*dt);
@@ -380,7 +393,7 @@ struct Yard {
             for(auto j:bones)m.constrain(j,1);
             for(auto j:braces)m.constrain(j,.21);
             m.jointLimits();if(pass==0)m.torsoContacts();m.limbContacts();
-            for(int i=0;i<11;i++)contacts(m,i,70./11,r);
+            for(int i=0;i<11;i++)contacts(m,i,70./11,r,began);
         }
         double pace=0;for(int i=0;i<11;i++)pace+=(m.body[i]-m.prev[i]).len()/dt/11;
         m.trackRoll();w.body=m.body;w.prev=m.prev;w.side=m.side;w.impact=std::max(w.impact,r.speed);
@@ -536,7 +549,10 @@ struct Yard {
         netPace=netPace+(net*-120-netPace*5)*dt;net=net+netPace*dt;double far=net.len();if(far>.3)net=net*(.3/far);
     }
     // Everything one body point can touch. Called inside the solver passes.
-    void contacts(Game &m,int i,double mass,Report &r){
+    // began: where the joints were when the tick began. Contacts rewrite Game::prev as they go, so that cannot say which side
+    // of a wall a joint came from: one pushed back into the pool looked as if it had been under the deck all along, and was
+    // lifted a metre or more onto it in one tick.
+    void contacts(Game &m,int i,double mass,Report &r,const std::array<V,11> &began){
         V &q=m.body[i];double rad=m.stature*(i==2?.22:i<2?.18:.105);
         auto against=[&](const Solid &s,V surface,double rub,double pain)->V{
             V d=q-s.c;
@@ -547,7 +563,7 @@ struct Yard {
         double z=-q.z;
         // Side fences, open where the road crosses.
         // Out on the road the limit is far away, and the houses on either side of it present an end wall.
-        constexpr double near=kerb-.8,far=verge+1;double from=-m.prev[i].z;
+        constexpr double near=kerb-.8,far=verge+1;double from=-began[i].z;
         bool road=z>near&&z<far;
         if(!road&&std::abs(q.x)>side+.25&&from>near-.4&&from<far+.4){
             bool ahead=z>=far;press(m,i,{0,0,ahead?1.:-1.},ahead?z-far+.01:near-z+.01,.2,.5,{},1,r);
@@ -557,14 +573,20 @@ struct Yard {
         }
         if(q.z>6)press(m,i,{0,0,-1},q.z-6,.2,.5,{},1,r);
         // Ground, with a vertical wall round the pool.
-        V was=m.prev[i];
-        if(q.y<-.06&&inPool(was.x,was.z)&&!inPool(q.x,q.z)){
-            V n=unit({(pool.x-q.x)/(poolA*poolA),0,(pool.z-q.z)/(poolB*poolB)});
-            press(m,i,n,.02+std::max(0.,std::sqrt(oval(q.x,q.z,pool,poolA,poolB))-1)*poolB,.1,.2,{},.8,r);
+        V was=m.prev[i],out,ignored;
+        const double beyond=rim(q,out),up=rad-q.y,aside=beyond+rad;
+        const bool came=began[i].y<0||rim(began[i],ignored)<0;      // from over the water, or from in it
+        if(up>0&&aside>0&&beyond<=0){
+            // Still over the water: the rounded edge of the deck, and the wall below it.
+            V d=out*beyond+V{0,std::max(0.,q.y),0};const double l=d.len();
+            if(l<rad)press(m,i,l>1e-6?d*(1/l):out*-1,rad-l,.1,.2,{},.8,r);
+        }
+        if(beyond>0&&beyond<1.5&&came&&aside<up){
+            press(m,i,out*-1,aside,.1,.2,{},.8,r);
         }else{
             double h=ground(q.x,q.z);
             if(q.y<h+rad*1.8){
-                V n=inPool(q.x,q.z)?V{0,1,0}:unit({(h-ground(q.x+.02,q.z))*50,1,(h-ground(q.x,q.z+.02))*50});
+                V n=rim(q,ignored)<.1?V{0,1,0}:unit({(h-ground(q.x+.02,q.z))*50,1,(h-ground(q.x,q.z+.02))*50});
                 if(n.y<.5)n={0,1,0};
                 double depth=rad-(q.y-h)*n.y;
                 if(depth>0)press(m,i,n,depth,road?.2:.26,road?.5:.42,{},1,r);

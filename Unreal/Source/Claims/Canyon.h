@@ -456,7 +456,7 @@ struct Canyon {
     // Free flight, then whatever the block has in the way.
     void fly(double steer){
         auto &p=man.body,&old=man.prev;
-        bool loose=throwHits>0,bed=false,water=wet;V hip=p[0];
+        bool loose=throwHits>0,bed=false,water=wet;V hip=p[0];const auto began=p;
         for(int i=0;i<11;i++){
             V v=(p[i]-old[i])*.9998;
             V a=yard.force(man,i,v*(1/dt),water,bed);
@@ -488,7 +488,7 @@ struct Canyon {
             man.jointLimits();
             if(pass==0)man.torsoContacts();
             man.limbContacts();
-            for(int i=0;i<11;i++)yard.contacts(man,i,mass,r);
+            for(int i=0;i<11;i++)yard.contacts(man,i,mass,r,began);
         }
         man.trackRoll();
         abrasion+=r.slide;

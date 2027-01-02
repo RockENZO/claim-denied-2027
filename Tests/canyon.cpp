@@ -359,4 +359,31 @@ int main(){
     printf("Tumble: shins stay %.3f m apart, forearms %.3f m from shins, chest within %.0f deg of the limbs, %.1f deg per tick at most\n",legGap,armGap,rollError*57.3,rollStep*57.3);
     assert(legGap>.08&&armGap>.06&&rollError<1.3&&rollStep<.2);
     printf("17 downhill routes (%d finishes), 105 sling takes (%d won), combo and cooldown checks passed\n",finishes,won);
+    // The edge of the pool. Nobody may leave it faster than he came, and nobody is pressed into its wall.
+    {
+        int thrown=0,flung=0;double worst=0,wall=0;
+        for(double size:{.9,1.,1.11})for(int angle=20;angle<=64;angle+=4)for(int ticks=60;ticks<=90;ticks+=6)for(double x:{-3.,3.,5.}){
+            Canyon h(true,size);h.angle=angle;h.press();for(int i=0;i<ticks;i++)h.step(0,0);h.launch();
+            std::array<V,11> old=h.man.body;bool near=false;double most=0;
+            while(h.state==Canyon::Flying){
+                const auto was=h.man.body;V q=was[0],v=(q-h.man.prev[0])*(1/dt);double fast=0;for(int k=0;k<11;k++)fast=std::max(fast,(was[k]-old[k]).len()/dt);
+                h.step(std::clamp((x-q.x)*.6-v.x*.45,-1.,1.),0);if(h.state!=Canyon::Flying)break;
+                if(h.touchdown>=0||h.wet)for(int k=0;k<11;k++){
+                    V p=h.man.body[k];if(p.y>.8||std::abs(p.x)>5.6||std::abs(p.z-Yard::pool.z)>3.7)continue;
+                    near=true;most=std::max(most,(p-was[k]).len()/dt-fast);
+                    if(p.y<-.2)wall=std::max(wall,std::sqrt(Yard::oval(p.x,p.z,Yard::pool,Yard::poolA,Yard::poolB)));
+                }
+                old=was;
+            }
+            thrown+=near;flung+=most>8;worst=std::max(worst,most);
+        }
+        // What a drawn body rests on has no step at the edge, above the deck or below it.
+        double step=0;
+        for(double y=-1.8;y<.5;y+=.05)for(double a=0;a<6.28;a+=.1)for(double k=.9;k<1.1;k+=.0005){
+            auto at=[&](double f){return Yard::depth({Yard::pool.x+Yard::poolA*f*std::cos(a),y,Yard::pool.z+Yard::poolB*f*std::sin(a)});};
+            step=std::max(step,std::abs(at(k+.0005)-at(k)));
+        }
+        printf("Pool edge: %d throws, %d flung by it, at worst %.1f m/s faster than before the touch, joints out to %.3f of the wall, drawn ground changes %.1f mm per step\n",thrown,flung,worst,wall,step*1000);
+        assert(thrown>100&&flung<=thrown/50&&worst<12&&wall<1&&step<.01);
+    }
 }
