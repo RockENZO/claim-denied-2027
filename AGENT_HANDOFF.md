@@ -7,8 +7,9 @@
 
 ## 接手位置
 
-- 下一条 READY 为 BODY-10，先看弹弓 60 Hz 那两项旧失败。前台帧率那几项在 PERF-04，要解锁的桌面。要 Rock 试听试玩的在 HILL-08 和 FACE-10。
-- 最新实现 `cea445e`（Claude，FACE-09）。看 [ClearView.jpg](ClearView.jpg)，左旧右新。都在 Mac/Cutaway.h：film() 的第四个参数是会滚动的推车，每拍的位置存在 Beat::ride，选机位时 rolledInto() 按那一拍的位置做射线，不按现在的位置；新玩法里有会滚过镜头的东西，照样传进去。切入后 crossed() 每拍查 6 条线，24 条轮流，比切入时多两条就避让或切回全景。Head::solid() 判断一个东西算不算实体，透明度要连同父节点一起算，人影和尘土都不算；射线一律用它，不要再直接看 opacity。血滴用 aim() 跳过人影找地面。改动后跑 CLAIMS_HURT=78 CLAIMS_VEIL=1 --cutaway roof 1.5 到 3.5，每 0.1 秒一条，看“over a fifth”那行。余项见 FACE-10。
+- 下一条 READY 为 TOW-13。前台帧率那几项在 PERF-04，要解锁的桌面。要 Rock 试听试玩的在 HILL-08 和 FACE-10，要 Rock 决定尺子的在 BODY-12。
+- 最新实现 `250b7cb`（Claude，BODY-10）。看 [PoolEdge.jpg](PoolEdge.jpg)，每两格左旧右新。都在 Yard.h：contacts() 的最后一个参数是这一拍开始时的关节位置，判断从墙的哪一边来只能用它，不能用 Game::prev，求解时 prev 会被改写。rim() 给出离池沿多远和朝外的方向，只在池沿附近准确。画身体用 depth()，它在池沿两侧连续；ground() 在池沿有 1.9 米落差，只给物理和摆放用，不要再拿去画人。改动后跑 Tests/canyon.cpp 和 --contact tumble rim（加 kit、frames）。frames 两项和弹弓 frames 两项目前都不过，是 27 m/s 落地本身造成的，不要为了过而调物理。余项见 BODY-11、BODY-12。
+- 较早实现 `cea445e`（Claude，FACE-09）。看 [ClearView.jpg](ClearView.jpg)，左旧右新。都在 Mac/Cutaway.h：film() 的第四个参数是会滚动的推车，每拍的位置存在 Beat::ride，选机位时 rolledInto() 按那一拍的位置做射线，不按现在的位置；新玩法里有会滚过镜头的东西，照样传进去。切入后 crossed() 每拍查 6 条线，24 条轮流，比切入时多两条就避让或切回全景。Head::solid() 判断一个东西算不算实体，透明度要连同父节点一起算，人影和尘土都不算；射线一律用它，不要再直接看 opacity。血滴用 aim() 跳过人影找地面。改动后跑 CLAIMS_HURT=78 CLAIMS_VEIL=1 --cutaway roof 1.5 到 3.5，每 0.1 秒一条，看“over a fifth”那行。余项见 FACE-10。
 - 较早实现 `1c8e8a6`（Claude，PERF-03）。看 [FirstRun.jpg](FirstRun.jpg)，左旧右新，上面是每拍耗时，下面是两组同机位对照。main.mm 的 readySet() 复制一份场景，把隐藏和透明的东西都显出来，让 SceneKit 提前编好着色器；每个场景白天一次、夜间一次，由 selectEvent 和 enterTown 调用。新增会中途出现的东西，要在选关时就挂进场景（隐藏也行），否则备不到。着色器按源码文本区分：颜色、尺寸要用参数传，不要拼进文本，Motor.h 的 coat() 是例子；NightSets.h 的 trained() 加灯时会保留原有参数。FaceCam.h 的 image() 在反应窗弹出时不再等显卡，晚一拍出现。GolfScene.h 的 welded() 合并球车车身，车顶和顶衬必须留在外面，一起烘焙车斗就会变浅。改动后跑 scripts/first-run.sh --pace beat <场景> 330，它用全新的应用标识模拟更新后第一次打开。余项见 PERF-04。
 - 较早实现 `667ced0`（Claude，GOLF-12）。看 [GreyPath.jpg](GreyPath.jpg)，前四行左旧右新，末行是撞碎第二座金字塔。物理在 Golf.h：scenery() 里的 drum() 是有顶面的圆台，印章底座和茅草亭用它；tumble() 里空车按最近的一面推人。新增宽而矮的障碍要用 drum() 或 setPush()，不要用只会横推的 post()，一拍推得太远会被骨头约束变成几十米每秒。第二座金字塔是 Golf::Annex，计酬的布景现在 8 个、共 10 个。灰色小路和圆灌木在 Grounds.h 的 perimeter()、hedgehogs()。声音在 GolfAudio.h：Planks 是木板循环，bump() 由 Golf::thud 触发。改布景后 Tests/golf.cpp 的整局录像和 --golf long 的固定路线可能要重选，先比较多条路线。余项见 GOLF-13。
 - 较早实现 `125f186`（Claude，HILL-07）。看 [WideSlab.jpg](WideSlab.jpg)，每两列左旧右新。植物和尘土都在 Mac/Scrub.h：植物合成一个网格，没有碰撞；尘土只由画面状态推动，回放时间倒退时自动清空。弹弓仍用旧的 18 个尘土片。开场镜头在 CanyonScene.h，用 back=1-coming 拉远，踹出去时归零；改了镜头或植物要用 --covers 重渲 Downhill 和 DownhillNight（夜间设 CLAIMS_HOUR=1）。手臂限速在 Runner.h 的 nudged()：画面比物理慢时每格走 65%，最快每秒 11 弧度；调得更慢跳动更小，但手臂陷进背包的格数会增多，两个数都在 --contact tumble 的 TOTAL 行。Sculpt.h 的 overpaint() 给贴图缝隙取最近三角形的颜色，场务和老太太共用。改后跑 CLAIMS_TAKES=24 --contact tumble hill frames（加 kit）、--hill-take opening、--hill-take portrait near。余项见 HILL-08。
@@ -100,7 +101,7 @@
 - 较早实现 `3d99e88`（Claude，CART-02）。Game::mount() 上车，ride 是上车进度，drag 是拖脚刹车，stopped 表示停稳结算（phase 也是 Result，但人没有倒地，判断布娃娃时要排除它）。letgo 只供渲染做离把过渡，不参与物理。擦痕存在 Game::marks，回放一致。声音在 Mac/Scrape.h。`--preview` 的 20000+n 帧为上车后 n 拍。
 - 较早实现 `1b180f2`（Claude，BODY-03）。`Game::stature` 是身高比例，1 为 1.78 m。新玩法开局请用 Mac/Life.h 的 freshTow、freshHill、freshCars，购物车经 match.stature 传入；不要直接构造默认对象，否则身高和平衡会丢失。
 - 上一实现 `0077b63`（Codex，ECON-02）。在 PR #2 的布局上，Mac/Life.h 使用 Receipt.paid 显示实际片酬，用职业副本预演抢救扣款。[旧六格验收图](Economy.jpg) 留作对照，新版见 Booth.jpg。保留存档种子 salt 和现有经济参数。
-- 动作余项见 MOTION-08，服装余项见 BODY-09，下山余项见 HILL-08（待真人），推车剩余见 CART-04（待真人）、CART-11，高尔夫余项见 GOLF-07、GOLF-13。牵引滑板余项见 TOW-13。面部与性能余项见 PERF-04、FACE-09，住房见 LIFE-07（待真人），夜景余项见 LIGHT-09。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
+- 动作余项见 MOTION-08，身体余项见 BODY-11，下山余项见 HILL-08（待真人），推车剩余见 CART-04（待真人）、CART-11，高尔夫余项见 GOLF-07、GOLF-13。牵引滑板余项见 TOW-13。面部与性能余项见 PERF-04、FACE-09，住房见 LIFE-07（待真人），夜景余项见 LIGHT-09。弹弓街区剩余见 AIR-06（待真人试听和试玩）。VO-04 等真人试听，真实 Xbox 见 PAD-01。滑板关剩余见 TOW-05。454 组基线自 CART-05 起为 35 胜、最多 6 箱、峰值 15.74 m/s（此前 27 胜、11.89 m/s）。
 - ECON-03 等待真人试玩反馈。实体 Xbox、配件穿插和实时 60 FPS 未验收。交接提交可用 git log -1 查询。
 
 ## 双方共用的流程
